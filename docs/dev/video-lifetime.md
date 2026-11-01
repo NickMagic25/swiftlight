@@ -4,7 +4,7 @@
 
 4:4:4 negotiation requires a profile-specific hardware probe on a worker before host launch. The probe decodes one representative access unit, confirms hardware output and the exact canonical format, and checks full-resolution chroma. Codec-wide hardware capability alone is insufficient. Each new connection can retry a temporarily unavailable profile; no failed probe is permanently cached. The ordinary decoder still enforces the selected chroma/depth, hardware-only output and low-delay HEVC restrictions. A 4:2:0 output cannot satisfy a 4:4:4 selection.
 
-`VideoDecoder` owns the decoder handle and one private serial worker. Submit, capacity waits, drain, reset, and destruction enter that worker synchronously. The transport's one pull worker submits a complete copied access unit and releases the common-c frame according to submission success. Rejected/would-block inputs produce no terminal completion. Production capacity waits must be bounded, with transport shutdown able to stop new submissions before joining workers. A configuration-change would-block may require draining accepted old work before retrying the same unconsumed AU.
+`VideoDecoder` owns the decoder handle and one private serial worker. Submit, capacity waits, drain, reset, and destruction enter that worker synchronously. The transport's one pull worker submits a complete value-owned access unit and releases the common-c frame according to submission success. The Common-C transport backend assembles through a reusable C buffer before copying into `Data`; the experimental Swift backend validates the borrowed fragment chain and assembles directly into owned `Data`. Both retain common-c's packet/FEC handling and exact-once frame completion, and neither changes decoder admission or rendering. The backend is captured for the connection and can change only on reconnect. See [transport ownership and comparison](transport.md). Rejected/would-block inputs produce no terminal completion. Production capacity waits must be bounded, with transport shutdown able to stop new submissions before joining workers. A configuration-change would-block may require draining accepted old work before retrying the same unconsumed AU.
 
 The C context is an unretained pointer to `CompletionMailbox`, whose strong owner outlives synchronous decoder destruction. The C callback only copies metadata, strongly retains its borrowed CVPixelBuffer or PyroWave GPU lease into an immutable `DecodedFrame`, and updates a short locked mailbox. No decoder call, GPU call, CPU mapping, external closure, or control wait occurs inside the callback. Inline completions may precede submit return: no mailbox lock is held across the C call, and accepted accounting is updated after return. The callback never guesses which submission is next; it preserves the decoder's frame and generation identities, no-display terminals, internal samples, and show-existing events.
 
@@ -34,7 +34,7 @@ Clock values named `arrivalNanoseconds` and `firstPacketNanoseconds` must alread
 ## Direct PyroWave ownership
 
 `CPyrowaveBridge` adapts Vibepollo record or legacy length framing directly in
-the contiguous `Data` already copied by transport. Its checks cover the outer
+the contiguous `Data` owned by either transport backend. Its checks cover the outer
 input size, fragment ranges, record lengths/alignment and lost-fragment
 boundaries needed to pass bounded intact ranges to the pinned native decoder.
 It does not independently scan coefficient payloads or implement PyroWave's

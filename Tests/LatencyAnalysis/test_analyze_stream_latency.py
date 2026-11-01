@@ -47,10 +47,11 @@ def transport_stages():
 
 
 class StreamLatencyAnalysisTests(unittest.TestCase):
-    def analyze(self, frames, gpu=None):
+    def analyze(self, frames, gpu=None, **fields):
         payload = {"schemaVersion": 5, "phase": "streaming", "renderer": {"presentationTimings": frames}}
         if gpu is not None:
             payload["renderer"]["completedFrameTimings"] = gpu
+        payload.update(fields)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "capture.json"
             path.write_text(json.dumps(payload))
@@ -189,6 +190,67 @@ class StreamLatencyAnalysisTests(unittest.TestCase):
         self.assertIsNone(report["transportPayload"]["payloadBytes"]["mean"])
         self.assertIsNone(report["transportPayload"]["payloadCorrelations"][ANALYZER.TOTAL]["pearsonR"])
         self.assertEqual(report["matchedPaths"]["coarse"]["completeCount"], 1)
+
+    def test_actual_backend_is_never_inferred_from_request_or_legacy_export(self):
+        legacy = self.analyze([frame()])
+        self.assertIsNone(legacy["actualTransportBackend"])
+        self.assertIsNone(legacy["requestedTransportBackend"])
+        requested = self.analyze([frame()], settings={"transportBackend": "swiftNative"})
+        self.assertIsNone(requested["actualTransportBackend"])
+        self.assertEqual(requested["requestedTransportBackend"], "swiftNative")
+        distinct = self.analyze([frame()], settings={"transportBackend": "commonC"},
+                                actualTransportBackend="swiftNative")
+        self.assertEqual(distinct["actualTransportBackend"], "swiftNative")
+        self.assertEqual(distinct["requestedTransportBackend"], "commonC")
+        unknown = self.analyze([frame()], settings={"transportBackend": "futureBackend"},
+                               actualTransportBackend="futureBackend")
+        self.assertIsNone(unknown["actualTransportBackend"])
+        self.assertIsNone(unknown["requestedTransportBackend"])
+
+    def test_network_observations_preserve_measured_zero_and_do_not_substitute_requested_fps(self):
+        report = self.analyze([frame()], interface="en6", rttMilliseconds=0, rttVarianceMilliseconds=0,
+            settings={"fps": 165}, stream={"networkJitterMilliseconds": 0, "receivedFramesPerSecond": 0,
+                "networkRoundTrip": {"sampleCount": 3, "minimumMilliseconds": 0,
+                                     "averageMilliseconds": 0, "maximumMilliseconds": 0}})
+        network = report["networkObservations"]
+        self.assertEqual(network["interfaceName"], "en6")
+        self.assertEqual(network["latestRTTMilliseconds"], 0)
+        self.assertEqual(network["latestRTTDeviationMilliseconds"], 0)
+        self.assertEqual(network["frameArrivalVariationMilliseconds"], 0)
+        self.assertEqual(network["observedReceivedFramesPerSecond"], 0)
+        self.assertEqual(network["networkRoundTrip"]["sampleCount"], 3)
+        missing = self.analyze([frame()], settings={"fps": 165})["networkObservations"]
+        self.assertIsNone(missing["observedReceivedFramesPerSecond"])
+        self.assertIsNone(missing["latestRTTMilliseconds"])
+        self.assertIsNone(missing["frameArrivalVariationMilliseconds"])
+
+    def test_network_observations_reject_invalid_values_and_unbounded_interface_strings(self):
+        for value in [-1, True, "NaN", float("nan"), float("inf")]:
+            network = ANALYZER.network_observations(
+                {"rttMilliseconds": value, "rttVarianceMilliseconds": value},
+                {"networkJitterMilliseconds": value, "receivedFramesPerSecond": value})
+            for key in ["latestRTTMilliseconds", "latestRTTDeviationMilliseconds",
+                        "frameArrivalVariationMilliseconds", "observedReceivedFramesPerSecond"]:
+                self.assertIsNone(network[key])
+        for value in ["en0\n", "10.0.0.1", "e" * 65, "é", 6]:
+            self.assertIsNone(ANALYZER.network_observations({"interface": value}, {})["interfaceName"])
+        for summary in [None, {"sampleCount": 0}, {"sampleCount": True},
+                        {"sampleCount": 3, "minimumMilliseconds": 2,
+                         "averageMilliseconds": 1, "maximumMilliseconds": 4}]:
+            self.assertIsNone(ANALYZER.network_observations({}, {"networkRoundTrip": summary})["networkRoundTrip"])
+
+    def test_build_identity_only_preserves_bounded_versions_and_existing_source_hashes(self):
+        report = self.analyze([frame()], appVersion="0.2.0-beta.1", appBuild="42", buildConfiguration="release",
+            capture={"sourceRevision": "A" * 40, "sourceTreeSHA256": "B" * 64, "unrelated": "private"})
+        self.assertEqual(report["appBuild"], "42")
+        self.assertEqual(report["buildIdentity"], {
+            "appVersion": "0.2.0-beta.1", "appBuild": "42", "buildConfiguration": "release",
+            "sourceRevision": "a" * 40, "sourceTreeSHA256": "b" * 64})
+        legacy = self.analyze([frame()])["buildIdentity"]
+        self.assertTrue(all(value is None for value in legacy.values()))
+        invalid = self.analyze([frame()], appVersion="10.0.0.1", appBuild="42\nprivate", buildConfiguration="unknown",
+            capture={"sourceRevision": "invalid", "sourceTreeSHA256": "f" * 65})["buildIdentity"]
+        self.assertTrue(all(value is None for value in invalid.values()))
 
 
 if __name__ == "__main__":

@@ -199,7 +199,8 @@ import os
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
             appBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
             operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
-            settings: settings, timeline: capturedTimeline, decoder: decoder,
+            settings: settings, actualTransportBackend: transport?.backend,
+            timeline: capturedTimeline, decoder: decoder,
             decodedColor: pipeline?.decodedColorDiagnostics, renderer: renderer,
             presentationRuntime: pipeline?.presentationDiagnostics, statisticsOverlayVisible: statisticsOverlayVisible,
             inputCaptured: inputEnabled, renderOptions: pipeline?.renderOptions, stream: stream,
@@ -277,6 +278,7 @@ private struct MobileLatencySnapshot: Encodable, Sendable {
     let appBuild: String?
     let operatingSystem: String
     let settings: StreamSettings
+    let actualTransportBackend: TransportBackend?
     let timeline: StreamDiagnosticTimeline
     let decoder: DecoderStatistics?
     let decodedColor: DecodedColorDiagnostics?

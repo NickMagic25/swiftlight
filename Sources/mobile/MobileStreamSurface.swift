@@ -204,6 +204,7 @@ private struct MobileConnectionFeedback: View {
                 }
             }.buttonStyle(.borderedProminent)
         }.foregroundStyle(.white)
+        .wiFiFallbackNotice(session.wiFiFallbackNotice)
     }
 }
 

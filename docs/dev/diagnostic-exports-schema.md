@@ -22,6 +22,17 @@ report. No report is uploaded automatically.
   format strings, thermal state, terminal phase and safe failure category/code.
   Requested and negotiated strings include chroma sampling; decoded strings
   include it only when identified from the actual output storage and plane geometry.
+- The additive `settings.transportBackend` records the connection's requested
+  backend (`commonC` or `swiftNative`), captured before launch. Optional top-level
+  `actualTransportBackend` records the constructed `StreamTransport`'s backend
+  using the same fixed values. It is omitted if the attempt fails before a
+  transport is constructed; its presence does not establish a successful network
+  connection, frame delivery or presentation. Older schema-5 reports may omit
+  both fields. Missing fields are unavailable evidence of the backend used, even
+  though loading older saved preferences defaults the next connection to
+  `commonC`. Both current choices retain common-c's network protocol; `swiftNative`
+  identifies the experimental Swift compressed-frame assembly path. See the
+  [transport comparison procedure](transport.md#compare-the-backends).
 - Timeline start/end dates, monotonic elapsed duration and at most 600 recent
   samples. Samples contain stream statistics and phase, at most once per second
   plus an unconditional terminal sample. `discardedSamples` identifies truncation.
@@ -120,9 +131,16 @@ timestamps use the decoder's `CLOCK_UPTIME_RAW` domain:
 - `enqueueNanoseconds` → `queueOfferNanoseconds`: assembly finalization through
   the sample immediately before decode-queue offer.
 - `queueOfferNanoseconds` → `handoffNanoseconds`: queue residence, pull-worker
-  scheduling, validation and flattening until the Swift callback handoff.
-- `handoffNanoseconds` → `admissionNanoseconds`: Swift byte/sideband acquisition
-  and decoder-worker dispatch until native admission.
+  scheduling, validation and assembly. Common-C stamps after C staging-buffer
+  assembly and before its Swift `Data` copy; Swift stamps after direct assembly
+  into owned `Data`, using `sf_stream_uptime_nanoseconds()` on the same clock.
+- `handoffNanoseconds` → `admissionNanoseconds`: remaining byte/sideband
+  acquisition and decoder-worker dispatch until native admission. Common-C's
+  extra `Data` copy is included here; Swift has already acquired owned bytes.
+
+For backend comparisons, use the complete same-frame queue-offer → admission or
+first-packet → admission/presentation paths. The two handoff subintervals split
+ownership work differently and must not be interpreted as identical CPU stages.
 
 The corresponding `firstPacketToLastRequiredPacketMilliseconds`,
 `lastRequiredPacketToFECReadyMilliseconds`, `fecReadyToEnqueueMilliseconds`,

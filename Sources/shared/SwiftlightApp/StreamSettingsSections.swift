@@ -208,6 +208,14 @@ struct StreamPerformanceSettingsSection: View {
             #if os(macOS)
             Toggle("Start streams in full screen", isOn: $settings.launchInFullScreen)
             #endif
+            Picker("Transport backend", selection: $settings.transportBackend) {
+                ForEach(TransportBackend.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("transportBackend")
+            .accessibilityValue(settings.transportBackend.label)
+            Text("Swift rewrites compressed-frame handoff; connection negotiation and packet recovery still use Common-C. Changes apply to your next stream.")
+                .font(.caption).foregroundStyle(.secondary)
             Picker("Frame pacing", selection: $settings.videoPacing) {
                 Text("On decoded frame").tag(VideoPacing.immediate)
                 Text("Display paced").tag(VideoPacing.displayLink)

@@ -19,6 +19,7 @@ private struct LiveDiagnostics: Encodable {
     let appVersion: String
     let operatingSystem: String
     let settings: StreamSettings?
+    let actualTransportBackend: TransportBackend?
     let failure: String?
     let timeline: StreamDiagnosticTimeline?
     let decoder: DecoderStatistics?
@@ -76,7 +77,8 @@ extension ClientModel {
             requested: streamDetail, decoded: decodedDetail, power: powerDetail,
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
             operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
-            settings: diagnosticSettings, failure: diagnosticFailure, timeline: diagnosticTimeline,
+            settings: diagnosticSettings, actualTransportBackend: transport?.backend,
+            failure: diagnosticFailure, timeline: diagnosticTimeline,
             decoder: pipeline?.statistics, decodedColor: pipeline?.decodedColorDiagnostics,
             renderer: pipeline?.renderStatistics,
             presentationRuntime: pipeline?.presentationDiagnostics,

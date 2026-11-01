@@ -43,6 +43,15 @@ public enum VideoPacing: String, Codable, CaseIterable, Sendable {
     case displayLink, immediate
     public var label: String { self == .displayLink ? "Display paced" : "On decoded frame (lowest latency)" }
 }
+public enum TransportBackend: String, Codable, CaseIterable, Sendable {
+    case commonC, swiftNative
+    public var label: String {
+        switch self {
+        case .commonC: "Common-C"
+        case .swiftNative: "Swift (Experimental)"
+        }
+    }
+}
 public enum AudioChannelConfiguration: Int, Codable, CaseIterable, Sendable {
     case stereo = 2, surround51 = 6, surround71 = 8
     public var label: String {
@@ -89,6 +98,8 @@ public struct StreamSettings: Codable, Equatable, Sendable {
     public var mobileTouchMode: MobileTouchMode = .trackpad
     /// macOS launch preference; other Apple platforms always present full screen.
     public var launchInFullScreen = true
+    /// Selects compressed-frame handoff; negotiation and packet recovery remain Common-C.
+    public var transportBackend: TransportBackend = .commonC
     public var videoPacing: VideoPacing = .immediate
     public var displaySyncEnabled = false
     public var maximumDrawableCount = 3
@@ -102,7 +113,7 @@ public struct StreamSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case resolution, customSize, framesPerSecond, bitrateMbps, automaticBitrate
         case codec, hdr, hdrPresentationMode, chromaSampling, scaling, pointerMode, mobileTouchMode, launchInFullScreen
-        case videoPacing, displaySyncEnabled, maximumDrawableCount
+        case transportBackend, videoPacing, displaySyncEnabled, maximumDrawableCount
         case audioChannels, audioOutput, playAudioOnHost
     }
     public init(from decoder: any Decoder) throws {
@@ -124,6 +135,7 @@ public struct StreamSettings: Codable, Equatable, Sendable {
         // Existing global/per-host JSON predates this key. Preserve its settings
         // while adopting the full-screen launch default for the new preference.
         launchInFullScreen = try values.decodeIfPresent(Bool.self, forKey: .launchInFullScreen) ?? launchInFullScreen
+        transportBackend = try values.decodeIfPresent(TransportBackend.self, forKey: .transportBackend) ?? transportBackend
         videoPacing = try values.decodeIfPresent(VideoPacing.self, forKey: .videoPacing) ?? videoPacing
         displaySyncEnabled = try values.decodeIfPresent(Bool.self, forKey: .displaySyncEnabled) ?? displaySyncEnabled
         maximumDrawableCount = try values.decodeIfPresent(Int.self, forKey: .maximumDrawableCount) ?? maximumDrawableCount

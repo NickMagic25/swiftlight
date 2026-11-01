@@ -7,6 +7,9 @@ struct StreamConnectionRoute: Sendable {
     let client: HostClient
     let address: HostAddress
     let info: HostInfo
+    var networkInterfaceIndex: UInt32 = 0
+    var usesWiFiFallback = false
+    var ethernetAvailable = false
 
     static func resolve(client: HostClient, hostID: String) async throws -> StreamConnectionRoute {
         try Task.checkCancellation()
@@ -19,10 +22,10 @@ struct StreamConnectionRoute: Sendable {
             return StreamConnectionRoute(client: alternate.client, address: address, info: alternate.info)
         }
         #endif
-        let address = await client.address
-        let info = try await client.serverInfo()
+        let route = try await client.preferredStreamRoute(hostID: hostID)
         try Task.checkCancellation()
-        guard info.id == hostID else { throw HostError.identityChanged }
-        return StreamConnectionRoute(client: client, address: address, info: info)
+        return StreamConnectionRoute(client: route.client, address: route.address, info: route.info,
+            networkInterfaceIndex: route.networkInterfaceIndex, usesWiFiFallback: route.usesWiFiFallback,
+            ethernetAvailable: route.ethernetAvailable)
     }
 }

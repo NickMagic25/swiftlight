@@ -19,12 +19,30 @@ typedef struct {
     int display_refresh_rate_x100;
     int audio_channels;
     bool spatial_audio;
+    // Immutable selected interface for this session; zero preserves OS routing.
+    // A nonzero selection must bind successfully on every transport socket.
+    uint32_t network_interface_index;
+    // Experimental Swift handoff; protocol reception/recovery remain common-c.
+    // Immutable for this single-use stream. False preserves the original path.
+    bool swift_video_handoff;
 } SFStreamConfiguration;
 typedef struct { uint32_t format; int width, height, fps; } SFVideoDescription;
 enum { SF_VIDEO_FRAGMENT_DATA = 0, SF_VIDEO_FRAGMENT_LOST = 1, SF_VIDEO_FRAGMENT_RECORD_START = 2 };
 typedef struct {
     uint32_t offset, length, kind;
 } SFVideoFragment;
+typedef struct {
+    const uint8_t *bytes;
+    int length;
+    uint32_t kind;
+    const void *next;
+} SFVideoFragmentView;
+// Reads a common-c-owned fragment without exposing its layout. Neither the view
+// nor any pointer it contains may outlive the synchronous video callback.
+// PyroWave rejects unknown buffer types; other codecs include parameter sets.
+SFVideoFragmentView sf_video_fragment_view(const void *entry, bool pyrowave);
+// Absolute CLOCK_UPTIME_RAW, matching frame clocks without a mutable epoch.
+uint64_t sf_stream_uptime_nanoseconds(void);
 typedef struct {
     // Chromaticity coordinates use units of 1/50000, matching the host protocol.
     uint16_t red_x, red_y, green_x, green_y, blue_x, blue_y, white_x, white_y;
@@ -41,7 +59,8 @@ typedef struct {
     // Last-required is the accepted packet's userspace RTP-queue entry time,
     // including parity when FEC recovers data; unavailable for partial frames.
     uint64_t last_required_packet_uptime_ns, fec_ready_uptime_ns, queue_offer_uptime_ns;
-    // Pull-worker callback handoff, after validation and flattening the AU.
+    // Handoff after validation/assembly. Swift handoff replaces the provisional
+    // raw-callback clock with sf_stream_uptime_nanoseconds() after acquisition.
     uint64_t transport_handoff_uptime_ns;
     // Exact depacketized AU bytes, excluding RTP/FEC/header overhead. Partial
     // frames include zero-filled loss placeholders, identified by the flag.
@@ -58,11 +77,16 @@ typedef struct {
     bool hdr_active, hdr_metadata_valid;
     // Immutable control snapshot captured when this decode unit was assembled.
     SFHDRMetadata hdr_metadata;
+    // Swift handoff only: bytes/pyrowave_fragments are NULL and the complete
+    // borrowed chain is assembled by Swift before the callback returns.
+    const void *fragment_head;
+    bool pyrowave;
 } SFVideoFrame;
 enum { SF_STAGE = 1, SF_STARTED, SF_TERMINATED, SF_FAILED, SF_QUALITY, SF_HDR, SF_AUDIO_ERROR, SF_RUMBLE };
 typedef struct {
     int (*setup)(void *context, const SFVideoDescription *description);
-    // Called on the serialized pull worker. Bytes are borrowed until return.
+    // Called on the serialized pull worker. Bytes or fragment_head (depending on
+    // configuration.swift_video_handoff) are borrowed until return.
     // Return 0 only once the required decoder owns compressed input; -1 requests IDR.
     int (*video)(void *context, const SFVideoFrame *frame);
     // Event callbacks may arrive on common-c worker threads. Never call stop/destroy inline.
@@ -153,9 +177,15 @@ bool sf_stream_validate_video_telemetry(void);
 bool sf_stream_validate_cancel_state_race(void);
 bool sf_stream_validate_clock_mapping(void);
 bool sf_stream_validate_event_retirement(void);
+bool sf_stream_validate_network_interface_lifecycle(uint32_t interface_index);
 bool sf_stream_validate_pyrowave_sideband(void);
 bool sf_stream_validate_pyrowave_queue_ownership(void);
 int sf_stream_validate_frame_ownership(unsigned scenario, unsigned *completions, unsigned *submissions);
+// Invokes a supplied callback through the production completion owner. The
+// callback is required to acquire/reject the borrowed frame synchronously.
+int sf_stream_validate_frame_callback(unsigned scenario, bool swift_handoff,
+    int (*video)(void *context, const SFVideoFrame *frame), void *context,
+    unsigned *completions);
 #ifdef __cplusplus
 }
 #endif

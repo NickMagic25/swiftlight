@@ -18,6 +18,8 @@ extern _Atomic bool ConnectionInterrupted;
 extern uint64_t sf_common_clock_epoch_ns(void);
 extern bool sf_common_video_local_address(struct sockaddr_storage*, socklen_t*);
 extern void sf_common_video_frame_counts(uint64_t*, uint64_t*);
+extern void sf_common_set_network_interface(uint32_t);
+extern uint32_t sf_common_get_network_interface(void);
 
 #define MAX_COMPRESSED_FRAME (32u * 1024u * 1024u)
 #define MAX_FRAME_FRAGMENTS 65536u
@@ -156,11 +158,60 @@ static SFHDRMetadata hdr_metadata_value(const SS_HDR_METADATA *metadata) {
         .max_content_light_level = metadata->maxContentLightLevel, .max_frame_average_light_level = metadata->maxFrameAverageLightLevel,
         .max_full_frame_luminance = metadata->maxFullFrameLuminance };
 }
+SFVideoFragmentView sf_video_fragment_view(const void *entry, bool pyrowave) {
+    const LENTRY *fragment = entry;
+    if (!fragment) return (SFVideoFragmentView) {0};
+    uint32_t kind = SF_VIDEO_FRAGMENT_DATA;
+    if (fragment->bufferType == BUFFER_TYPE_LOST) kind = SF_VIDEO_FRAGMENT_LOST;
+    else if (pyrowave) {
+        if (fragment->bufferType == BUFFER_TYPE_RECORD_START) kind = SF_VIDEO_FRAGMENT_RECORD_START;
+        else if (fragment->bufferType != BUFFER_TYPE_PICDATA) kind = UINT32_MAX;
+    }
+    return (SFVideoFragmentView) { .bytes = (const uint8_t *)fragment->data,
+        .length = fragment->length, .kind = kind, .next = fragment->next };
+}
+uint64_t sf_stream_uptime_nanoseconds(void) {
+    // Reading the same native clock directly also supports no-host probes before
+    // common-c initializes its epoch, without touching its startup state.
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+static SFVideoFrame describe_frame(SFStream *s, const DECODE_UNIT *du) {
+    return (SFVideoFrame) {
+        .length = (size_t)du->fullLength,
+        .frame_id = (uint32_t)du->frameNumber, .receive_time_us = du->receiveTimeUs,
+        .enqueue_time_us = du->enqueueTimeUs, .presentation_time_us = du->presentationTimeUs,
+        .rtp_timestamp = du->rtpTimestamp,
+        .receive_uptime_ns = du->receiveTimeUs ? sf_common_clock_epoch_ns() + du->receiveTimeUs * 1000 : 0,
+        .enqueue_uptime_ns = du->enqueueTimeUs ? sf_common_clock_epoch_ns() + du->enqueueTimeUs * 1000 : 0,
+        .last_required_packet_uptime_ns = du->lastRequiredPacketReceiveTimeUs ?
+            sf_common_clock_epoch_ns() + du->lastRequiredPacketReceiveTimeUs * 1000 : 0,
+        .fec_ready_uptime_ns = du->fecReadyTimeUs ? sf_common_clock_epoch_ns() + du->fecReadyTimeUs * 1000 : 0,
+        .queue_offer_uptime_ns = du->queueOfferTimeUs ? sf_common_clock_epoch_ns() + du->queueOfferTimeUs * 1000 : 0,
+        .payload_bytes = (size_t)du->fullLength, .transport_partial = du->transportPartial,
+        .host_processing_latency_tenths_ms = du->frameHostProcessingLatency,
+        .is_idr = du->frameType == FRAME_TYPE_IDR,
+        .pyrowave_critical_packets = uses_pyrowave(s) ? du->pyrowaveCriticalPackets : 0,
+        .hdr_active = du->hdrActive, .hdr_metadata_valid = du->hdrMetadataValid,
+        .hdr_metadata = hdr_metadata_value(&du->hdrMetadata), .pyrowave = uses_pyrowave(s)
+    };
+}
 static int consume_frame(SFStream *s, VIDEO_FRAME_HANDLE handle, PDECODE_UNIT du, CompleteFrame complete) {
     int result = DR_NEED_IDR;
     record_video_telemetry(s, du);
     if (!atomic_load_explicit(&s->video_stopping, memory_order_acquire) && du &&
         du->fullLength > 0 && (unsigned)du->fullLength <= MAX_COMPRESSED_FRAME) {
+        if (s->configuration.swift_video_handoff) {
+            // Swift acquires the chain directly into owned storage. It must finish
+            // validation and decoder admission before this borrowed handle ends.
+            if (s->callbacks.video) {
+                SFVideoFrame frame = describe_frame(s, du);
+                frame.fragment_head = du->bufferList;
+                frame.transport_handoff_uptime_ns = sf_stream_uptime_nanoseconds();
+                result = s->callbacks.video(s->context, &frame) == DR_OK ? DR_OK : DR_NEED_IDR;
+            }
+            complete(handle, result);
+            return result;
+        }
         size_t copied = 0;
         PLENTRY entry = du->bufferList;
         unsigned entries = 0;
@@ -181,25 +232,11 @@ static int consume_frame(SFStream *s, VIDEO_FRAME_HANDLE handle, PDECODE_UNIT du
             entry = entry->next;
         }
         if (!entry && copied == (size_t)du->fullLength && s->callbacks.video) {
-            SFVideoFrame frame = { .bytes = s->frame_buffer, .length = copied,
-                .frame_id = (uint32_t)du->frameNumber, .receive_time_us = du->receiveTimeUs,
-                .enqueue_time_us = du->enqueueTimeUs, .presentation_time_us = du->presentationTimeUs,
-                .rtp_timestamp = du->rtpTimestamp,
-                .receive_uptime_ns = du->receiveTimeUs ? sf_common_clock_epoch_ns() + du->receiveTimeUs * 1000 : 0,
-                .enqueue_uptime_ns = du->enqueueTimeUs ? sf_common_clock_epoch_ns() + du->enqueueTimeUs * 1000 : 0,
-                .last_required_packet_uptime_ns = du->lastRequiredPacketReceiveTimeUs ?
-                    sf_common_clock_epoch_ns() + du->lastRequiredPacketReceiveTimeUs * 1000 : 0,
-                .fec_ready_uptime_ns = du->fecReadyTimeUs ? sf_common_clock_epoch_ns() + du->fecReadyTimeUs * 1000 : 0,
-                .queue_offer_uptime_ns = du->queueOfferTimeUs ? sf_common_clock_epoch_ns() + du->queueOfferTimeUs * 1000 : 0,
-                .payload_bytes = copied, .transport_partial = du->transportPartial,
-                .host_processing_latency_tenths_ms = du->frameHostProcessingLatency,
-                .is_idr = du->frameType == FRAME_TYPE_IDR,
-                .pyrowave_fragments = pyrowave ? s->frame_fragments : NULL,
-                .pyrowave_fragment_count = pyrowave ? entries : 0,
-                .pyrowave_critical_packets = pyrowave ? du->pyrowaveCriticalPackets : 0,
-                .hdr_active = du->hdrActive, .hdr_metadata_valid = du->hdrMetadataValid,
-                .hdr_metadata = hdr_metadata_value(&du->hdrMetadata) };
-            frame.transport_handoff_uptime_ns = sf_common_clock_epoch_ns() + PltGetMicroseconds() * 1000;
+            SFVideoFrame frame = describe_frame(s, du);
+            frame.bytes = s->frame_buffer;
+            frame.pyrowave_fragments = pyrowave ? s->frame_fragments : NULL;
+            frame.pyrowave_fragment_count = pyrowave ? entries : 0;
+            frame.transport_handoff_uptime_ns = sf_stream_uptime_nanoseconds();
             result = s->callbacks.video(s->context, &frame) == DR_OK ? DR_OK : DR_NEED_IDR;
         }
     }
@@ -325,18 +362,38 @@ SFStream *sf_stream_create(const SFStreamConfiguration *c, SFStreamCallbacks cal
     s->callbacks = callbacks; s->context = context; s->send_key = send_key_common;
     s->send_text = send_text_common;
     s->host_features = host_features_common; s->send_touch = send_touch_common;
-    s->frame_buffer = malloc(MAX_COMPRESSED_FRAME);
-    if (c->video_formats & VIDEO_FORMAT_MASK_PYROWAVE) s->frame_fragments = malloc(MAX_FRAME_FRAGMENTS * sizeof(*s->frame_fragments));
-    if (!s->configuration.address || !s->configuration.app_version || !s->frame_buffer ||
-        ((c->video_formats & VIDEO_FORMAT_MASK_PYROWAVE) && !s->frame_fragments)) { sf_stream_destroy(s); return NULL; }
+    if (!c->swift_video_handoff) {
+        s->frame_buffer = malloc(MAX_COMPRESSED_FRAME);
+        if (c->video_formats & VIDEO_FORMAT_MASK_PYROWAVE) s->frame_fragments = malloc(MAX_FRAME_FRAGMENTS * sizeof(*s->frame_fragments));
+    }
+    if (!s->configuration.address || !s->configuration.app_version ||
+        (!c->swift_video_handoff && (!s->frame_buffer ||
+        ((c->video_formats & VIDEO_FORMAT_MASK_PYROWAVE) && !s->frame_fragments)))) { sf_stream_destroy(s); return NULL; }
     return s;
 }
-int sf_stream_start(SFStream *s) {
+static int admit_stream_session(SFStream *s) {
     pthread_mutex_lock(&active_mutex);
     if (active_stream || atomic_load_explicit(&s->state, memory_order_acquire) != CREATED) { pthread_mutex_unlock(&active_mutex); return -20001; }
     if (atomic_load(&s->cancelled)) { atomic_store_explicit(&s->state, STOPPED, memory_order_release); pthread_mutex_unlock(&active_mutex); return -20002; }
+    // Publish only after this owner wins admission. Do not change the selection
+    // of an existing session or one whose callbacks/workers are still retiring.
+    sf_common_set_network_interface(s->configuration.network_interface_index);
     active_stream = s; atomic_store_explicit(&s->state, STARTING, memory_order_release);
     pthread_mutex_unlock(&active_mutex);
+    return 0;
+}
+static void retire_stream_session(SFStream *s) {
+    pthread_mutex_lock(&active_mutex);
+    if (active_stream == s) {
+        // The caller has joined common-c users before removing the constraint.
+        sf_common_set_network_interface(0);
+        active_stream = NULL;
+    }
+    pthread_mutex_unlock(&active_mutex);
+}
+int sf_stream_start(SFStream *s) {
+    int admission = admit_stream_session(s);
+    if (admission) return admission;
     SERVER_INFORMATION server; LiInitializeServerInformation(&server);
     server.address = s->configuration.address; server.serverInfoAppVersion = s->configuration.app_version;
     server.serverInfoGfeVersion = s->configuration.gfe_version; server.rtspSessionUrl = s->configuration.rtsp_url;
@@ -369,7 +426,7 @@ int sf_stream_start(SFStream *s) {
     atomic_store_explicit(&s->state, result == 0 ? STREAMING : STOPPED, memory_order_release);
     pthread_mutex_unlock(&s->api_mutex);
     if (result) {
-        pthread_mutex_lock(&active_mutex); active_stream = NULL; pthread_mutex_unlock(&active_mutex);
+        retire_stream_session(s);
     } else if (atomic_load(&s->cancelled)) {
         sf_stream_stop(s); result = -20002;
     }
@@ -412,7 +469,7 @@ void sf_stream_stop(SFStream *s) {
     release_inputs_locked(s); atomic_store_explicit(&s->state, STOPPING, memory_order_release);
     pthread_mutex_unlock(&s->api_mutex);
     LiStopConnection(); // Serialized after start, never concurrently, joins pull worker before destroying queues.
-    pthread_mutex_lock(&active_mutex); if (active_stream == s) active_stream = NULL; pthread_mutex_unlock(&active_mutex);
+    retire_stream_session(s);
     pthread_mutex_lock(&s->api_mutex); atomic_store_explicit(&s->state, STOPPED, memory_order_release); pthread_mutex_unlock(&s->api_mutex);
 }
 void sf_stream_destroy(SFStream *s) {
@@ -671,6 +728,50 @@ int sf_stream_validate_frame_ownership(unsigned scenario, unsigned *completions,
     if (scenario == 5) second.next = &first;
     int result = consume_frame(&s, &c, &du, test_complete);
     *completions = c.completions; *submissions = c.submissions;
+    pthread_mutex_destroy(&s.telemetry_mutex);
+    return result;
+}
+
+int sf_stream_validate_frame_callback(unsigned scenario, bool swift_handoff,
+    int (*video)(void *context, const SFVideoFrame *frame), void *context,
+    unsigned *completions) {
+    if (!video || !completions || scenario > 11) return DR_NEED_IDR;
+    TestFrameContext completion = {0};
+    SFStream s = { .context = context, .callbacks.video = video,
+        .configuration.swift_video_handoff = swift_handoff };
+    pthread_mutex_init(&s.telemetry_mutex, NULL);
+    uint8_t buffer[8], first_bytes[] = {'a', 'b', 'c'}, second_bytes[] = {'d', 'e', 'f'};
+    SFVideoFragment fragments[2];
+    if (!swift_handoff) { s.frame_buffer = buffer; s.frame_fragments = fragments; }
+    LENTRY second = { .data = (char *)second_bytes, .length = 3, .bufferType = BUFFER_TYPE_PICDATA };
+    LENTRY first = { .data = (char *)first_bytes, .length = 3, .next = &second, .bufferType = BUFFER_TYPE_PICDATA };
+    DECODE_UNIT du = { .fullLength = 6, .bufferList = &first, .frameNumber = 42,
+        .receiveTimeUs = 100, .enqueueTimeUs = 200, .presentationTimeUs = 300,
+        .rtpTimestamp = 400, .lastRequiredPacketReceiveTimeUs = 150,
+        .fecReadyTimeUs = 175, .queueOfferTimeUs = 225, .frameHostProcessingLatency = 123,
+        .frameType = FRAME_TYPE_IDR, .hdrActive = true, .hdrMetadataValid = true,
+        .hdrMetadata = { .maxDisplayLuminance = 1000, .maxContentLightLevel = 1200 } };
+    atomic_store(&s.negotiated_video_format, VIDEO_FORMAT_H265);
+    if (scenario == 2) du.fullLength = 5;
+    if (scenario == 3) atomic_store(&s.video_stopping, true);
+    if (scenario == 4) du.fullLength = MAX_COMPRESSED_FRAME + 1;
+    if (scenario == 5) second.next = &first;
+    if (scenario == 6) first.data = NULL;
+    if (scenario == 7) second.length = -1;
+    if (scenario == 8) du.fullLength = 0;
+    if (scenario == 9) du.bufferList = NULL;
+    if (scenario >= 10) {
+        atomic_store(&s.negotiated_video_format, VIDEO_FORMAT_PYROWAVE);
+        first.bufferType = scenario == 11 ? BUFFER_TYPE_SPS : BUFFER_TYPE_RECORD_START;
+        second.bufferType = BUFFER_TYPE_LOST;
+        du.pyrowaveCriticalPackets = 1; du.transportPartial = true;
+        du.lastRequiredPacketReceiveTimeUs = 0;
+    }
+    int result = consume_frame(&s, &completion, &du, test_complete);
+    // Every byte and sideband must already belong to the callback's Swift owner.
+    memset(first_bytes, 0xDD, sizeof(first_bytes)); memset(second_bytes, 0xDD, sizeof(second_bytes));
+    memset(buffer, 0xDD, sizeof(buffer)); memset(fragments, 0xDD, sizeof(fragments));
+    *completions = completion.completions;
     pthread_mutex_destroy(&s.telemetry_mutex);
     return result;
 }
@@ -1204,6 +1305,37 @@ bool sf_stream_validate_native_touch(void) {
     pthread_mutex_destroy(&s.api_mutex);
     return ok;
 }
+bool sf_stream_validate_network_interface_lifecycle(uint32_t interface_index) {
+    if (!interface_index || sf_common_get_network_interface()) return false;
+    SFStream owner = { .configuration.network_interface_index = interface_index };
+    SFStream other = { .configuration.network_interface_index = UINT32_MAX };
+    pthread_mutex_init(&owner.api_mutex, NULL);
+    pthread_mutex_init(&other.api_mutex, NULL);
+    bool valid = admit_stream_session(&owner) == 0 && sf_common_get_network_interface() == interface_index;
+    // Rejected admission, unrelated stop and unrelated retirement cannot replace
+    // or clear the active owner's immutable selection.
+    valid &= sf_stream_start(&other) == -20001 && sf_common_get_network_interface() == interface_index;
+    sf_stream_stop(&other); retire_stream_session(&other);
+    valid &= sf_common_get_network_interface() == interface_index;
+    retire_stream_session(&owner);
+    valid &= sf_common_get_network_interface() == 0;
+    sf_stream_cancel_start(&other);
+    valid &= sf_stream_start(&other) == -20002 && sf_common_get_network_interface() == 0;
+    pthread_mutex_destroy(&owner.api_mutex);
+    pthread_mutex_destroy(&other.api_mutex);
+
+    // A malformed app version fails common-c before network/platform setup. The
+    // real failed-start cleanup must still remove the admitted interface index.
+    SFStream failed = { .configuration = { .address = "127.0.0.1", .app_version = "invalid",
+        .server_codec_support = 1, .video_formats = VIDEO_FORMAT_H265,
+        .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 20000,
+        .audio_channels = 2, .network_interface_index = interface_index } };
+    pthread_mutex_init(&failed.api_mutex, NULL);
+    valid &= sf_stream_start(&failed) != 0 && sf_common_get_network_interface() == 0;
+    pthread_mutex_destroy(&failed.api_mutex);
+    return valid;
+}
+
 typedef struct { SFStream *stream; dispatch_semaphore_t ready, done; _Atomic bool valid; } CancelRace;
 static void *cancellation_test_worker(void *context) {
     CancelRace *race = context;

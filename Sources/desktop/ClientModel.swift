@@ -17,6 +17,7 @@ import SwiftlightVideo
     @Published var state = SessionState()
     @Published var busy = false
     @Published var message: String?
+    let wiFiFallbackNotice = WiFiFallbackNotice()
     @Published var remoteApplicationAction: RemoteApplicationAction?
     @Published var pairingPIN: String?
     @Published var showingPairing = false
@@ -382,6 +383,7 @@ import SwiftlightVideo
     }
     private func startStreaming(_ app: RemoteApp) {
         guard let client, let host = selectedHost, !isSessionActive, !busy, !quittingRemote, stoppingTask == nil else { return }
+        wiFiFallbackNotice.cancel()
         hostPoller.stop()
         artwork.cancel()
         diagnosticTimeline = StreamDiagnosticTimeline()
@@ -401,6 +403,10 @@ import SwiftlightVideo
                 display = launchDisplay.0; hdrHeadroom = launchDisplay.1
                 let route = try await StreamConnectionRoute.resolve(client: client, hostID: host.id)
                 try ensureCurrent(generation)
+                if route.usesWiFiFallback {
+                    try await wiFiFallbackNotice.present()
+                    try ensureCurrent(generation)
+                }
                 let info = route.info
                 if info.currentAppID > 0 && info.currentAppID != app.id {
                     throw RunningApplicationConflict(hostInfo: info)
@@ -416,7 +422,8 @@ import SwiftlightVideo
                 try ensureCurrent(generation)
                 let pipeline = StreamingPipeline(renderOptions: renderOptions.resolvingHDRPresentation(settings: launchSettings))
                 let config = preparation.transportConfiguration(address: route.address.host,
-                    sessionURL: launchResponse.sessionURL, displayRefreshHz: display.refreshHz)
+                    sessionURL: launchResponse.sessionURL, displayRefreshHz: display.refreshHz,
+                    networkInterfaceIndex: route.networkInterfaceIndex)
                 let transport = try StreamTransport(configuration: config, callbacks: .init(setup: { pipeline.setup($0) }, video: { pipeline.receive($0) },
                     event: { [weak model = self] event in Task { @MainActor in model?.handle(event, generation: generation) } }))
                 self.pipeline = pipeline; self.transport = transport
@@ -425,7 +432,9 @@ import SwiftlightVideo
                 state.apply(.negotiated, generation: generation)
                 activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled], reason: "Streaming a game")
                 try await transport.start(); try ensureCurrent(generation)
-            } catch is CancellationError {} catch let conflict as RunningApplicationConflict {
+            } catch is CancellationError {
+                if state.generation == generation { disconnect() }
+            } catch let conflict as RunningApplicationConflict {
                 guard state.generation == generation, !Task.isCancelled else { return }
                 applyHostInfo(conflict.hostInfo)
                 disconnect()
@@ -457,6 +466,7 @@ import SwiftlightVideo
     func disconnect() { intentGate.retire(); state.apply(.disconnect); teardown() }
     func waitForStreamTeardown() async { await stoppingTask?.value }
     private func teardown() {
+        wiFiFallbackNotice.cancel()
         guard stoppingTask == nil else { return }
         finishStreamDiagnostics()
         connectionTask?.cancel(); transport?.releaseAllInputs(); transport?.cancelStart()

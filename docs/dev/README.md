@@ -92,6 +92,7 @@ The reusable decoder source is in [`Packages/moonlight-apple-decoder/`](../../Pa
 
 ## Validation and investigations
 
+- [Swift transport handoff comparison and Ethernet/Wi-Fi route investigation, October 17](swift-transport-benchmark-2026-10-17.md)
 - [PyroWave transport receive span, bitrate comparison and sender pacing lead](pyrowave-transport-latency-2026-10-03.md)
 - [PyroWave post-render timing audit and client comparison endpoints](pyrowave-post-render-audit-2026-10-03.md)
 - [PyroWave native validation handoff and current checks](pyrowave-native-validation-2026-10-03.md)

@@ -17,10 +17,14 @@ public struct TransportConfiguration: Sendable {
     public let displayRefreshHz: Double
     public let audioChannels: AudioChannelConfiguration
     public let audioOutput: AudioOutputMode
+    public let backend: TransportBackend
+    /// Required outgoing interface for every transport socket; zero uses OS routing.
+    public let networkInterfaceIndex: UInt32
     public init(address: String, appVersion: String, gfeVersion: String? = nil, rtspURL: String?,
                 serverCodecSupport: UInt32, width: Int, height: Int, fps: Int, bitrateKbps: Int,
                 supportedVideoFormats: UInt32, inputKey: Data, inputKeyID: UInt32, hdr: Bool = false, permissions: UInt32? = nil, displayRefreshHz: Double = 0,
-                audioChannels: AudioChannelConfiguration = .stereo, audioOutput: AudioOutputMode = .direct) {
+                audioChannels: AudioChannelConfiguration = .stereo, audioOutput: AudioOutputMode = .direct,
+                backend: TransportBackend = .commonC, networkInterfaceIndex: UInt32 = 0) {
         self.address = address; self.appVersion = appVersion; self.gfeVersion = gfeVersion; self.rtspURL = rtspURL
         self.serverCodecSupport = serverCodecSupport; self.width = width; self.height = height; self.fps = fps
         self.bitrateKbps = bitrateKbps; self.supportedVideoFormats = supportedVideoFormats
@@ -28,6 +32,8 @@ public struct TransportConfiguration: Sendable {
         self.permissions = permissions; self.displayRefreshHz = displayRefreshHz
         self.audioChannels = audioChannels
         self.audioOutput = audioChannels == .stereo ? .direct : audioOutput
+        self.backend = backend
+        self.networkInterfaceIndex = networkInterfaceIndex
     }
 }
 
@@ -187,7 +193,10 @@ public enum TransportError: Error, LocalizedError {
 
 private final class CallbackOwner: Sendable {
     let callbacks: TransportCallbacks
-    init(_ callbacks: TransportCallbacks) { self.callbacks = callbacks }
+    let backend: TransportBackend
+    init(_ callbacks: TransportCallbacks, backend: TransportBackend) {
+        self.callbacks = callbacks; self.backend = backend
+    }
 }
 
 /// common-c has one global session. This owner serializes start/stop on `lifecycleQueue`;
@@ -195,6 +204,8 @@ private final class CallbackOwner: Sendable {
 /// `pointer` and `owner` are immutable; C shutdown joins media workers and retires event
 /// callbacks before deinit releases owner. These invariants justify unchecked Sendable.
 public final class StreamTransport: @unchecked Sendable {
+    /// The instantiated handoff backend, fixed until teardown; never falls back.
+    public let backend: TransportBackend
     private let pointer: OpaquePointer
     private let owner: CallbackOwner
     private let lifecycleQueue = DispatchQueue(label: "net.swiftlight.transport.lifecycle", qos: .userInitiated)
@@ -213,7 +224,8 @@ public final class StreamTransport: @unchecked Sendable {
               (16...16384).contains(configuration.width), (16...16384).contains(configuration.height),
               (1...1000).contains(configuration.fps), (500...maximumBitrate).contains(configuration.bitrateKbps)
         else { throw TransportError.invalidConfiguration }
-        owner = CallbackOwner(callbacks)
+        backend = configuration.backend
+        owner = CallbackOwner(callbacks, backend: configuration.backend)
         var c = SFStreamConfiguration()
         let address = strdup(configuration.address), version = strdup(configuration.appVersion)
         let gfe = configuration.gfeVersion.flatMap { strdup($0) }, rtsp = configuration.rtspURL.flatMap { strdup($0) }
@@ -227,6 +239,8 @@ public final class StreamTransport: @unchecked Sendable {
         c.bitrate_kbps = Int32(configuration.bitrateKbps); c.input_key_id = configuration.inputKeyID; c.hdr = configuration.hdr
         c.audio_channels = Int32(configuration.audioChannels.rawValue)
         c.spatial_audio = configuration.audioOutput == .systemSpatial
+        c.swift_video_handoff = configuration.backend == .swiftNative
+        c.network_interface_index = configuration.networkInterfaceIndex
         _ = withUnsafeMutableBytes(of: &c.input_key) { destination in configuration.inputKey.copyBytes(to: destination) }
         var cCallbacks = SFStreamCallbacks()
         cCallbacks.setup = { context, raw in
@@ -236,28 +250,10 @@ public final class StreamTransport: @unchecked Sendable {
             return callbacks.setup(VideoStreamDescription(videoFormat: d.format, width: Int(d.width), height: Int(d.height), fps: Int(d.fps))) ? 0 : -1
         }
         cCallbacks.video = { context, raw in
-            guard let context, let raw, let bytes = raw.pointee.bytes else { return -1 }
-            let callbacks = Unmanaged<CallbackOwner>.fromOpaque(context).takeUnretainedValue().callbacks
-            let f = raw.pointee
-            let fragments = f.pyrowave_fragments.map { pointer in
-                UnsafeBufferPointer(start: pointer, count: f.pyrowave_fragment_count).map {
-                    PyrowaveFragment(offset: $0.offset, length: $0.length, kind: PyrowaveFragment.Kind(rawValue: $0.kind) ?? .lost)
-                }
-            } ?? []
-            // Acquire a value-owned Data before leaving the callback. No borrowed C pointer
-            // escapes; this is bounded to one 32MiB access unit plus decoder input capacity.
-            let frame = CompressedVideoFrame(data: Data(bytes: bytes, count: f.length), frameID: f.frame_id,
-                receiveTimeUs: f.receive_time_us, enqueueTimeUs: f.enqueue_time_us,
-                presentationTimeUs: f.presentation_time_us, rtpTimestamp: f.rtp_timestamp, receiveUptimeNanoseconds: f.receive_uptime_ns,
-                enqueueUptimeNanoseconds: f.enqueue_uptime_ns,
-                hostProcessingLatencyMilliseconds: f.host_processing_latency_tenths_ms == 0 ? nil : Double(f.host_processing_latency_tenths_ms) / 10,
-                isIDR: f.is_idr, pyrowaveFragments: fragments, pyrowaveCriticalPackets: f.pyrowave_critical_packets,
-                hdrActive: f.hdr_active, hdrMetadata: f.hdr_metadata_valid ? TransportHDRMetadata(f.hdr_metadata) : nil,
-                lastRequiredPacketUptimeNanoseconds: f.last_required_packet_uptime_ns,
-                fecReadyUptimeNanoseconds: f.fec_ready_uptime_ns,
-                queueOfferUptimeNanoseconds: f.queue_offer_uptime_ns, handoffUptimeNanoseconds: f.transport_handoff_uptime_ns,
-                payloadBytes: f.payload_bytes, transportPartial: f.transport_partial)
-            return callbacks.video(frame) ? 0 : -1
+            guard let context, let raw else { return -1 }
+            let owner = Unmanaged<CallbackOwner>.fromOpaque(context).takeUnretainedValue()
+            guard let frame = StreamTransport.acquireVideoFrame(raw.pointee, backend: owner.backend) else { return -1 }
+            return owner.callbacks.video(frame) ? 0 : -1
         }
         cCallbacks.event = { context, kind, a, b, c, message in
             guard let context else { return }
@@ -277,6 +273,41 @@ public final class StreamTransport: @unchecked Sendable {
         guard let stream = sf_stream_create(&c, cCallbacks, Unmanaged.passUnretained(owner).toOpaque())
         else { throw TransportError.invalidConfiguration }
         pointer = stream
+    }
+
+    /// Acquires all bytes/sidebands while common-c still owns the borrowed AU.
+    /// Both production callbacks and the ownership tests use this exact boundary.
+    static func acquireVideoFrame(_ f: SFVideoFrame, backend: TransportBackend) -> CompressedVideoFrame? {
+        let data: Data
+        let fragments: [PyrowaveFragment]
+        let handoffNanoseconds: UInt64
+        switch backend {
+        case .commonC:
+            guard let bytes = f.bytes, f.fragment_head == nil else { return nil }
+            data = Data(bytes: bytes, count: f.length)
+            fragments = f.pyrowave_fragments.map { pointer in
+                UnsafeBufferPointer(start: pointer, count: f.pyrowave_fragment_count).map {
+                    PyrowaveFragment(offset: $0.offset, length: $0.length, kind: PyrowaveFragment.Kind(rawValue: $0.kind) ?? .lost)
+                }
+            } ?? []
+            handoffNanoseconds = f.transport_handoff_uptime_ns
+        case .swiftNative:
+            guard f.bytes == nil, let assembled = NativeVideoFrameAssembler.assemble(
+                length: f.length, head: f.fragment_head, isPyrowave: f.pyrowave) else { return nil }
+            data = assembled.bytes; fragments = assembled.fragments
+            handoffNanoseconds = sf_stream_uptime_nanoseconds()
+        }
+        return CompressedVideoFrame(data: data, frameID: f.frame_id,
+            receiveTimeUs: f.receive_time_us, enqueueTimeUs: f.enqueue_time_us,
+            presentationTimeUs: f.presentation_time_us, rtpTimestamp: f.rtp_timestamp,
+            receiveUptimeNanoseconds: f.receive_uptime_ns, enqueueUptimeNanoseconds: f.enqueue_uptime_ns,
+            hostProcessingLatencyMilliseconds: f.host_processing_latency_tenths_ms == 0 ? nil : Double(f.host_processing_latency_tenths_ms) / 10,
+            isIDR: f.is_idr, pyrowaveFragments: fragments, pyrowaveCriticalPackets: f.pyrowave_critical_packets,
+            hdrActive: f.hdr_active, hdrMetadata: f.hdr_metadata_valid ? TransportHDRMetadata(f.hdr_metadata) : nil,
+            lastRequiredPacketUptimeNanoseconds: f.last_required_packet_uptime_ns,
+            fecReadyUptimeNanoseconds: f.fec_ready_uptime_ns,
+            queueOfferUptimeNanoseconds: f.queue_offer_uptime_ns, handoffUptimeNanoseconds: handoffNanoseconds,
+            payloadBytes: f.payload_bytes, transportPartial: f.transport_partial)
     }
 
     deinit { sf_stream_destroy(pointer) }

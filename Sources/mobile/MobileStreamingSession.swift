@@ -15,6 +15,7 @@ import UIKit
     @Published private(set) var hasVideo = false
     @Published private(set) var status = "Connecting"
     @Published var errorMessage: String?
+    let wiFiFallbackNotice = WiFiFallbackNotice()
     @Published private(set) var pipeline: StreamingPipeline?
     @Published private(set) var inputEnabled = false
     @Published private(set) var showingStatistics = false
@@ -62,6 +63,7 @@ import UIKit
         await stoppingTask?.value
         try Task.checkCancellation()
         guard !isActive else { return }
+        wiFiFallbackNotice.cancel()
         state.apply(.connect)
         let generation = state.generation
         latencyCapture = MobileStreamDiagnostics.makeIfEnabled(settings: settings)
@@ -75,6 +77,10 @@ import UIKit
         do {
             let route = try await StreamConnectionRoute.resolve(client: client, hostID: host.id)
             try ensureCurrent(generation)
+            if route.usesWiFiFallback {
+                try await wiFiFallbackNotice.present()
+                try ensureCurrent(generation)
+            }
             let info = route.info
             guard info.currentAppID == 0 || info.currentAppID == app.id else {
                 throw RunningApplicationConflict(hostInfo: info)
@@ -110,7 +116,8 @@ import UIKit
             let options = (latencyCapture?.renderOptions ?? .init()).resolvingHDRPresentation(settings: settings)
             let pipeline = StreamingPipeline(renderOptions: options)
             let configuration = preparation.transportConfiguration(address: route.address.host,
-                sessionURL: response.sessionURL, displayRefreshHz: display.refreshHz)
+                sessionURL: response.sessionURL, displayRefreshHz: display.refreshHz,
+                networkInterfaceIndex: route.networkInterfaceIndex)
             let transport = try StreamTransport(configuration: configuration, callbacks: .init(
                 setup: { pipeline.setup($0) }, video: { pipeline.receive($0) },
                 event: { [weak self] event in
@@ -188,6 +195,7 @@ import UIKit
         else { ControllerHub.shared.stop() }
     }
     func disconnect() async {
+        wiFiFallbackNotice.cancel()
         if let stoppingTask { await stoppingTask.value; return }
         let capture = latencyCapture
         capture?.finish(pipeline: pipeline, transport: transport, request: statisticsRequest,

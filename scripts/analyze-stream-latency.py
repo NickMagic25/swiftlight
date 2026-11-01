@@ -6,6 +6,7 @@ from collections import Counter
 import json
 import math
 from pathlib import Path
+import re
 import statistics
 import sys
 
@@ -409,6 +410,60 @@ def scalar_fields(value):
     return {key: item for key, item in value.items() if not isinstance(item, (dict, list))}
 
 
+def transport_backend(value):
+    return value if isinstance(value, str) and value in {"commonC", "swiftNative"} else None
+
+
+def build_identity(data):
+    """Only bounded version strings and source hashes already in the export."""
+    def version(value):
+        if not isinstance(value, str) or not 0 < len(value) <= 64:
+            return None
+        valid = value == "development" or re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}(?:[-+][A-Za-z0-9.]+)?", value)
+        return value if valid else None
+
+    def hexadecimal(value, lengths):
+        valid = isinstance(value, str) and len(value) in lengths and re.fullmatch(r"[0-9a-fA-F]+", value)
+        return value.lower() if valid else None
+
+    capture = data.get("capture")
+    capture = capture if isinstance(capture, dict) else {}
+    configuration = data.get("buildConfiguration")
+    return {
+        "appVersion": version(data.get("appVersion")),
+        "appBuild": version(data.get("appBuild")),
+        "buildConfiguration": configuration if configuration in ("debug", "release") else None,
+        "sourceRevision": hexadecimal(capture.get("sourceRevision"), {40, 64}),
+        "sourceTreeSHA256": hexadecimal(capture.get("sourceTreeSHA256"), {64}),
+    }
+
+
+def network_observations(data, stream):
+    def measurement(value):
+        return value if numeric(value) else None
+
+    rtt = stream.get("networkRoundTrip")
+    rtt = rtt if isinstance(rtt, dict) else {}
+    count = rtt.get("sampleCount")
+    values = [rtt.get(key) for key in ["minimumMilliseconds", "averageMilliseconds", "maximumMilliseconds"]]
+    summary = None
+    if (isinstance(count, int) and not isinstance(count, bool) and count > 0
+            and all(numeric(value) for value in values) and values[0] <= values[1] <= values[2]):
+        summary = dict(zip(["minimumMilliseconds", "averageMilliseconds", "maximumMilliseconds"], values))
+        summary["sampleCount"] = count
+    interface = data.get("interface")
+    valid_interface = (isinstance(interface, str) and 0 < len(interface) <= 64
+                       and interface.isascii() and interface.isalnum())
+    return {
+        "interfaceName": interface if valid_interface else None,
+        "latestRTTMilliseconds": measurement(data.get("rttMilliseconds")),
+        "latestRTTDeviationMilliseconds": measurement(data.get("rttVarianceMilliseconds")),
+        "networkRoundTrip": summary,
+        "frameArrivalVariationMilliseconds": measurement(stream.get("networkJitterMilliseconds")),
+        "observedReceivedFramesPerSecond": measurement(stream.get("receivedFramesPerSecond")),
+    }
+
+
 def analyze(path):
     data = json.loads(path.read_text())
     if not isinstance(data, dict):
@@ -433,6 +488,8 @@ def analyze(path):
         "Optional transportStages split first receive, decisive receive, final FEC-ready, access-unit availability, queue offer, frame handoff and decoder admission. Receive timestamps describe userspace receipt, not physical NIC arrival. Partial frames have no decisive-packet interval; unavailable stages remain missing.",
         "Native decode GPU clocks have their own calibration uncertainty. The decode-GPU-end to render-start interval overlaps decode GPU-end to callback and callback to render; do not add all three together.",
         "Current settings, overlay visibility and FPS describe export time; a rolling window can still contain earlier settings or warmup frames.",
+        "Actual transport backend identifies the constructed transport, not successful media delivery; missing or unknown backend values remain unavailable and are never inferred from requested settings.",
+        "Frame arrival variation is the legacy networkJitterMilliseconds EWMA of first-packet interarrival deviation from RTP timing; it includes sender pacing and receiver scheduling, not only network transit. RTT and its ENet deviation are control-channel observations, not same-frame one-way delay or statistical variance in squared milliseconds.",
         "Confirmed drawable presentation is not physical panel scanout. No raw cross-clock subtraction is performed.",
     ]
     if data.get("schemaVersion", 0) < 4:
@@ -466,12 +523,18 @@ def analyze(path):
         "pendingAudioMilliseconds", "audioQueuedFrames", "audioUnderrunFrames", "audioOverrunFrames",
     ]
     stream = data.get("stream") or {}
+    settings = data.get("settings")
+    identity = build_identity(data)
     transport_counters = {key: data.get(key) for key in transport_keys}
     transport_counters.update({key: stream.get(key) for key in ["networkLostFrames", "totalNetworkFrames"]})
     return {
         "source": str(path.resolve()), "schemaVersion": data.get("schemaVersion"),
         "timestamp": data.get("timestamp"), "phase": data.get("phase"),
         "buildConfiguration": data.get("buildConfiguration"), "appVersion": data.get("appVersion"),
+        "appBuild": identity["appBuild"], "buildIdentity": identity,
+        "actualTransportBackend": transport_backend(data.get("actualTransportBackend")),
+        "requestedTransportBackend": transport_backend(settings.get("transportBackend")) if isinstance(settings, dict) else None,
+        "networkObservations": network_observations(data, stream),
         "requested": data.get("requested"), "settings": data.get("settings"),
         "presentationRuntime": data.get("presentationRuntime"),
         "renderOptions": data.get("renderOptions"),
@@ -539,6 +602,10 @@ def print_report(report):
     print(f"\n{report['source']}")
     print(f"Schema {report['schemaVersion']}; {report['timestamp']}; phase={report['phase']}; "
           f"build={report['buildConfiguration'] or 'unrecorded'}")
+    print("Build identity: " + json.dumps(report["buildIdentity"], sort_keys=True))
+    print(f"Transport backend: requested={report['requestedTransportBackend'] or 'unavailable'}; "
+          f"actual={report['actualTransportBackend'] or 'unavailable'}")
+    print("Network observations: " + json.dumps(report["networkObservations"], sort_keys=True))
     print("Settings: " + json.dumps(report["settings"], sort_keys=True))
     print("Actual presentationRuntime: " + json.dumps(report["presentationRuntime"], sort_keys=True))
     print("Render options: " + json.dumps(report["renderOptions"], sort_keys=True)

@@ -101,6 +101,7 @@ struct ContentView: View {
         .alert("Swiftlight", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
+        .wiFiFallbackNotice(model.wiFiFallbackNotice)
         .confirmationDialog(model.remoteApplicationAction?.title ?? "Quit remote application?",
                             isPresented: Binding(get: { model.remoteApplicationAction != nil },
                                                  set: { if !$0 { model.remoteApplicationAction = nil } }),

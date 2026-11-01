@@ -48,6 +48,8 @@ The reusable **MoonlightAppleVideo** decoder is maintained in [`Packages/moonlig
 3. Choose stream settings and select an application. If it is already running, Swiftlight offers to resume it.
 4. Start the stream. Streams default to native full screen; turn off **Start streams in full screen** in Presentation settings for windowed playback.
 
+Swiftlight tries Ethernet first when starting a stream. If an available Ethernet connection cannot reach the computer and Wi-Fi works, **Use Wi-Fi Instead?** lets you choose **Continue on Wi-Fi** or **Cancel** to check the wired connection. With no Ethernet connection available, Swiftlight uses Wi-Fi automatically. Each new connection checks the available routes again; an active stream does not switch interfaces automatically.
+
 During a stream, **Control–Option–Shift–Z** releases input capture and shows the stream controls; click the video to capture input again. **Control–Option–Shift–Q** disconnects while leaving the remote application running. **Control–Command–F** toggles native full screen.
 
 Before streaming, a connected controller can browse computers and games. Use the D-pad or left stick to move the highlighted selection, **A** to select or play, **B** to return or cancel, and **Menu** to open Settings. Controller input never confirms a remote quit or application switch. Address entry, pairing, and editing settings still use the platform's ordinary controls.
@@ -59,6 +61,8 @@ See the [pairing and host guide](docs/host-protocol.md) for connection behavior 
 ## Configure streaming
 
 Stream settings apply when the next connection starts. Presentation settings—frame pacing, VSync, and drawable buffers—can be changed in Settings and apply on reconnect. HDR **Auto** selects a compatible mode; HDR **On** reports an incompatibility instead of silently falling back when the full path is unavailable.
+
+In **Settings → Performance → Transport backend**, choose **Common-C** (the default) or **Swift (Experimental)** on Mac, iPhone and iPad. Disconnect and start another stream to switch in the same app build. This first rewrite milestone moves compressed-frame validation and assembly into Swift and removes the intermediate C staging copy; both choices still use common-c for the network protocol, FEC, encryption, input and audio. The experimental choice does not fall back automatically. Performance gains and live-host compatibility require matched testing; see the [transport A/B procedure](docs/dev/transport.md#compare-the-backends).
 
 HEVC and AV1 HDR retain the host's mastering-display and content-light metadata when it is absent from the encoded video. In **Settings → Video → HDR tone mapping**, choose **Linear** or **PQ**; PQ is the default and changes apply on reconnect. Older settings with no selection or the former System tone mapping selection migrate to PQ, while existing Linear and PQ selections are retained. The renderer configures the output before acquiring a drawable. HDR brightness and shadow visibility still require validation on the destination display.
 

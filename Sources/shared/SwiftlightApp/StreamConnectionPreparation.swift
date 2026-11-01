@@ -15,6 +15,7 @@ struct StreamConnectionPreparation: Sendable, CustomStringConvertible, CustomDeb
     private let host: HostInfo
     private let audioChannels: AudioChannelConfiguration
     private let audioOutput: AudioOutputMode
+    private let transportBackend: TransportBackend
 
     init(appID: Int, settings: StreamSettings, display: DisplayGeometry, host: HostInfo,
          device: CodecCapabilities) throws {
@@ -53,9 +54,11 @@ struct StreamConnectionPreparation: Sendable, CustomStringConvertible, CustomDeb
         self.host = host
         audioChannels = settings.audioChannels
         audioOutput = settings.effectiveAudioOutput
+        transportBackend = settings.transportBackend
     }
 
-    func transportConfiguration(address: String, sessionURL: String, displayRefreshHz: Double) -> TransportConfiguration {
+    func transportConfiguration(address: String, sessionURL: String, displayRefreshHz: Double,
+                                networkInterfaceIndex: UInt32 = 0) -> TransportConfiguration {
         let formats: UInt32
         switch selection.codec {
         case .av1:
@@ -75,7 +78,8 @@ struct StreamConnectionPreparation: Sendable, CustomStringConvertible, CustomDeb
             height: request.size.height, fps: request.fps, bitrateKbps: request.bitrateKbps,
             supportedVideoFormats: formats, inputKey: launchRequest.inputKey, inputKeyID: launchRequest.inputKeyID,
             hdr: selection.hdr, permissions: host.permissions, displayRefreshHz: displayRefreshHz,
-            audioChannels: audioChannels, audioOutput: audioOutput)
+            audioChannels: audioChannels, audioOutput: audioOutput, backend: transportBackend,
+            networkInterfaceIndex: networkInterfaceIndex)
     }
 
     var description: String {

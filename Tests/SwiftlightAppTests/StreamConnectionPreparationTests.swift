@@ -6,6 +6,20 @@ import Testing
 @testable import SwiftlightHost
 
 struct StreamConnectionPreparationTests {
+    @Test func transportBackendIsCapturedWithoutChangingHostNegotiation() throws {
+        var settings = StreamSettings(); settings.codec = .hevc; settings.hdr = .off
+        settings.transportBackend = .swiftNative
+        let native = try prepare(settings, flags: 0x100)
+        settings.transportBackend = .commonC
+        let common = try prepare(settings, flags: 0x100)
+        #expect(configuration(native).backend == .swiftNative)
+        #expect(configuration(common).backend == .commonC)
+        #expect(configuration(native).supportedVideoFormats == configuration(common).supportedVideoFormats)
+        #expect(native.request == common.request)
+        #expect(native.launchRequest.additionalQuery == common.launchRequest.additionalQuery)
+        #expect(native.launchRequest.surroundAudioInfo == common.launchRequest.surroundAudioInfo)
+    }
+
     @Test func serverCodecBitsProduceOnlyTheSelectedTransportFormat() throws {
         let cases: [(CodecPreference, HDRPreference, UInt32, UInt32)] = [
             (.hevc, .off, 0x100, 0x100),

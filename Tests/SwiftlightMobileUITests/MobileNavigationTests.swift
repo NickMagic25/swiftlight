@@ -266,6 +266,57 @@ import XCTest
         attachScreenshot("Saved HDR tone mapping")
     }
 
+    func testTransportBackendCancelSaveAndPersists() throws {
+        launch()
+        openSettings()
+        let picker = app.buttons["transportBackend"]
+        let title = "Transport backend"
+        let choices = ["Common-C", "Swift (Experimental)"]
+        let original = selectedSetting(picker, title: title)
+        XCTAssertTrue(choices.contains(original), "The current backend must be one of the supported choices")
+        let changed = try XCTUnwrap(choices.first { $0 != original })
+        addTeardownBlock { @MainActor [self] in
+            // Relaunch also discards a failed draft or an open native menu.
+            app.terminate()
+            launch()
+            openSettings()
+            let restoredPicker = app.buttons["transportBackend"]
+            chooseSetting(restoredPicker, option: original, title: title)
+            app.buttons["saveStreamSettings"].tap()
+            XCTAssertTrue(app.buttons["cancelStreamSettings"].waitForNonExistence(timeout: 5))
+            openSettings()
+            XCTAssertEqual(selectedSetting(restoredPicker, title: title), original,
+                           "Restore the original saved transport backend")
+            app.buttons["cancelStreamSettings"].tap()
+        }
+
+        picker.tap()
+        XCTAssertTrue(app.buttons[choices[0]].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[choices[1]].exists)
+        attachScreenshot("Transport backend menu before editing")
+        app.buttons[changed].tap()
+        XCTAssertEqual(selectedSetting(picker, title: title), changed)
+        app.buttons["cancelStreamSettings"].tap()
+        openSettings()
+        XCTAssertEqual(selectedSetting(picker, title: title), original,
+                       "Cancel must discard the staged transport backend")
+
+        chooseSetting(picker, option: changed, title: title)
+        app.buttons["saveStreamSettings"].tap()
+        XCTAssertTrue(app.buttons["cancelStreamSettings"].waitForNonExistence(timeout: 5))
+        app.terminate()
+        launch()
+        openSettings()
+        XCTAssertEqual(selectedSetting(picker, title: title), changed,
+                       "The saved transport backend must remain selected after relaunch")
+        picker.tap()
+        XCTAssertTrue(app.buttons[choices[0]].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[choices[1]].exists)
+        attachScreenshot("Saved transport backend menu after relaunch")
+        app.buttons[changed].tap()
+        app.buttons["cancelStreamSettings"].tap()
+    }
+
     func testHDRAndAudioSettingsCancelAndPersist() throws {
         launch()
         openSettings()

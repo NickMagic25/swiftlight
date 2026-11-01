@@ -2,6 +2,13 @@
 
 Keep current measurements separate from dated reports, including the [September PyroWave investigation](pyrowave-decoder-latency-2026-09-30.md). Those reports describe the source revision, route and workload they recorded. No offscreen decode result establishes end-to-end latency, Game Mode, wireless behavior or a 30-minute stream.
 
+The [October 17 Swift transport comparison](swift-transport-benchmark-2026-10-17.md)
+records same-binary Common-C/Swift handoff measurements after identifying an
+unintended Wi-Fi media route. It includes per-run tails, whole-app CPU intervals,
+route/loss evidence and visibility/population limitations. Follow the
+[transport A/B procedure](transport.md#compare-the-backends) for new measurements;
+confirm the actual media socket interface and constructed backend first.
+
 ## Offline gates
 
 Run `scripts/validate-offline.sh` for deterministic correctness. Run `.build/debug/swiftlight-replay --fixture fixtures/hevc-sdr8/manifest.json --mode paced --output artifacts/hevc-paced.json` for a synthetic arrival-paced offscreen workload. Replace fixture for HEVC10/AV1 variants. The short 128×72 fixtures prove integration/color/accounting; they are not a 4K60 workload or sufficient performance sample.

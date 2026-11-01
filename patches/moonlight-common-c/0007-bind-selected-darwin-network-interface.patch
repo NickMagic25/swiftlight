@@ -1,0 +1,105 @@
+diff --git a/src/PlatformSockets.h b/src/PlatformSockets.h
+--- a/src/PlatformSockets.h
++++ b/src/PlatformSockets.h
+@@ -120,6 +120,14 @@
+ #define SOCK_QOS_TYPE_AUDIO 1
+ #define SOCK_QOS_TYPE_VIDEO 2
+ 
++// Swiftlight: select only between serialized common-c sessions. Zero removes the
++// constraint; workers read the immutable selection until stop has joined them.
++void sf_common_set_network_interface(uint32_t interfaceIndex);
++uint32_t sf_common_get_network_interface(void);
++// Shared by native sockets and the separately created ENet control/RTSP sockets.
++// A selected interface is mandatory: failure never leaves an unconstrained socket.
++bool sf_common_bind_socket_interface(SOCKET s, int addressFamily);
++
+ SOCKET createSocket(int addressFamily, int socketType, int protocol, bool nonBlocking);
+ SOCKET connectTcpSocket(struct sockaddr_storage* dstaddr, SOCKADDR_LEN addrlen, unsigned short port, int timeoutSec);
+ int getLocalAddressByUdpConnect(const struct sockaddr_storage* targetAddr, SOCKADDR_LEN targetAddrLen,  unsigned short targetPort,
+diff --git a/src/PlatformSockets.c b/src/PlatformSockets.c
+--- a/src/PlatformSockets.c
++++ b/src/PlatformSockets.c
+@@ -1,4 +1,33 @@
+ #include "Limelight-internal.h"
++#include <stdatomic.h>
++
++// Set before LiStartConnection and cleared only after its failure cleanup or
++// LiStopConnection joins every user. Atomic publication also permits safe probes.
++static _Atomic uint32_t sf_network_interface_index;
++void sf_common_set_network_interface(uint32_t interfaceIndex) {
++    atomic_store_explicit(&sf_network_interface_index, interfaceIndex, memory_order_release);
++}
++uint32_t sf_common_get_network_interface(void) {
++    return atomic_load_explicit(&sf_network_interface_index, memory_order_acquire);
++}
++bool sf_common_bind_socket_interface(SOCKET s, int addressFamily) {
++    uint32_t interfaceIndex = sf_common_get_network_interface();
++    if (!interfaceIndex) return true;
++#ifdef LC_DARWIN
++    int level, option;
++    if (addressFamily == AF_INET) { level = IPPROTO_IP; option = IP_BOUND_IF; }
++    else if (addressFamily == AF_INET6) { level = IPPROTO_IPV6; option = IPV6_BOUND_IF; }
++    else { SetLastSocketError(EAFNOSUPPORT); return false; }
++    if (setsockopt(s, level, option, &interfaceIndex, sizeof(interfaceIndex)) == 0) return true;
++    int error = LastSocketError();
++    Limelog("Selected network interface binding failed: %d\n", error);
++    SetLastSocketError(error);
++#else
++    // Swiftlight's selector is Apple-only. Never ignore an unsupported request.
++    SetLastSocketError(EAFNOSUPPORT);
++#endif
++    return false;
++}
+ 
+ #define TEST_PORT_TIMEOUT_SEC 3
+ 
+@@ -433,6 +462,13 @@
+         return INVALID_SOCKET;
+     }
+ 
++    if (!sf_common_bind_socket_interface(s, addressFamily)) {
++        int error = LastSocketError();
++        closeSocket(s);
++        SetLastSocketError(error);
++        return INVALID_SOCKET;
++    }
++
+ #ifdef LC_DARWIN
+     {
+         // Disable SIGPIPE on iOS
+diff --git a/src/ControlStream.c b/src/ControlStream.c
+--- a/src/ControlStream.c
++++ b/src/ControlStream.c
+@@ -1795,6 +1795,14 @@
+             return -1;
+         }
+ 
++        // ENet owns this socket, so constrain it before any handshake traffic.
++        if (!sf_common_bind_socket_interface(client->socket, RemoteAddr.ss_family)) {
++            stopping = true;
++            enet_host_destroy(client);
++            client = NULL;
++            return -1;
++        }
++
+         client->intercept = ignoreDisconnectIntercept;
+ 
+         // Enable high priority QoS marking on control stream traffic
+diff --git a/src/RtspConnection.c b/src/RtspConnection.c
+--- a/src/RtspConnection.c
++++ b/src/RtspConnection.c
+@@ -1073,6 +1073,14 @@
+             return -1;
+         }
+ 
++        // Older hosts use ENet RTSP. Apply the same mandatory interface binding
++        // as TCP RTSP and media sockets before ENet sends its first packet.
++        if (!sf_common_bind_socket_interface(client->socket, RemoteAddr.ss_family)) {
++            enet_host_destroy(client);
++            client = NULL;
++            return -1;
++        }
++
+         // Connect to the host
+         peer = enet_host_connect(client, &address, 1, 0);
+         if (peer == NULL) {
