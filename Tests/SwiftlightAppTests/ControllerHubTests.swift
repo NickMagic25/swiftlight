@@ -103,6 +103,33 @@ import SwiftlightTransport
                   input: .init(buttons: [.a], leftTrigger: 0.5, leftX: 0.25))])
     }
 
+    #if os(macOS)
+    @Test func steamPhysicalHomeStaysClaimedWithoutAFrameworkInputSlot() throws {
+        let controller = SteamHomeOnlyController()
+        let home = try #require(controller.physicalInputProfile.buttons[GCInputButtonHome])
+        #expect(controller.extendedGamepad == nil)
+        home.preferredSystemGestureState = .enabled
+        let devices = ControllerList([controller])
+        var inputCount = 0
+        let hub = ControllerHub(controllerProvider: { devices.values },
+                                controllerSender: { _, _, _, _ in inputCount += 1 })
+        hub.start(transport: try makeTransport())
+        defer { hub.stop() }
+        #expect(home.preferredSystemGestureState == .disabled)
+        NotificationCenter.default.post(name: .GCControllerDidConnect, object: controller)
+        #expect(home.preferredSystemGestureState == .disabled)
+        #expect(inputCount == 0)
+        devices.values = []
+        NotificationCenter.default.post(name: .GCControllerDidDisconnect, object: controller)
+        #expect(home.preferredSystemGestureState == .enabled)
+        devices.values = [controller]
+        NotificationCenter.default.post(name: .GCControllerDidConnect, object: controller)
+        #expect(home.preferredSystemGestureState == .disabled)
+        hub.stop()
+        #expect(home.preferredSystemGestureState == .enabled)
+    }
+    #endif
+
     @Test func guideIsIgnoredByTheMenuRoute() throws {
         let controller = GCController.withExtendedGamepad()
         let pad = try #require(controller.extendedGamepad)
@@ -271,3 +298,12 @@ private struct ControllerSentSample: Equatable {
     var values: [GCController]
     init(_ values: [GCController]) { self.values = values }
 }
+
+#if os(macOS)
+private final class SteamHomeOnlyController: GCController {
+    private let homeButtonSource = GCController.withExtendedGamepad()
+    override var vendorName: String? { "Steam Controller" }
+    override var physicalInputProfile: GCPhysicalInputProfile { homeButtonSource.physicalInputProfile }
+    override var extendedGamepad: GCExtendedGamepad? { nil }
+}
+#endif

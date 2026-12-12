@@ -425,6 +425,7 @@ import SwiftlightVideo
                 state.apply(.negotiated, generation: generation)
                 activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled], reason: "Streaming a game")
                 try await transport.start(); try ensureCurrent(generation)
+                ControllerHub.shared.transportBecameReady(transport)
             } catch is CancellationError {} catch let conflict as RunningApplicationConflict {
                 guard state.generation == generation, !Task.isCancelled else { return }
                 applyHostInfo(conflict.hostInfo)

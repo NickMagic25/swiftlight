@@ -111,6 +111,11 @@ typedef enum {
 // propagate after rollback; failed releases remain owned for input cleanup.
 int sf_stream_key_chord(SFStream *, SFHostKeyboardShortcut);
 int sf_stream_scroll(SFStream *, int16_t vertical, int16_t horizontal);
+bool sf_stream_controller_available(SFStream *);
+int sf_stream_controller_arrival(SFStream *, uint8_t index, uint16_t mask, uint8_t type,
+                                 uint32_t supported_buttons, uint16_t capabilities);
+int sf_stream_controller_touch(SFStream *, uint8_t index, uint8_t phase, uint8_t pad, uint32_t finger,
+                               float x, float y, float pressure);
 int sf_stream_controller(SFStream *, uint8_t index, uint16_t active_mask, uint32_t buttons,
                          uint8_t left_trigger, uint8_t right_trigger,
                          int16_t left_x, int16_t left_y, int16_t right_x, int16_t right_y);

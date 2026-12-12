@@ -257,7 +257,7 @@ private final class FramePresentationSignal: @unchecked Sendable {
             frameObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.needsLayout = true }
             }
-            ControllerHub.shared.start(transport: transport)
+            ControllerHub.shared.start(transport: transport, profile: settings.macControllerProfile)
         } else { stop() }
     }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true }
@@ -566,7 +566,7 @@ private final class FramePresentationSignal: @unchecked Sendable {
         capsLockState = NSEvent.modifierFlags.contains(.capsLock)
         DispatchQueue.main.async { [weak self] in self?.onCapture?(true) }
         window?.makeFirstResponder(self)
-        ControllerHub.shared.start(transport: transport)
+        ControllerHub.shared.start(transport: transport, profile: settings.macControllerProfile)
         if settings.pointerMode == .relative { CGAssociateMouseAndMouseCursorPosition(0); NSCursor.hide(); cursorHidden = true }
     }
     func releaseCapture(cancelInitialCapture: Bool = true) {

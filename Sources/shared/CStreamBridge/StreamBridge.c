@@ -612,6 +612,27 @@ int sf_stream_scroll(SFStream *s, int16_t vertical, int16_t horizontal) {
     INPUT_BEGIN r = vertical ? LiSendHighResScrollEvent(vertical) : 0;
     if (horizontal) { int h = LiSendHighResHScrollEvent(horizontal); if (!r) r = h; } INPUT_END;
 }
+bool sf_stream_controller_available(SFStream *s) {
+    return PERMISSION(0x100) && atomic_load_explicit(&s->state, memory_order_acquire) == STREAMING;
+}
+int sf_stream_controller_arrival(SFStream *s, uint8_t index, uint16_t mask, uint8_t type,
+                                 uint32_t supported_buttons, uint16_t capabilities) {
+    if (!PERMISSION(0x100)) return -2;
+    if (index >= 16 || !(mask & (1u << index)) || type > LI_CTYPE_STEAM) return -1;
+    INPUT_BEGIN
+        r = LiSendControllerArrivalEvent(index, mask, type, supported_buttons, capabilities);
+        if (!r) s->controller_mask = mask;
+    INPUT_END;
+}
+int sf_stream_controller_touch(SFStream *s, uint8_t index, uint8_t phase, uint8_t pad, uint32_t finger,
+                               float x, float y, float pressure) {
+    if (!PERMISSION(0x100)) return -2;
+    if (index >= 16 || pad > 1) return -1;
+    INPUT_BEGIN
+        if (s->controller_mask & (1u << index))
+            r = LiSendControllerTouchEvent2(index, phase, pad, finger, x, y, pressure);
+    INPUT_END;
+}
 int sf_stream_controller(SFStream *s, uint8_t index, uint16_t mask, uint32_t buttons,
     uint8_t lt, uint8_t rt, int16_t lx, int16_t ly, int16_t rx, int16_t ry) {
     if (!PERMISSION(0x100)) return -2;

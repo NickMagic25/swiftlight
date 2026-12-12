@@ -188,6 +188,9 @@ int main(void) {
     CHECK(sf_stream_key(denied, 0x8041, true, 0) == -2);
     CHECK(sf_stream_mouse_move(denied, 1, 1) == -2);
     CHECK(sf_stream_controller(denied, 0, 1, 0, 0, 0, 0, 0, 0, 0) == -2);
+    CHECK(!sf_stream_controller_available(denied));
+    CHECK(sf_stream_controller_arrival(denied, 0, 1, 4, 0x1000, 1) == -2);
+    CHECK(sf_stream_controller_touch(denied, 0, 1, 1, 0, 0.5f, 0.5f, 1) == -2);
     sf_stream_destroy(denied);
     config.permissions = 0x800;
     SFStream *mouse_only = sf_stream_create(&config, (SFStreamCallbacks){0}, NULL); CHECK(mouse_only);

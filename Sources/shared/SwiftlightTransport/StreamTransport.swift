@@ -359,6 +359,16 @@ public final class StreamTransport: @unchecked Sendable {
         sf_stream_key_chord(pointer, shortcut.native)
     }
     public func scroll(vertical: Int16, horizontal: Int16 = 0) { _ = sf_stream_scroll(pointer, vertical, horizontal) }
+    public var controllerInputAvailable: Bool { sf_stream_controller_available(pointer) }
+
+    public func controllerArrival(index: UInt8, activeMask: UInt16, type: UInt8, buttons: UInt32, capabilities: UInt16) -> Bool {
+        sf_stream_controller_arrival(pointer, index, activeMask, type, buttons, capabilities) == 0
+    }
+
+    public func controllerTouch(index: UInt8, phase: UInt8, pad: UInt8, finger: UInt32, x: Float, y: Float, pressure: Float) -> Bool {
+        sf_stream_controller_touch(pointer, index, phase, pad, finger, x, y, pressure) == 0
+    }
+
     public func controller(index: UInt8, activeMask: UInt16, buttons: UInt32, leftTrigger: UInt8, rightTrigger: UInt8,
                            leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) {
         _ = sf_stream_controller(pointer, index, activeMask, buttons, leftTrigger, rightTrigger, leftX, leftY, rightX, rightY)
