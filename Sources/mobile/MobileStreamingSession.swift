@@ -117,6 +117,9 @@ import UIKit
                     Task { @MainActor [weak self] in self?.handle(event, generation: generation) }
                 }))
             self.transport = transport; self.pipeline = pipeline
+            ControllerHub.shared.onInputCleanupFailure(of: transport) { [weak self] in
+                self?.fail(ControllerHub.inputCleanupFailureMessage, generation: generation)
+            }
             state.apply(.negotiated, generation: generation)
             UIApplication.shared.isIdleTimerDisabled = true
             monitor(generation: generation)
@@ -184,8 +187,10 @@ import UIKit
         guard enabled != inputEnabled else { return }
         inputEnabled = enabled
         transport?.releaseAllInputs()
-        if enabled, let transport { ControllerHub.shared.start(transport: transport) }
-        else { ControllerHub.shared.stop() }
+        // An in-app pause (controls, overlays, scene inactive) keeps controllers attached to the
+        // stream; disconnect stops them. iOS background still releases the Bluetooth link itself.
+        if enabled, let transport { ControllerHub.shared.start(transport: transport, profile: settings.macControllerProfile) }
+        else { ControllerHub.shared.pause() }
     }
     func disconnect() async {
         if let stoppingTask { await stoppingTask.value; return }
@@ -237,6 +242,9 @@ import UIKit
         case .failed(_, let code): fail("The streaming connection failed (\(code)).", generation: generation)
         case .audioFailure: fail("Audio output was interrupted. Reconnect to resume.", generation: generation)
         case .rumble(let index, let low, let high): ControllerHub.shared.rumble(index: Int(index), low: low, high: high)
+        case .motionState(let c, let sensor, let rate): ControllerHub.shared.motionState(index: Int(c), sensor: sensor, rateHz: rate)
+        case .steamHaptic(let c, let report): ControllerHub.shared.steamHaptic(index: Int(c), report: report)
+        case .steamSettings(let c, let command, let triples): ControllerHub.shared.steamSettings(index: Int(c), command: command, triples: triples)
         default: break
         }
     }

@@ -420,6 +420,12 @@ import SwiftlightVideo
                 let transport = try StreamTransport(configuration: config, callbacks: .init(setup: { pipeline.setup($0) }, video: { pipeline.receive($0) },
                     event: { [weak model = self] event in Task { @MainActor in model?.handle(event, generation: generation) } }))
                 self.pipeline = pipeline; self.transport = transport
+                // Weak: the hub's registration must not keep a torn-down transport alive (R2 N2).
+                ControllerHub.shared.onInputCleanupFailure(of: transport) { [weak self, weak transport] in
+                    guard let self, let transport, self.state.generation == generation, self.transport === transport else { return }
+                    self.diagnosticFailure = "Controller input cleanup failed"
+                    self.state.apply(.failure(ControllerHub.inputCleanupFailureMessage)); self.message = self.state.error; self.teardown()
+                }
                 statisticsRequest = request; statisticsSelection = selection
                 streamDetail = "Requested \(request.size.width) × \(request.size.height) · \(request.fps) FPS · \(Double(request.bitrateKbps) / 1000) Mbps · \(selection.codec.rawValue.uppercased()) \(selection.hdr ? "HDR10" : "SDR")"
                 state.apply(.negotiated, generation: generation)
@@ -450,6 +456,9 @@ import SwiftlightVideo
         case .terminated(let code): diagnosticFailure = "Host terminated: \(code)"; state.apply(.failure("Host disconnected (\(code)).")); message = state.error; teardown()
         case .failed(let stage, let code): diagnosticFailure = "Transport stage \(stage), code \(code)"; state.apply(.failure("Connection failed at \(stage) (\(code)).")); message = state.error; teardown()
         case .rumble(let controller, let low, let high): ControllerHub.shared.rumble(index: Int(controller), low: low, high: high)
+        case .motionState(let c, let sensor, let rate): ControllerHub.shared.motionState(index: Int(c), sensor: sensor, rateHz: rate)
+        case .steamHaptic(let c, let report): ControllerHub.shared.steamHaptic(index: Int(c), report: report)
+        case .steamSettings(let c, let command, let triples): ControllerHub.shared.steamSettings(index: Int(c), command: command, triples: triples)
         case .audioFailure(let code): message = "Audio output failed (\(code)). Check the selected output device."
         case .qualityPoor(let poor): if poor { message = "Network quality is poor. Try a lower bitrate." }
         default: break

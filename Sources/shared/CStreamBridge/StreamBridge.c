@@ -64,11 +64,17 @@ struct SFStream {
     int (*send_text)(struct SFStream *, const char *, unsigned int);
     uint32_t (*host_features)(struct SFStream *);
     int (*send_touch)(struct SFStream *, uint8_t, uint32_t, float, float, float, float, float, uint16_t);
+    // Controller extension senders; the deterministic harness injects spies.
+    int (*send_motion)(struct SFStream *, uint8_t, uint8_t, float, float, float);
+    int (*send_battery)(struct SFStream *, uint8_t, uint8_t, uint8_t);
+    int (*send_steam_attributes)(struct SFStream *, uint8_t, const LI_STEAM_CONTROLLER_ATTRIBUTES *);
     // Accepted contacts and sender/capability access are serialized by api_mutex.
     struct { uint32_t id; bool active; } touch_contacts[MAX_TOUCH_CONTACTS];
     uint16_t held_keys[256];
     bool held_mouse[6];
     uint16_t controller_mask;
+    // Controllers that sent a nonzero gyro sample; release sends them a zero sample.
+    uint16_t gyro_mask;
 };
 // common-c is process-global. Event dispatch and retirement use this gate, so an event
 // already in progress completes before its Swift callback context can be released.
@@ -89,6 +95,20 @@ static void terminated(int error) { emit(SF_TERMINATED, error, 0, 0, NULL); }
 static void quality(int status) { emit(SF_QUALITY, status, 0, 0, NULL); }
 static void hdr(bool enabled) { emit(SF_HDR, enabled, 0, 0, NULL); }
 static void rumble(unsigned short index, unsigned short low, unsigned short high) { emit(SF_RUMBLE, index, low, high, NULL); }
+static void motion_state(uint16_t index, uint8_t type, uint16_t rate) { emit(SF_MOTION_STATE, index, type, rate, NULL); }
+static void emit_payload(int kind, int controller, int command, const uint8_t *bytes, size_t length) {
+    pthread_mutex_lock(&active_mutex);
+    SFStream *s = active_stream;
+    if (s && s->callbacks.payload) s->callbacks.payload(s->context, kind, controller, command, bytes, length);
+    pthread_mutex_unlock(&active_mutex);
+}
+// common-c validated both: haptic length 2...STEAM_HAPTIC_REPORT_MAX, settings count bounded per command.
+static void steam_haptic(uint16_t index, uint8_t length, const uint8_t *report) {
+    emit_payload(SF_STEAM_HAPTIC, index, report[0], report, length);
+}
+static void steam_settings(uint16_t index, uint8_t command, uint8_t count, const uint8_t *triples) {
+    emit_payload(SF_STEAM_SETTINGS, index, command, triples, (size_t)count * 3);
+}
 static void log_message(const char *format, ...) { (void)format; /* Do not leak address/key-bearing RTSP logs. */ }
 
 // Selection and consumption are shared by the real worker and deterministic harness.
@@ -291,6 +311,15 @@ static int send_text_common(SFStream *s, const char *text, unsigned int length) 
     (void)s; return LiSendUtf8TextEvent(text, length);
 }
 static uint32_t host_features_common(SFStream *s) { (void)s; return LiGetHostFeatureFlags(); }
+static int send_motion_common(SFStream *s, uint8_t index, uint8_t type, float x, float y, float z) {
+    (void)s; return LiSendControllerMotionEvent(index, type, x, y, z);
+}
+static int send_battery_common(SFStream *s, uint8_t index, uint8_t state, uint8_t percent) {
+    (void)s; return LiSendControllerBatteryEvent(index, state, percent);
+}
+static int send_steam_attributes_common(SFStream *s, uint8_t index, const LI_STEAM_CONTROLLER_ATTRIBUTES *a) {
+    (void)s; return LiSendSteamControllerAttributesEvent(index, a);
+}
 static int send_touch_common(SFStream *s, uint8_t event, uint32_t id, float x, float y, float pressure,
                              float major, float minor, uint16_t rotation) {
     (void)s; return LiSendTouchEvent(event, id, x, y, pressure, major, minor, rotation);
@@ -325,6 +354,8 @@ SFStream *sf_stream_create(const SFStreamConfiguration *c, SFStreamCallbacks cal
     s->callbacks = callbacks; s->context = context; s->send_key = send_key_common;
     s->send_text = send_text_common;
     s->host_features = host_features_common; s->send_touch = send_touch_common;
+    s->send_motion = send_motion_common; s->send_battery = send_battery_common;
+    s->send_steam_attributes = send_steam_attributes_common;
     s->frame_buffer = malloc(MAX_COMPRESSED_FRAME);
     if (c->video_formats & VIDEO_FORMAT_MASK_PYROWAVE) s->frame_fragments = malloc(MAX_FRAME_FRAGMENTS * sizeof(*s->frame_fragments));
     if (!s->configuration.address || !s->configuration.app_version || !s->frame_buffer ||
@@ -363,8 +394,10 @@ int sf_stream_start(SFStream *s) {
     CONNECTION_LISTENER_CALLBACKS events; LiInitializeConnectionCallbacks(&events);
     events.stageStarting = stage_start; events.stageFailed = stage_fail; events.connectionStarted = started;
     events.connectionTerminated = terminated; events.connectionStatusUpdate = quality; events.setHdrMode = hdr;
-    events.rumble = rumble; events.logMessage = log_message;
-    int result = LiStartConnection(&server, &config, &events, &video, &audio, s, 0, s, 0);
+    events.rumble = rumble; events.logMessage = log_message; events.setMotionEventState = motion_state;
+    // Vibepollo sends 0x5504/0x5505 only to controllers whose arrival advertised them.
+    int result = LiStartConnectionWithSteamController(&server, &config, &events, &video, &audio, s, 0, s, 0,
+        steam_haptic, steam_settings);
     pthread_mutex_lock(&s->api_mutex);
     atomic_store_explicit(&s->state, result == 0 ? STREAMING : STOPPED, memory_order_release);
     pthread_mutex_unlock(&s->api_mutex);
@@ -381,7 +414,10 @@ void sf_stream_cancel_start(SFStream *s) {
     if (active_stream == s && atomic_load_explicit(&s->state, memory_order_acquire) == STARTING) LiInterruptConnection();
     pthread_mutex_unlock(&active_mutex);
 }
-static void release_inputs_locked(SFStream *s) {
+// Releases held input. Controllers stay attached with neutral state, so an input pause such as
+// focus loss keeps each one's host slot and the bridge's touch/motion admission for it;
+// `detach` (stream termination only) forgets them.
+static void release_inputs_locked(SFStream *s, bool detach) {
     bool touches_active = false;
     for (unsigned i = 0; i < MAX_TOUCH_CONTACTS; ++i) touches_active |= s->touch_contacts[i].active;
     if (touches_active) {
@@ -397,23 +433,34 @@ static void release_inputs_locked(SFStream *s) {
     for (int i = 1; i < 6; ++i) if (s->held_mouse[i]) {
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, i); s->held_mouse[i] = false;
     }
+    // A host integrating gyro must not keep the last angular rate after input is released.
+    // gyro_mask only holds indices that had a nonzero rate accepted. A zero the input queue
+    // rejects keeps its bit, so the next release retries it; terminal stop retires it.
+    uint16_t owed = 0;
+    for (int i = 0; i < 16; ++i) if (s->gyro_mask & (1u << i))
+        if (s->send_motion(s, (uint8_t)i, LI_MOTION_TYPE_GYRO, 0, 0, 0) != 0) owed |= (uint16_t)(1u << i);
+    s->gyro_mask = owed;
+    // Neutral state for every attached controller, keeping it attached at the host.
     for (int i = 0; i < 16; ++i) if (s->controller_mask & (1u << i))
         LiSendMultiControllerEvent((short)i, (short)s->controller_mask, 0, 0, 0, 0, 0, 0, 0);
-    s->controller_mask = 0;
+    if (detach) s->controller_mask = 0;
 }
-void sf_stream_release_inputs(SFStream *s) {
+uint16_t sf_stream_release_inputs(SFStream *s) {
     pthread_mutex_lock(&s->api_mutex);
-    if (atomic_load_explicit(&s->state, memory_order_acquire) == STREAMING) release_inputs_locked(s);
+    if (atomic_load_explicit(&s->state, memory_order_acquire) == STREAMING) release_inputs_locked(s, false);
+    uint16_t owed = s->gyro_mask;
     pthread_mutex_unlock(&s->api_mutex);
+    return owed;
 }
 void sf_stream_stop(SFStream *s) {
     pthread_mutex_lock(&s->api_mutex);
     if (atomic_load_explicit(&s->state, memory_order_acquire) != STREAMING) { pthread_mutex_unlock(&s->api_mutex); return; }
-    release_inputs_locked(s); atomic_store_explicit(&s->state, STOPPING, memory_order_release);
+    release_inputs_locked(s, true); atomic_store_explicit(&s->state, STOPPING, memory_order_release);
     pthread_mutex_unlock(&s->api_mutex);
     LiStopConnection(); // Serialized after start, never concurrently, joins pull worker before destroying queues.
     pthread_mutex_lock(&active_mutex); if (active_stream == s) active_stream = NULL; pthread_mutex_unlock(&active_mutex);
-    pthread_mutex_lock(&s->api_mutex); atomic_store_explicit(&s->state, STOPPED, memory_order_release); pthread_mutex_unlock(&s->api_mutex);
+    // The connection is gone: an owed gyro zero has no host left to reach.
+    pthread_mutex_lock(&s->api_mutex); s->gyro_mask = 0; atomic_store_explicit(&s->state, STOPPED, memory_order_release); pthread_mutex_unlock(&s->api_mutex);
 }
 void sf_stream_destroy(SFStream *s) {
     if (!s) return;
@@ -638,7 +685,43 @@ int sf_stream_controller(SFStream *s, uint8_t index, uint16_t mask, uint32_t but
     if (!PERMISSION(0x100)) return -2;
     if (index > 15) return -1;
     INPUT_BEGIN r = LiSendMultiControllerEvent(index, (short)mask, (int)buttons, lt, rt, lx, ly, rx, ry);
-    if (!r) s->controller_mask = mask; INPUT_END;
+    // A controller the host removed owes no gyro zero.
+    if (!r) { s->controller_mask = mask; s->gyro_mask &= mask; } INPUT_END;
+}
+int sf_stream_controller_motion(SFStream *s, uint8_t index, uint8_t type, float x, float y, float z) {
+    if (!PERMISSION(0x100)) return -2;
+    if (index >= 16 || (type != LI_MOTION_TYPE_ACCEL && type != LI_MOTION_TYPE_GYRO) ||
+        !isfinite(x) || !isfinite(y) || !isfinite(z)) return -1;
+    INPUT_BEGIN
+        if (s->controller_mask & (1u << index)) {
+            r = s->send_motion(s, index, type, x, y, z);
+            if (!r && type == LI_MOTION_TYPE_GYRO) {
+                if (x != 0 || y != 0 || z != 0) s->gyro_mask |= (uint16_t)(1u << index);
+                else s->gyro_mask &= (uint16_t)~(1u << index);
+            }
+        }
+    INPUT_END;
+}
+int sf_stream_controller_battery(SFStream *s, uint8_t index, uint8_t state, uint8_t percent) {
+    if (!PERMISSION(0x100)) return -2;
+    if (index >= 16 || state > LI_BATTERY_STATE_FULL || (percent > 100 && percent != LI_BATTERY_PERCENTAGE_UNKNOWN)) return -1;
+    INPUT_BEGIN
+        if (s->controller_mask & (1u << index)) r = s->send_battery(s, index, state, percent);
+    INPUT_END;
+}
+int sf_stream_controller_steam_attributes(SFStream *s, uint8_t index, const SFSteamControllerAttributes *a) {
+    if (!PERMISSION(0x100)) return -2;
+    if (index >= 16 || !a || a->transport > LI_SCATTR_TRANSPORT_PUCK) return -1;
+    LI_STEAM_CONTROLLER_ATTRIBUTES v = {
+        .transport = a->transport, .validMask = a->valid_mask,
+        .firmwareBuildTime = a->firmware_build_time, .bootloaderBuildTime = a->bootloader_build_time,
+        .boardRevision = a->board_revision, .capabilities = a->capabilities,
+        .radioFirmwareBuildTime = a->radio_firmware_build_time, .dongleFirmwareBuildTime = a->dongle_firmware_build_time };
+    memcpy(v.buildId, a->build_id, sizeof(v.buildId)); memcpy(v.unitSerial, a->unit_serial, sizeof(v.unitSerial));
+    memcpy(v.boardSerial, a->board_serial, sizeof(v.boardSerial));
+    INPUT_BEGIN
+        if (s->controller_mask & (1u << index)) r = s->send_steam_attributes(s, index, &v);
+    INPUT_END;
 }
 bool sf_stream_diagnostics(SFStream *s, SFTransportDiagnostics *d) {
     memset(d, 0, sizeof(*d));
@@ -1334,4 +1417,125 @@ bool sf_stream_validate_video_telemetry(void) {
         !v.frame_arrival_sample_count;
     pthread_mutex_destroy(&s.telemetry_mutex);
     return valid;
+}
+
+typedef struct {
+    unsigned motions, batteries, attributes, events, payloads, reject_motions;
+    uint8_t index, type, state, percent; float x, y, z;
+    LI_STEAM_CONTROLLER_ATTRIBUTES last;
+    int kind, a, b, c; uint8_t bytes[32]; size_t length;
+} ControllerExtensionSpy;
+static int spy_motion(SFStream *s, uint8_t index, uint8_t type, float x, float y, float z) {
+    ControllerExtensionSpy *spy = s->context;
+    if (spy->reject_motions) { --spy->reject_motions; return -1; }  // input queue full or not admitted
+    ++spy->motions;
+    spy->index = index; spy->type = type; spy->x = x; spy->y = y; spy->z = z; return 0;
+}
+static int spy_battery(SFStream *s, uint8_t index, uint8_t state, uint8_t percent) {
+    ControllerExtensionSpy *spy = s->context; ++spy->batteries;
+    spy->index = index; spy->state = state; spy->percent = percent; return 0;
+}
+static int spy_attributes(SFStream *s, uint8_t index, const LI_STEAM_CONTROLLER_ATTRIBUTES *a) {
+    ControllerExtensionSpy *spy = s->context; ++spy->attributes; spy->index = index; spy->last = *a; return 0;
+}
+static void spy_event(void *context, int kind, int a, int b, int c, const char *message) {
+    (void)message; ControllerExtensionSpy *spy = context; ++spy->events; spy->kind = kind; spy->a = a; spy->b = b; spy->c = c;
+}
+static void spy_payload(void *context, int kind, int controller, int command, const uint8_t *bytes, size_t length) {
+    ControllerExtensionSpy *spy = context; ++spy->payloads;
+    spy->kind = kind; spy->a = controller; spy->b = command; spy->length = length;
+    memcpy(spy->bytes, bytes, length < sizeof(spy->bytes) ? length : sizeof(spy->bytes));
+}
+bool sf_stream_validate_controller_extensions(void) {
+    // Standalone deterministic harness only: no live session may be active.
+    pthread_mutex_lock(&active_mutex);
+    if (active_stream) { pthread_mutex_unlock(&active_mutex); return false; }
+    pthread_mutex_unlock(&active_mutex);
+    ControllerExtensionSpy spy = {0};
+    SFStream s = { .state = CREATED, .context = &spy, .send_motion = spy_motion, .send_battery = spy_battery,
+        .send_steam_attributes = spy_attributes, .send_touch = spy_touch };
+    s.callbacks.event = spy_event; s.callbacks.payload = spy_payload;
+    pthread_mutex_init(&s.api_mutex, NULL);
+    bool ok = true;
+
+    // Host-to-client callbacks reach only the active stream, with exact bytes.
+    const uint8_t haptic[4] = { 0x85, 0, 0x0c, 0 }, triples[6] = { 30, 1, 0, 76, 4, 0 };
+    steam_haptic(2, 4, haptic); motion_state(1, LI_MOTION_TYPE_GYRO, 250);
+    ok &= !spy.payloads && !spy.events;
+    pthread_mutex_lock(&active_mutex); active_stream = &s; pthread_mutex_unlock(&active_mutex);
+    motion_state(1, LI_MOTION_TYPE_GYRO, 250);
+    ok &= spy.events == 1 && spy.kind == SF_MOTION_STATE && spy.a == 1 && spy.b == LI_MOTION_TYPE_GYRO && spy.c == 250;
+    steam_haptic(2, 4, haptic);
+    ok &= spy.payloads == 1 && spy.kind == SF_STEAM_HAPTIC && spy.a == 2 && spy.b == 0x85 && spy.length == 4 && !memcmp(spy.bytes, haptic, 4);
+    steam_settings(3, 0x87, 2, triples);
+    ok &= spy.payloads == 2 && spy.kind == SF_STEAM_SETTINGS && spy.a == 3 && spy.b == 0x87 && spy.length == 6 && !memcmp(spy.bytes, triples, 6);
+    s.callbacks.payload = NULL;
+    steam_haptic(2, 4, haptic);
+    ok &= spy.payloads == 2;
+    pthread_mutex_lock(&active_mutex); active_stream = NULL; pthread_mutex_unlock(&active_mutex);
+    s.callbacks.payload = spy_payload;
+    steam_settings(3, 0x87, 2, triples);
+    ok &= spy.payloads == 2;
+
+    // Client-to-host sends: streaming, the controller permission, valid values, an announced slot.
+    SFSteamControllerAttributes attributes = { .transport = LI_SCATTR_TRANSPORT_BLE,
+        .valid_mask = LI_SCATTR_FIRMWARE_BUILD_TIME | LI_SCATTR_SERIALS, .firmware_build_time = 7 };
+    memcpy(attributes.unit_serial, "FXA1", 4); memcpy(attributes.board_serial, "MXA2", 4);
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_GYRO, 1, 2, 3) == -1 && !spy.motions;
+    atomic_store_explicit(&s.state, STREAMING, memory_order_release);
+    s.configuration.has_permissions = true; s.configuration.permissions = 0x800;
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_GYRO, 1, 2, 3) == -2 &&
+        sf_stream_controller_battery(&s, 2, LI_BATTERY_STATE_CHARGING, 50) == -2 &&
+        sf_stream_controller_steam_attributes(&s, 2, &attributes) == -2;
+    s.configuration.permissions = 0x100;
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_GYRO, 1, 2, 3) == -1 &&
+        sf_stream_controller_battery(&s, 2, LI_BATTERY_STATE_CHARGING, 50) == -1 &&
+        sf_stream_controller_steam_attributes(&s, 2, &attributes) == -1 && !spy.motions && !spy.batteries && !spy.attributes;
+    s.controller_mask = 1u << 2;
+    ok &= sf_stream_controller_motion(&s, 16, LI_MOTION_TYPE_GYRO, 1, 2, 3) == -1 &&
+        sf_stream_controller_motion(&s, 2, 3, 1, 2, 3) == -1 &&
+        sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_ACCEL, NAN, 0, 0) == -1 &&
+        sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_ACCEL, 0, INFINITY, 0) == -1 &&
+        sf_stream_controller_battery(&s, 2, LI_BATTERY_STATE_FULL + 1, 50) == -1 &&
+        sf_stream_controller_battery(&s, 2, LI_BATTERY_STATE_FULL, 101) == -1 &&
+        sf_stream_controller_steam_attributes(&s, 2, NULL) == -1;
+    attributes.transport = LI_SCATTR_TRANSPORT_PUCK + 1;
+    ok &= sf_stream_controller_steam_attributes(&s, 2, &attributes) == -1 && !spy.motions && !spy.batteries && !spy.attributes;
+    attributes.transport = LI_SCATTR_TRANSPORT_BLE;
+    ok &= sf_stream_controller_battery(&s, 2, LI_BATTERY_STATE_UNKNOWN, LI_BATTERY_PERCENTAGE_UNKNOWN) == 0 &&
+        spy.batteries == 1 && spy.state == LI_BATTERY_STATE_UNKNOWN && spy.percent == LI_BATTERY_PERCENTAGE_UNKNOWN;
+    ok &= sf_stream_controller_steam_attributes(&s, 2, &attributes) == 0 && spy.attributes == 1 &&
+        spy.last.transport == LI_SCATTR_TRANSPORT_BLE && spy.last.validMask == (LI_SCATTR_FIRMWARE_BUILD_TIME | LI_SCATTR_SERIALS) &&
+        spy.last.firmwareBuildTime == 7 && !memcmp(spy.last.unitSerial, "FXA1\0", 5) && !memcmp(spy.last.boardSerial, "MXA2\0", 5) &&
+        !spy.last.reserved[0] && !spy.last.reserved[1];
+
+    // A nonzero gyro is owed one zero sample on release; accelerometer samples never are.
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_ACCEL, 0, 9.8f, 0) == 0 && !s.gyro_mask;
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_GYRO, 1, 2, 3) == 0 && s.gyro_mask == (1u << 2);
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_GYRO, 0, 0, 0) == 0 && !s.gyro_mask;
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_GYRO, 4, 5, 6) == 0 && s.gyro_mask == (1u << 2);
+    unsigned before = spy.motions;
+    sf_stream_release_inputs(&s);
+    ok &= spy.motions == before + 1 && spy.index == 2 && spy.type == LI_MOTION_TYPE_GYRO &&
+        spy.x == 0 && spy.y == 0 && spy.z == 0 && !s.gyro_mask && s.controller_mask == (1u << 2);
+    sf_stream_release_inputs(&s);
+    ok &= spy.motions == before + 1;
+
+    // QA F8: a rejected terminal zero keeps ownership until a retry succeeds.
+    s.controller_mask = 1u << 2;
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_GYRO, 7, 8, 9) == 0 && s.gyro_mask == (1u << 2);
+    before = spy.motions;
+    spy.reject_motions = 1;
+    // QA Q4: the caller learns the zero is still owed, so it can retry or fail the stream.
+    ok &= sf_stream_release_inputs(&s) == (1u << 2);
+    ok &= spy.motions == before && s.gyro_mask == (1u << 2) && s.controller_mask == (1u << 2);
+    ok &= sf_stream_release_inputs(&s) == 0;
+    ok &= spy.motions == before + 1 && spy.index == 2 && spy.x == 0 && spy.y == 0 && spy.z == 0 && !s.gyro_mask;
+    ok &= sf_stream_release_inputs(&s) == 0;
+    ok &= spy.motions == before + 1;
+    // An input release (focus loss) keeps the controller attached: once input resumes, its
+    // motion is admitted again without a new arrival.
+    ok &= sf_stream_controller_motion(&s, 2, LI_MOTION_TYPE_ACCEL, 0, 9.8f, 0) == 0 && spy.motions == before + 2;
+    pthread_mutex_destroy(&s.api_mutex);
+    return ok;
 }

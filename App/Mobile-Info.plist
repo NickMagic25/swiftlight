@@ -20,6 +20,7 @@
 </array>
 <key>CADisableMinimumFrameDurationOnPhone</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>Swiftlight discovers and connects to your game streaming computers on your local network.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Swiftlight uses Bluetooth to connect directly to your Steam Controller.</string>
 <key>NSBonjourServices</key><array><string>_nvstream._tcp</string></array>
 <!-- GameStream discovers user-entered hosts over HTTP before exact-certificate pairing. -->
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>

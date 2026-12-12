@@ -572,7 +572,9 @@ private final class FramePresentationSignal: @unchecked Sendable {
     func releaseCapture(cancelInitialCapture: Bool = true) {
         shortcuts = StreamShortcutState()
         if cancelInitialCapture { initialCapturePending = false }
-        ControllerHub.shared.stop(); transport.releaseAllInputs()
+        // Focus loss and the release shortcut pause input only: controllers stay attached to
+        // the stream until it ends (teardown calls ControllerHub.stop).
+        ControllerHub.shared.pause(); transport.releaseAllInputs()
         guard captured else { return }; captured = false
         DispatchQueue.main.async { [weak self] in self?.onCapture?(false) }
         if cursorHidden { CGAssociateMouseAndMouseCursorPosition(1); NSCursor.unhide(); cursorHidden = false }
