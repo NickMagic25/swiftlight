@@ -33,6 +33,7 @@ struct MobileSettingsView: View {
                 } footer: {
                     Text("Trackpad: slide to move, tap to click, double tap and hold to drag, or use two fingers to right-click and scroll. Native Touch sends touches directly to a supporting computer. Unsupported computers use Trackpad. Changes apply to your next stream.")
                 }
+                MobileControllerSettingsSection(profile: $draft.macControllerProfile)
                 StreamSettingsSections(settings: $draft, preferences: $statisticsDraft,
                                        showByDefault: $showStatisticsByDefaultDraft)
                 AppBuildIdentitySection()

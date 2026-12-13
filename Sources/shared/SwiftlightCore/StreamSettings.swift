@@ -87,6 +87,7 @@ public struct StreamSettings: Codable, Equatable, Sendable {
     public var pointerMode: PointerMode = .relative
     /// Finger input is independent of an attached mouse's pointer mode.
     public var mobileTouchMode: MobileTouchMode = .trackpad
+    public var macControllerProfile: MacControllerProfile = .automatic
     /// macOS launch preference; other Apple platforms always present full screen.
     public var launchInFullScreen = true
     public var videoPacing: VideoPacing = .immediate
@@ -101,7 +102,7 @@ public struct StreamSettings: Codable, Equatable, Sendable {
     public init() {}
     private enum CodingKeys: String, CodingKey {
         case resolution, customSize, framesPerSecond, bitrateMbps, automaticBitrate
-        case codec, hdr, hdrPresentationMode, chromaSampling, scaling, pointerMode, mobileTouchMode, launchInFullScreen
+        case codec, hdr, hdrPresentationMode, chromaSampling, scaling, pointerMode, mobileTouchMode, launchInFullScreen, macControllerProfile
         case videoPacing, displaySyncEnabled, maximumDrawableCount
         case audioChannels, audioOutput, playAudioOnHost
     }
@@ -121,6 +122,7 @@ public struct StreamSettings: Codable, Equatable, Sendable {
         scaling = try values.decodeIfPresent(VideoScaling.self, forKey: .scaling) ?? scaling
         pointerMode = try values.decodeIfPresent(PointerMode.self, forKey: .pointerMode) ?? pointerMode
         mobileTouchMode = try values.decodeIfPresent(MobileTouchMode.self, forKey: .mobileTouchMode) ?? mobileTouchMode
+        macControllerProfile = try values.decodeIfPresent(MacControllerProfile.self, forKey: .macControllerProfile) ?? .automatic
         // Existing global/per-host JSON predates this key. Preserve its settings
         // while adopting the full-screen launch default for the new preference.
         launchInFullScreen = try values.decodeIfPresent(Bool.self, forKey: .launchInFullScreen) ?? launchInFullScreen

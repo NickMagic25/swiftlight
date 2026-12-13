@@ -103,6 +103,33 @@ import SwiftlightTransport
                   input: .init(buttons: [.a], leftTrigger: 0.5, leftX: 0.25))])
     }
 
+    #if os(macOS)
+    @Test func steamPhysicalHomeStaysClaimedWithoutAFrameworkInputSlot() throws {
+        let controller = SteamHomeOnlyController()
+        let home = try #require(controller.physicalInputProfile.buttons[GCInputButtonHome])
+        #expect(controller.extendedGamepad == nil)
+        home.preferredSystemGestureState = .enabled
+        let devices = ControllerList([controller])
+        var inputCount = 0
+        let hub = ControllerHub(controllerProvider: { devices.values },
+                                controllerSender: { _, _, _, _ in inputCount += 1 })
+        hub.start(transport: try makeTransport())
+        defer { hub.stop() }
+        #expect(home.preferredSystemGestureState == .disabled)
+        NotificationCenter.default.post(name: .GCControllerDidConnect, object: controller)
+        #expect(home.preferredSystemGestureState == .disabled)
+        #expect(inputCount == 0)
+        devices.values = []
+        NotificationCenter.default.post(name: .GCControllerDidDisconnect, object: controller)
+        #expect(home.preferredSystemGestureState == .enabled)
+        devices.values = [controller]
+        NotificationCenter.default.post(name: .GCControllerDidConnect, object: controller)
+        #expect(home.preferredSystemGestureState == .disabled)
+        hub.stop()
+        #expect(home.preferredSystemGestureState == .enabled)
+    }
+    #endif
+
     @Test func guideIsIgnoredByTheMenuRoute() throws {
         let controller = GCController.withExtendedGamepad()
         let pad = try #require(controller.extendedGamepad)
@@ -239,6 +266,29 @@ import SwiftlightTransport
         #expect(controllers.map(\.playerIndex) == [.index1, .index2, .index3, .index4, .indexUnset])
     }
 
+    @Test func rumbleDiagnosticsNameTheMissingRouteWithoutChangingIt() throws {
+        let lines = DiagnosticLines()
+        let diagnostics = RumbleDiagnostics(enabled: true, interval: .seconds(3600), emit: lines.append)
+        let hub = ControllerHub(controllerProvider: { [] }, rumbleDiagnostics: diagnostics)
+        hub.rumble(index: 0, low: 100, high: 0)
+        hub.start(transport: try makeTransport())
+        defer { hub.stop() }
+        hub.rumble(index: 3, low: 100, high: 0)
+        hub.rumble(index: 3, low: 0, high: 0)
+        diagnostics.flush()
+        #expect(lines.values.count == 2)
+        #expect(lines.values.first?.contains("route steam-hid 0 gc-haptics 0 no-stream 1 no-output 0") == true)
+        #expect(lines.values.last?.hasPrefix("rumble slot 3: callbacks start 1 stop 1") == true)
+        #expect(lines.values.last?.contains("no-stream 0 no-output 2; hid delivered 0 dropped 0") == true)
+    }
+
+    private final class DiagnosticLines: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [String] = []
+        var values: [String] { lock.withLock { stored } }
+        func append(_ line: String) { lock.withLock { stored.append(line) } }
+    }
+
     private func makeTransport() throws -> StreamTransport {
         let configuration = TransportConfiguration(address: "localhost", appVersion: "7.1.431.0", rtspURL: nil,
             serverCodecSupport: 0x100, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000,
@@ -258,6 +308,18 @@ import SwiftlightTransport
         let callback = pad.valueChangedHandler
         pad.valueChangedHandler = nil; axis.setValue(value); pad.valueChangedHandler = callback
     }
+
+    @Test func nativeLinksExcludeOneSteamViewEachAndNeverASecondController() {
+        let first = SteamNamedController(), second = SteamNamedController(), other = GCController.withExtendedGamepad()
+        let connected: [GCController] = [first, second, other]
+        #expect(ControllerHub.nativelyOwned(connected, previous: [:], nativeLinks: 0).isEmpty)
+        let one = ControllerHub.nativelyOwned(connected, previous: [0: other, 1: second], nativeLinks: 1)
+        #expect(one.count == 1 && one[0] === second, "the admitted Steam view goes first; the other one keeps playing")
+        let two = ControllerHub.nativelyOwned(connected, previous: [:], nativeLinks: 2)
+        #expect(two.count == 2 && two.contains { $0 === first } && two.contains { $0 === second })
+        #expect(!ControllerHub.nativelyOwned(connected, previous: [:], nativeLinks: 3).contains { $0 === other },
+                "never a non-Steam controller")
+    }
 }
 
 private struct ControllerSentSample: Equatable {
@@ -270,4 +332,19 @@ private struct ControllerSentSample: Equatable {
 @MainActor private final class ControllerList {
     var values: [GCController]
     init(_ values: [GCController]) { self.values = values }
+}
+
+#if os(macOS)
+private final class SteamHomeOnlyController: GCController {
+    private let homeButtonSource = GCController.withExtendedGamepad()
+    override var vendorName: String? { "Steam Controller" }
+    override var physicalInputProfile: GCPhysicalInputProfile { homeButtonSource.physicalInputProfile }
+    override var extendedGamepad: GCExtendedGamepad? { nil }
+}
+#endif
+
+private final class SteamNamedController: GCController {
+    private let source = GCController.withExtendedGamepad()
+    override var vendorName: String? { "Steam Controller" }
+    override var extendedGamepad: GCExtendedGamepad? { source.extendedGamepad }
 }

@@ -103,6 +103,7 @@ The reusable decoder source is in [`Packages/moonlight-apple-decoder/`](../../Pa
 - [Benchmarking](benchmarking.md)
 - [Implementation report](implementation-report.md)
 - [Manual validation](manual-validation.md)
+- [Steam Controller physical retest and rumble diagnostics](steam-controller-validation.md)
 - [Video validation](video-validation.md)
 - [HEVC/AV1 4:4:4 implementation and October 4 validation](chroma-444-validation-2026-10-04.md)
 - [Pairing follow-up](pairing-fix-validation.md)

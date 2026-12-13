@@ -63,7 +63,10 @@ struct MobileContentView: View {
         } message: { action in
             Text(action.message)
         }
-        .task { model.setForeground(scenePhase == .active) }
+        .task {
+            model.setForeground(scenePhase == .active)
+            if scenePhase == .active { SteamControllerBluetoothModel.shared.sceneActive(true) }
+        }
         .onChange(of: model.selectedHostID) { _, selection in
             cancelLaunch()
             if let selection {
@@ -93,8 +96,10 @@ struct MobileContentView: View {
             if phase == .active {
                 session.setSceneActive(true)
                 model.setForeground(true)
+                SteamControllerBluetoothModel.shared.sceneActive(true)
             } else if phase == .background {
                 session.setSceneActive(false)
+                SteamControllerBluetoothModel.shared.sceneActive(false)
                 cancelLaunch()
                 model.setForeground(false)
                 Task { await session.disconnect() }

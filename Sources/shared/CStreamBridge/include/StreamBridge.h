@@ -59,7 +59,11 @@ typedef struct {
     // Immutable control snapshot captured when this decode unit was assembled.
     SFHDRMetadata hdr_metadata;
 } SFVideoFrame;
-enum { SF_STAGE = 1, SF_STARTED, SF_TERMINATED, SF_FAILED, SF_QUALITY, SF_HDR, SF_AUDIO_ERROR, SF_RUMBLE };
+enum { SF_STAGE = 1, SF_STARTED, SF_TERMINATED, SF_FAILED, SF_QUALITY, SF_HDR, SF_AUDIO_ERROR, SF_RUMBLE,
+       // a = controller, b = motion type (1 accel, 2 gyro), c = requested rate in Hz (0 stops).
+       SF_MOTION_STATE,
+       // Payload events (Vibepollo Steam Controller extension): a bounded borrowed byte copy.
+       SF_STEAM_HAPTIC, SF_STEAM_SETTINGS };
 typedef struct {
     int (*setup)(void *context, const SFVideoDescription *description);
     // Called on the serialized pull worker. Bytes are borrowed until return.
@@ -67,6 +71,10 @@ typedef struct {
     int (*video)(void *context, const SFVideoFrame *frame);
     // Event callbacks may arrive on common-c worker threads. Never call stop/destroy inline.
     void (*event)(void *context, int kind, int a, int b, int c, const char *message);
+    // SF_STEAM_HAPTIC: command = report id, bytes = the whole output report (2...12 bytes).
+    // SF_STEAM_SETTINGS: command = 0x87 or 0x8E, bytes = count (id, lo, hi) triples.
+    // Bytes are borrowed until return. Same threading rules as event.
+    void (*payload)(void *context, int kind, int controller, int command, const uint8_t *bytes, size_t length);
 } SFStreamCallbacks;
 SFStream *sf_stream_create(const SFStreamConfiguration *configuration, SFStreamCallbacks callbacks, void *context);
 // Start and stop must be serialized by the owner; common-c supports one global session.
@@ -75,7 +83,8 @@ void sf_stream_cancel_start(SFStream *stream);
 void sf_stream_stop(SFStream *stream);
 void sf_stream_destroy(SFStream *stream);
 void sf_stream_request_idr(SFStream *stream);
-void sf_stream_release_inputs(SFStream *stream);
+/// Returns the controller indices whose gyro zero the input queue rejected (still owed), or 0.
+uint16_t sf_stream_release_inputs(SFStream *stream);
 typedef enum {
     SF_NATIVE_TOUCH_SUPPORTED = 0, SF_NATIVE_TOUCH_UNSUPPORTED = 1,
     SF_NATIVE_TOUCH_DENIED = 2, SF_NATIVE_TOUCH_NOT_STREAMING = 3
@@ -111,9 +120,27 @@ typedef enum {
 // propagate after rollback; failed releases remain owned for input cleanup.
 int sf_stream_key_chord(SFStream *, SFHostKeyboardShortcut);
 int sf_stream_scroll(SFStream *, int16_t vertical, int16_t horizontal);
+bool sf_stream_controller_available(SFStream *);
+int sf_stream_controller_arrival(SFStream *, uint8_t index, uint16_t mask, uint8_t type,
+                                 uint32_t supported_buttons, uint16_t capabilities);
+int sf_stream_controller_touch(SFStream *, uint8_t index, uint8_t phase, uint8_t pad, uint32_t finger,
+                               float x, float y, float pressure);
 int sf_stream_controller(SFStream *, uint8_t index, uint16_t active_mask, uint32_t buttons,
                          uint8_t left_trigger, uint8_t right_trigger,
                          int16_t left_x, int16_t left_y, int16_t right_x, int16_t right_y);
+// Motion: accel in m/s^2 including gravity, gyro in deg/s (type 1 accel, 2 gyro).
+// Battery: common-c LI_BATTERY_STATE_* and percent 0...100 or 0xFF unknown.
+// All require an announced controller at index; -1 otherwise.
+int sf_stream_controller_motion(SFStream *, uint8_t index, uint8_t type, float x, float y, float z);
+int sf_stream_controller_battery(SFStream *, uint8_t index, uint8_t state, uint8_t percent);
+typedef struct {
+    uint8_t transport, valid_mask;
+    uint32_t firmware_build_time, bootloader_build_time, board_revision, capabilities;
+    uint32_t radio_firmware_build_time, dongle_firmware_build_time;
+    char build_id[16], unit_serial[16], board_serial[16];
+} SFSteamControllerAttributes;
+// Vibepollo extension. Only for a controller announced as LI_CTYPE_STEAM with 0x4000.
+int sf_stream_controller_steam_attributes(SFStream *, uint8_t index, const SFSteamControllerAttributes *);
 typedef struct {
     uint64_t sample_count, minimum_us, maximum_us, total_us;
 } SFTimingSummary;
@@ -153,6 +180,7 @@ bool sf_stream_validate_video_telemetry(void);
 bool sf_stream_validate_cancel_state_race(void);
 bool sf_stream_validate_clock_mapping(void);
 bool sf_stream_validate_event_retirement(void);
+bool sf_stream_validate_controller_extensions(void);
 bool sf_stream_validate_pyrowave_sideband(void);
 bool sf_stream_validate_pyrowave_queue_ownership(void);
 int sf_stream_validate_frame_ownership(unsigned scenario, unsigned *completions, unsigned *submissions);

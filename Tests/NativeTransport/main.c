@@ -153,7 +153,63 @@ static void *consumer(void *context) {
     }
     return NULL;
 }
+// QA F7: complete 0x5504 wire packets through common-c's real parser, classed queue and
+// dispatcher (LC_STEAM_CALLBACK_SELF_TEST seam, harness only).
+int LiSteamCallbackSelfTest(ConnListenerSteamHaptic haptic, const unsigned char* const* packets,
+                            const int* lengths, int count);
+static unsigned char delivered[8][STEAM_HAPTIC_REPORT_MAX];
+static int delivered_length[8], deliveries;
+static void record_haptic(uint16_t controller, uint8_t length, const uint8_t *report) {
+    CHECK(controller == 0 && deliveries < 8);
+    delivered_length[deliveries] = length;
+    memcpy(delivered[deliveries++], report, STEAM_HAPTIC_REPORT_MAX);
+}
+/// Header type, controller, declared length, then the full fixed 12-byte report array.
+static int haptic_packet(unsigned char packet[2 + 2 + 1 + STEAM_HAPTIC_REPORT_MAX],
+                         uint8_t length, const uint8_t *report, unsigned report_bytes) {
+    memset(packet, 0, 2 + 2 + 1 + STEAM_HAPTIC_REPORT_MAX);
+    packet[0] = 0x04; packet[1] = 0x55;   // 0x5504, little-endian
+    packet[4] = length;
+    memcpy(packet + 5, report, report_bytes);
+    return 2 + 2 + 1 + STEAM_HAPTIC_REPORT_MAX;
+}
+static void validate_steam_haptic_admission(void) {
+    static const uint8_t stop[] = { 0x81, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00 };
+    static const uint8_t malformed[] = { 0x81, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xaa };
+    _Alignas(2) unsigned char valid_packet[17], wrong_packet[17], long_packet[17];
+    int lengths[3];
+    lengths[0] = haptic_packet(valid_packet, 8, stop, sizeof(stop));
+    lengths[1] = haptic_packet(wrong_packet, 9, malformed, sizeof(malformed));
+    lengths[2] = haptic_packet(long_packet, 13, malformed, sizeof(malformed));
+    const unsigned char *valid_then_wrong[] = { valid_packet, wrong_packet };
+    deliveries = 0;
+    CHECK(LiSteamCallbackSelfTest(record_haptic, valid_then_wrong, lengths, 2) == 1);
+    CHECK(deliveries == 1 && delivered_length[0] == 8 && memcmp(delivered[0], stop, sizeof(stop)) == 0);
+    const unsigned char *wrong_then_valid[] = { wrong_packet, valid_packet };
+    int swapped[] = { lengths[1], lengths[0] };
+    deliveries = 0;
+    CHECK(LiSteamCallbackSelfTest(record_haptic, wrong_then_valid, swapped, 2) == 1);
+    CHECK(deliveries == 1 && delivered_length[0] == 8);
+    // A truncated fixed envelope and a declared length above the array are rejected too.
+    const unsigned char *valid_then_truncated[] = { valid_packet, wrong_packet };
+    int truncated[] = { lengths[0], lengths[1] - 1 };
+    deliveries = 0;
+    CHECK(LiSteamCallbackSelfTest(record_haptic, valid_then_truncated, truncated, 2) == 1);
+    CHECK(deliveries == 1 && delivered_length[0] == 8);
+    const unsigned char *valid_then_long[] = { valid_packet, long_packet };
+    int long_lengths[] = { lengths[0], lengths[2] };
+    deliveries = 0;
+    CHECK(LiSteamCallbackSelfTest(record_haptic, valid_then_long, long_lengths, 2) == 1);
+    CHECK(deliveries == 1 && delivered_length[0] == 8);
+    // Two valid stops for the same side still coalesce to the newest one.
+    const unsigned char *valid_twice[] = { valid_packet, valid_packet };
+    int twice[] = { lengths[0], lengths[0] };
+    deliveries = 0;
+    CHECK(LiSteamCallbackSelfTest(record_haptic, valid_twice, twice, 2) == 1);
+    CHECK(deliveries == 1);
+}
 int main(void) {
+    validate_steam_haptic_admission();
     for (unsigned scenario = 0; scenario <= 5; ++scenario) {
         unsigned completed = 0, submitted = 0;
         int result = sf_stream_validate_frame_ownership(scenario, &completed, &submitted);
@@ -167,6 +223,7 @@ int main(void) {
     CHECK(sf_stream_validate_keyboard_text_and_chords());
     CHECK(sf_stream_validate_video_telemetry());
     CHECK(sf_stream_validate_event_retirement());
+    CHECK(sf_stream_validate_controller_extensions());
     CHECK(sf_stream_validate_pyrowave_sideband());
     CHECK(sf_stream_validate_pyrowave_queue_ownership());
     CHECK(strstr(sf_stream_launch_query(), "&") != NULL);
@@ -188,6 +245,9 @@ int main(void) {
     CHECK(sf_stream_key(denied, 0x8041, true, 0) == -2);
     CHECK(sf_stream_mouse_move(denied, 1, 1) == -2);
     CHECK(sf_stream_controller(denied, 0, 1, 0, 0, 0, 0, 0, 0, 0) == -2);
+    CHECK(!sf_stream_controller_available(denied));
+    CHECK(sf_stream_controller_arrival(denied, 0, 1, 4, 0x1000, 1) == -2);
+    CHECK(sf_stream_controller_touch(denied, 0, 1, 1, 0, 0.5f, 0.5f, 1) == -2);
     sf_stream_destroy(denied);
     config.permissions = 0x800;
     SFStream *mouse_only = sf_stream_create(&config, (SFStreamCallbacks){0}, NULL); CHECK(mouse_only);
@@ -211,6 +271,6 @@ int main(void) {
     validate_pyrowave_negotiation();
     validate_pyrowave_depacketizer();
     validate_hdr_snapshot_race();
-    puts("{\"status\":\"PASS\",\"pyrowave_negotiation_sdp_depacketizer_sideband\":true,\"pyrowave_queue_ownership_scenarios\":10,\"video_telemetry_units_windows_concurrency\":true,\"ownership_scenarios\":6,\"audio_ordered_frames\":100000,\"audio_ring_wrap_overflow_silence\":true,\"clock_mapping\":true,\"permission_gates\":true,\"native_touch_admission_wire_lifetime\":true,\"keyboard_text_strokes_rollback_concurrency\":true,\"event_retirements\":1000,\"keyboard_wire_codes\":true,\"cancel_state_phases\":20000,\"cancel_state_race_iterations\":100000}");
+    puts("{\"status\":\"PASS\",\"pyrowave_negotiation_sdp_depacketizer_sideband\":true,\"pyrowave_queue_ownership_scenarios\":10,\"video_telemetry_units_windows_concurrency\":true,\"ownership_scenarios\":6,\"audio_ordered_frames\":100000,\"audio_ring_wrap_overflow_silence\":true,\"clock_mapping\":true,\"permission_gates\":true,\"native_touch_admission_wire_lifetime\":true,\"keyboard_text_strokes_rollback_concurrency\":true,\"event_retirements\":1000,\"controller_extensions_callbacks_gates_gyro_release\":true,\"steam_haptic_parser_queue_admission\":true,\"keyboard_wire_codes\":true,\"cancel_state_phases\":20000,\"cancel_state_race_iterations\":100000}");
     return 0;
 }

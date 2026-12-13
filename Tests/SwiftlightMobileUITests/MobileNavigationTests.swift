@@ -60,6 +60,50 @@ import XCTest
         app.buttons["saveStreamSettings"].tap()
     }
 
+    func testSteamControllerPageShowsStateWithoutBluetoothPromptAndHostPreferenceIsStaged() throws {
+        launch()
+        openSettings()
+        let row = app.buttons["steamControllerRow"]
+        revealSetting(row)
+        XCTAssertTrue(row.exists)
+        attachScreenshot("Controllers section")
+        // Host preference is staged with Save/Cancel.
+        let picker = app.buttons["preferredHostController"]
+        revealSetting(picker)
+        let original = try XCTUnwrap(picker.value as? String ?? picker.label as String?)
+        picker.tap()
+        let choice = original.contains("PlayStation") ? "Xbox" : "PlayStation"
+        app.buttons[choice].firstMatch.tap()
+        app.buttons["cancelStreamSettings"].tap()
+        openSettings()
+        revealSetting(app.buttons["preferredHostController"])
+        XCTAssertEqual(app.buttons["preferredHostController"].value as? String ?? app.buttons["preferredHostController"].label, original)
+        // The live page: one status element and no Bluetooth prompt before Connect is tapped.
+        revealSetting(app.buttons["steamControllerRow"])
+        app.buttons["steamControllerRow"].tap()
+        let status = app.descendants(matching: .any)["steamControllerStatus"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "Steam Controller")
+        XCTAssertFalse((status.value as? String ?? "").isEmpty)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertFalse(springboard.alerts.firstMatch.waitForExistence(timeout: 2), "No system prompt before Connect")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Changes here take effect right away.")).firstMatch.exists)
+        attachScreenshot("Steam Controller page")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["cancelStreamSettings"].tap()
+    }
+
+    func testSteamControllerPageAtAccessibilityTextSize() throws {
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        launch()
+        openSettings()
+        revealSetting(app.buttons["steamControllerRow"])
+        attachScreenshot("Controllers section at AX5")
+        app.buttons["steamControllerRow"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["steamControllerStatus"].firstMatch.waitForExistence(timeout: 5))
+        attachScreenshot("Steam Controller page at AX5")
+    }
+
     func testCustomVideoSettingsCancelSaveAndRejectInvalidValues() throws {
         launch()
         openSettings()

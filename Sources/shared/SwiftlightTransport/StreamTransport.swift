@@ -127,6 +127,40 @@ public enum TransportEvent: Sendable {
     case hdr(Bool)
     case audioFailure(Int32)
     case rumble(controller: UInt16, low: UInt16, high: UInt16)
+    /// The host's requested sensor rate for one controller; zero stops that sensor.
+    case motionState(controller: UInt16, type: MotionSensor, rateHz: UInt16)
+    /// Vibepollo extension: a Steam Controller output report (id first), 2...12 bytes.
+    case steamHaptic(controller: UInt16, report: [UInt8])
+    /// Vibepollo extension: a settings write, 0x87 with (id, lo, hi) triples or 0x8E with none.
+    case steamSettings(controller: UInt16, command: UInt8, triples: [UInt8])
+}
+
+extension SteamControllerAttributes {
+    var native: SFSteamControllerAttributes {
+        var v = SFSteamControllerAttributes()
+        v.transport = transport.rawValue
+        var mask: UInt8 = 0
+        func take(_ value: UInt32?, _ bit: UInt8) -> UInt32 { if let value { mask |= bit; return value }; return 0 }
+        v.firmware_build_time = take(firmwareBuildTime, 0x01)
+        v.bootloader_build_time = take(bootloaderBuildTime, 0x02)
+        v.board_revision = take(boardRevision, 0x04)
+        v.capabilities = take(capabilities, 0x08)
+        v.radio_firmware_build_time = take(radioFirmwareBuildTime, 0x10)
+        v.dongle_firmware_build_time = take(dongleFirmwareBuildTime, 0x20)
+        func copy<T>(_ text: String, into field: inout T) {
+            withUnsafeMutableBytes(of: &field) { raw in
+                raw.initializeMemory(as: UInt8.self, repeating: 0)
+                for (i, byte) in text.utf8.prefix(raw.count - 1).enumerated() { raw[i] = byte }
+            }
+        }
+        if let buildID { copy(buildID, into: &v.build_id); mask |= 0x40 }
+        // One validity bit covers both serials; an absent one is sent empty.
+        if unitSerial != nil || boardSerial != nil {
+            copy(unitSerial ?? "", into: &v.unit_serial); copy(boardSerial ?? "", into: &v.board_serial); mask |= 0x80
+        }
+        v.valid_mask = mask
+        return v
+    }
 }
 
 public enum NativeTouchAvailability: Sendable, Equatable {
@@ -271,6 +305,20 @@ public final class StreamTransport: @unchecked Sendable {
             case Int32(SF_HDR): callback(.hdr(a != 0))
             case Int32(SF_AUDIO_ERROR): callback(.audioFailure(a))
             case Int32(SF_RUMBLE): callback(.rumble(controller: UInt16(clamping: a), low: UInt16(clamping: b), high: UInt16(clamping: c)))
+            case Int32(SF_MOTION_STATE):
+                guard let sensor = MotionSensor(rawValue: UInt8(truncatingIfNeeded: b)), (0...0xFFFF).contains(c) else { break }
+                callback(.motionState(controller: UInt16(clamping: a), type: sensor, rateHz: UInt16(c)))
+            default: break
+            }
+        }
+        cCallbacks.payload = { context, kind, controller, command, bytes, length in
+            guard let context, let bytes, length <= 27 else { return }
+            let callback = Unmanaged<CallbackOwner>.fromOpaque(context).takeUnretainedValue().callbacks.event
+            let copy = Array(UnsafeBufferPointer(start: bytes, count: length))
+            switch kind {
+            case Int32(SF_STEAM_HAPTIC): callback(.steamHaptic(controller: UInt16(clamping: controller), report: copy))
+            case Int32(SF_STEAM_SETTINGS):
+                callback(.steamSettings(controller: UInt16(clamping: controller), command: UInt8(truncatingIfNeeded: command), triples: copy))
             default: break
             }
         }
@@ -317,7 +365,9 @@ public final class StreamTransport: @unchecked Sendable {
             video: VideoTransportStatistics(value.video))
     }
     public func requestKeyFrame() { sf_stream_request_idr(pointer) }
-    public func releaseAllInputs() { sf_stream_release_inputs(pointer) }
+    /// Releases held input and neutralizes attached controllers. Returns false while a gyro zero
+    /// the input queue rejected is still owed (the next release retries it).
+    @discardableResult public func releaseAllInputs() -> Bool { sf_stream_release_inputs(pointer) == 0 }
     public var nativeTouchAvailability: NativeTouchAvailability {
         switch sf_stream_native_touch_availability(pointer) {
         case SF_NATIVE_TOUCH_SUPPORTED: .supported
@@ -359,9 +409,37 @@ public final class StreamTransport: @unchecked Sendable {
         sf_stream_key_chord(pointer, shortcut.native)
     }
     public func scroll(vertical: Int16, horizontal: Int16 = 0) { _ = sf_stream_scroll(pointer, vertical, horizontal) }
+    public var controllerInputAvailable: Bool { sf_stream_controller_available(pointer) }
+
+    public func controllerArrival(index: UInt8, activeMask: UInt16, type: UInt8, buttons: UInt32, capabilities: UInt16) -> Bool {
+        sf_stream_controller_arrival(pointer, index, activeMask, type, buttons, capabilities) == 0
+    }
+
+    public func controllerTouch(index: UInt8, phase: UInt8, pad: UInt8, finger: UInt32, x: Float, y: Float, pressure: Float) -> Bool {
+        sf_stream_controller_touch(pointer, index, phase, pad, finger, x, y, pressure) == 0
+    }
+
     public func controller(index: UInt8, activeMask: UInt16, buttons: UInt32, leftTrigger: UInt8, rightTrigger: UInt8,
                            leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) {
         _ = sf_stream_controller(pointer, index, activeMask, buttons, leftTrigger, rightTrigger, leftX, leftY, rightX, rightY)
+    }
+
+    /// Accelerometer in m/s² including gravity; gyroscope in degrees per second.
+    @discardableResult
+    public func controllerMotion(index: UInt8, sensor: MotionSensor, x: Float, y: Float, z: Float) -> Bool {
+        sf_stream_controller_motion(pointer, index, sensor.rawValue, x, y, z) == 0
+    }
+
+    /// `percent` is 0...100, or nil when unknown.
+    @discardableResult
+    public func controllerBattery(index: UInt8, state: ControllerBatteryState, percent: UInt8?) -> Bool {
+        sf_stream_controller_battery(pointer, index, state.rawValue, percent.map { min($0, 100) } ?? 0xFF) == 0
+    }
+
+    @discardableResult
+    public func steamControllerAttributes(index: UInt8, _ attributes: SteamControllerAttributes) -> Bool {
+        var native = attributes.native
+        return sf_stream_controller_steam_attributes(pointer, index, &native) == 0
     }
 }
 
