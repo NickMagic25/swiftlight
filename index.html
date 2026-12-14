@@ -19,7 +19,7 @@
     <h1>Swiftlight <span class="light">developer read-along</span></h1>
     <p class="lede">Working notes on the engineering threads currently open in <a href="https://github.com/NickMagic25/swiftlight">Swiftlight</a>, a game-streaming client for Mac, iPhone and iPad: what each thread is doing, why, what comes next and what has not been established yet.</p>
     <p class="notice"><strong>Not user documentation</strong>These are development notes, not a release, an installation guide or a support statement. A feature described here is not considered working until it has been tested on physical hardware, and no feature below has an accepted physical test result yet.</p>
-    <p class="meta-line">Last updated <time datetime="2026-12-14">14 December 2026</time> &middot; six threads, worked in the order listed</p>
+    <p class="meta-line">Last updated <time datetime="2026-12-14">14 December 2026</time> &middot; six threads, listed in the order they started</p>
   </div>
 </header>
 
@@ -28,10 +28,10 @@
     <h2 id="threadnav-heading">Threads, in order</h2>
     <ol>
       <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Software checks clear &middot; physical tests pending</span></a></li>
-      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Research delivered &middot; measure first</span></a></li>
-      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Recommendation delivered &middot; no extraction</span></a></li>
-      <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Design accepted &middot; not implemented</span></a></li>
-      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Research delivered &middot; no speedup found</span></a></li>
+      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Measurement core accepted &middot; display tests pending</span></a></li>
+      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Host package accepted in software &middot; not released</span></a></li>
+      <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Accepted in software &middot; not released</span></a></li>
+      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Diagnostics accepted in software &middot; no speedup</span></a></li>
       <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Live on the Wiki</span></a></li>
     </ol>
     <ul class="aux">
@@ -123,9 +123,9 @@
       </div>
       <h2 id="vrr-heading">Variable-refresh frame pacing</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Research delivered</span></li>
-        <li><span class="chip scope">Research and design only</span></li>
-        <li><span class="chip pending">Display measurements pending</span></li>
+        <li><span class="chip progress">Measurement core accepted in software</span></li>
+        <li><span class="chip scope">Off by default &middot; debug builds only</span></li>
+        <li><span class="chip pending">Display and capture-cost measurements pending</span></li>
       </ul>
 
       <dl class="notes">
@@ -137,11 +137,16 @@
           <p>Smoother presentation on variable-refresh displays without adding a fixed delay to every frame.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>The written assessment is complete. Its recommendation is to defer an adaptive buffer and first measure the two existing pacing modes on each of the four display cases below, using a matched plan with defined measurements. The default mode is unchanged, and no implementation, setting or instrumentation has been chosen yet.</p>
+          <p>The research recommended measuring the two existing pacing modes on each of the four display cases below before building an adaptive buffer. The core for that is now implemented on a separate local branch, not yet on GitHub: per-frame capture that follows each frame from arrival to presentation, scoring of complete measurement windows, a replay tool that runs the same scoring on saved captures, and an experimental pacing policy. Capture is off by default and available only in debug builds. No app uses the experimental policy's timing, and both existing pacing modes and their defaults are unchanged.</p>
+          <ul>
+            <li>The author's checks pass in software: unit tests, replay of synthetic frame schedules, the wider test suites, and debug builds for Mac, iPhone and iPad, which were built but not run.</li>
+            <li>An independent check by someone other than the author found two issues. Both are in how the measurement records frames, not in how the existing pacing modes show them. Comparisons could combine runs recorded under different display conditions; that is fixed and closed after re-check. A frame held back for a later redraw could end up recorded as having no known outcome instead of as replaced by a newer frame. The original case of this was fixed first; a second repair covers the remaining case and passes the author's checks and new Mac, iPhone and iPad debug builds. The same independent checker has now confirmed that repair in software tests, so no finding from the check remains open. The measurement and experimental policy core is now accepted for its software scope; no adaptive pacing is active.</li>
+            <li>Next: measure the existing modes on each physical display case, and measure separately what capture itself costs. Any adaptive mode would follow only from those measurements.</li>
+          </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
-            <li>No implementation is in scope for this thread.</li>
+            <li>No adaptive pacing is active, and this branch has not yet measured anything on a physical display. The replay results come from synthetic schedules, not from the app on a device.</li>
             <li>No smoothness or latency improvement has been measured. Simulator and offscreen tests cannot establish pacing quality; a physical display is required.</li>
             <li>The plan's pass and fail thresholds are proposals, not observed performance. Presentation times reported by Apple's APIs are not proof of what a physical display showed.</li>
           </ul>
@@ -166,9 +171,9 @@
       </div>
       <h2 id="package-audit-heading">Auditing for more reusable packages</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Recommendation delivered</span></li>
-        <li><span class="chip scope">Read-only analysis</span></li>
-        <li><span class="chip pending">No extraction approved</span></li>
+        <li><span class="chip progress">Host package implemented &middot; accepted in software</span></li>
+        <li><span class="chip scope">Shared branch with thread 04 &middot; not released</span></li>
+        <li><span class="chip pending">Signed-app and live-host tests pending</span></li>
       </ul>
 
       <dl class="notes">
@@ -179,11 +184,13 @@
           <p>To find where reuse is worth the cost, ranked by actual reuse value, coupling and validation effort, rather than turning every module into a package.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>The audit is complete and its recommendation has been accepted after independent review. GameStream host services is the candidate for the next reusable package, with a Swift-only public interface; its existing small internal C layer would stay as an implementation detail. Transport and audio stay together and are deferred, video presentation waits for the frame and GPU-resource design in issue #19, and streaming metrics stay where they are until an outside user needs them. This sets priority only: no extraction, package name, public API or distribution format has been chosen, and nothing has been built or tested for it.</p>
+          <p>The audit is complete and its recommendation has been accepted after independent review. GameStream host services is the candidate for the next reusable package, with a Swift-only public interface; its existing small internal C layer would stay as an implementation detail. Transport and audio stay together and are deferred, video presentation waits for the frame and GPU-resource design in issue #19, and streaming metrics stay where they are until an outside user needs them. The recommendation set priority only.</p>
+          <p>At the owner's request, the host-services extraction is now implemented, together with thread 04's interfaces, on one shared local branch that is not yet on GitHub. Host services became a separate package with a Swift interface, and Swiftlight uses it in place of its built-in copy. Source and test-fixture checks show that its established behavior is preserved: how hosts are trusted, how credentials are stored, and the identifiers saved on disk or sent to hosts. Its tests run on a Mac against fake hosts and local loopback connections, including encrypted ones, without real credentials. Independent review raised no defect in this package, only gaps in its tests. Those gaps were filled along with the repairs described under <a href="#interfaces">thread 04</a>, and the shared branch has been accepted for its software scope with no open finding.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
-            <li>The candidates are things to investigate, not approved extractions. No new extraction is authorized by this thread.</li>
+            <li>Accepted in software means accepted for this branch's scope, not a released or supported library. The other audit candidates (transport and audio, video presentation, streaming metrics) stay where they are.</li>
+            <li>Continuity with existing pairings and saved hosts has not been tested in a signed app with a real host.</li>
             <li>Packaging alone implies no safety, latency or fidelity improvement.</li>
           </ul>
         </dd></div>
@@ -198,9 +205,9 @@
       </div>
       <h2 id="interfaces-heading">Native Swift and C interfaces</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Design accepted</span></li>
-        <li><span class="chip scope">Design only</span></li>
-        <li><span class="chip pending">Not implemented</span></li>
+        <li><span class="chip progress">Implemented &middot; accepted in software</span></li>
+        <li><span class="chip scope">Shared branch with thread 03 &middot; not released</span></li>
+        <li><span class="chip pending">Device and signed-app tests pending</span></li>
       </ul>
 
       <dl class="notes">
@@ -211,11 +218,20 @@
           <p>Swift and C clients should get the same behavior and lifecycle guarantees without copied engines or drivers.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>The design has been accepted after independent review and correction. It keeps one implementation per library: a Swift interface to be added beside the video decoder's existing C interface, and an optional thin C layer over the Swift controller package. On paper, it now settles how work finishes and how handles and contexts are retired, which threads callbacks run on and what nested callbacks may do, how equal capabilities between Swift and C are reached in stages, and one decoder-neutral owner contract for frames and GPU resources. Existing C interfaces, engines and app-level policy stay where they are; there is no decoder rewrite, second engine, renderer move or new package. Nothing has been implemented or tested, and full C-side parity is not claimed until a future implementation shows it.</p>
+          <p>The design has been accepted after independent review and correction. It keeps one implementation per library: a Swift interface to be added beside the video decoder's existing C interface, and an optional thin C layer over the Swift controller package. On paper, it now settles how work finishes and how handles and contexts are retired, which threads callbacks run on and what nested callbacks may do, how equal capabilities between Swift and C are reached in stages, and one decoder-neutral owner contract for frames and GPU resources. Existing C interfaces, engines and app-level policy stay where they are; there is no decoder rewrite, second engine, renderer move or new package. Full C-side parity is not claimed until an implementation shows it.</p>
+          <p>At the owner's request, the design is now implemented as a candidate on the same local branch as thread 03, not yet on GitHub. It builds on the controller library candidate from <a href="#controllers">thread 01</a>. The video decoder has a Swift interface beside its unchanged C interface, with one decoder-neutral owner for decoded frames and their GPU resources, and Swiftlight now uses it. The controller package has a thin C layer over the same Swift engine.</p>
+          <ul>
+            <li>Independent review found the decoder's lifecycle matches the design, and found no memory-safety, race or leak problem in the controller C layer under the tools it ran. It also found three small defects: a cancelled notification could be released too early in the controller C layer, the lifetime of one session-options context was not defined, and a very long wait timeout in the decoder could overflow. Some test cases the design requires were missing, and some checks did not really test anything.</li>
+            <li>The repairs and the missing tests were completed on the same branch. The same reviewer re-checked each finding and confirmed all of them resolved, the timeout fix after a second round: very long timeouts are now capped instead of overflowing. The branch has been accepted for its software scope with no open finding. Debug builds of Swiftlight for Mac, iPhone and iPad compile with the repaired decoder; they were built, not launched.</li>
+          </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
-            <li>No code yet. Compiling an interface is not runtime or hardware acceptance.</li>
+            <li>Accepted in software means accepted for this branch's scope. These are not released libraries, and there is no support promise for either interface.</li>
+            <li>The Swift and C interfaces run the same shared test cases on a Mac, but full parity on real hardware is not claimed. One C-layer event, a change in the route rumble takes, is covered only by Swift tests, because the C tests have no stand-in controller that can trigger it.</li>
+            <li>For this candidate, real controller input over USB or Bluetooth, the iPhone and iPad Bluetooth path for the Steam Controller, and permission prompts have not been exercised. This extracted-package candidate has not been tested in a signed app, on a physical iPhone or iPad, or on the oldest supported OS versions. The extracted host package still needs its mobile encryption runtime check.</li>
+            <li>Release packaging, remote package consumption and third-party client integration remain unverified.</li>
+            <li>Compiling an interface is not runtime or hardware acceptance.</li>
           </ul>
         </dd></div>
       </dl>
@@ -229,8 +245,8 @@
       </div>
       <h2 id="pyrowave-heading">PyroWave decoding on Apple silicon</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Research delivered</span></li>
-        <li><span class="chip scope">Reviewed candidate, not released</span></li>
+        <li><span class="chip progress">Diagnostics implemented &middot; accepted in software</span></li>
+        <li><span class="chip scope">Local branch &middot; not released</span></li>
         <li><span class="chip pending">Live and device tests pending</span></li>
       </ul>
 
@@ -239,6 +255,8 @@
           <p>Swiftlight decodes <a href="https://github.com/Themaister/pyrowave">PyroWave</a> video with Metal shaders from a pinned fork. This thread surveyed current Apple and Metal versions of the decoder, measured the current decoder on its production route, and decided each of five areas from that evidence: decode speed, lost or critical packets, link speed and bitrate, receive buffers, and the upstream 1.0 codec.</p>
           <p>The main result is a useful negative one. <strong>No faster decoder was found:</strong> among the versions surveyed and in the workloads measured, no compatible alternative was shown to be faster, and an experimental change that batches shader work saved only about 1% of GPU time at a steady 165&nbsp;fps in a separate command-line test. Shader, batching and rewrite work is therefore deferred, and so is rebasing onto the upstream 1.0 codec.</p>
           <p>The thread also produced a small software candidate for receive buffers, cleared by QA and independent review in software checks. PyroWave streams request a larger network receive buffer (8,192 packets instead of 2,048), and diagnostics record the buffer size requested and the size the system actually granted, on Mac and in debug captures on iPhone and iPad. The candidate also aligns one internal framing limit with the decoder's existing table size as a defensive measure; no valid stream has been shown to reach the old limit.</p>
+          <p>At the owner's request, that candidate has now been carried into a bounded implementation on its own local branch, not yet on GitHub. This continues the thread despite the negative speed result because the diagnostics are what will show whether the larger buffer helps on a live stream; it does not restart decoder optimization. The branch adds the buffer sizing and its reporting on Mac, iPhone and iPad; counts of frames rejected as not ready or after losing critical data, and of frames decoded with missing parts; a link between those partly decoded frames and confirmed presentation; and upper bounds on the resources one frame may use. After independent review it was accepted for its software scope. There is no change to the shaders, the pinned decoder version or the rule for incomplete frames.</p>
+          <p>One short timing check is unresolved. In a debug build, offscreen, alternating runs of current code and the candidate, the candidate's average time from a frame being accepted to its decode finishing was higher: about 3.95&nbsp;ms against 3.27&nbsp;ms. Each run measured 480 frames, below the 2,400 the measurement plan requires, so the check gives no verdict. Much of the difference fell in decoding stages the candidate does not change, but that does not rule out the candidate, the build, the run order or the machine's state as the cause. It is reported as an open question: not as a slowdown, not as a measurement artifact, and not as an acceptable cost. No timing follow-up or optimization work has been started.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
           <p>Decode time is a large share of each frame's budget at high refresh rates, so changes to the decoder should follow measured numbers rather than assumptions. A measured &ldquo;not worth it yet&rdquo; is a result too: it keeps Swiftlight on the shared fork instead of diverging for a gain the measurements do not support.</p>
@@ -247,7 +265,7 @@
           <ul>
             <li>Loss handling: measure how often frames are shown with missing parts versus dropped before changing the current rule, which requires 90% of a frame's blocks.</li>
             <li>Link speed, bitrate and pacing: design only. These need measurements against a real host first.</li>
-            <li>Receive buffers: the candidate stays in a separate working copy and is not merged, released or installed. Whether the larger buffer reduces lost frames needs a live stream.</li>
+            <li>Receive buffers: the candidate stays on its local branch and is not merged, released or installed. Whether the larger buffer reduces lost frames needs a live stream, tested on Mac, iPhone and iPad with a signed build.</li>
             <li>Upstream 1.0: the source is expected to remain wire-compatible with it; the rebase is deferred.</li>
           </ul>
         </dd></div>
@@ -255,11 +273,12 @@
           <ul>
             <li><strong>No speedup and no live benefit are claimed.</strong> The effect of the larger receive buffer on lost frames has not been measured, and no fault in released Swiftlight is implied.</li>
             <li>The decode timings were taken offscreen on one Apple M3 Mac, with no network, display or input-to-photon time. The comparison in the <a href="#decode-ab-caption">charts section</a> is inconclusive: it shows neither a slowdown nor that there is none.</li>
+            <li>The higher interval in the short debug timing check is unexplained. Neither an acceptable cost nor the absence of a slowdown is claimed.</li>
             <li>The same frames took longer per frame at a steady 165&nbsp;fps than when decoded back to back. The cause was not measured; GPU clock, power state and scheduling are possibilities, not findings.</li>
             <li>Provisional decode-time targets were not met for the two heaviest workloads tested (3440&times;1440 and 3840&times;2160, both 4:4:4); the 1080p60 target was met in its one run.</li>
             <li>Buffer sizes are what the system reports granting, not measured memory use or tolerance to stalls.</li>
             <li>The survey covered specific versions and does not show that no faster version exists anywhere. Compatibility with the upstream 1.0 codec is read from source and has not been tested against the Vibepollo host.</li>
-            <li>Nothing has run on a real iPhone, iPad or live stream; the iPhone and iPad debug builds were only compiled. HEVC and AV1 decoding are unchanged.</li>
+            <li>None of this thread's changes has run on a real iPhone, iPad or live stream; the iPhone and iPad debug builds were only compiled. HEVC and AV1 decoding are unchanged.</li>
           </ul>
         </dd></div>
       </dl>
@@ -393,6 +412,26 @@
       <h2 id="updates-heading">Update log</h2>
       <p>Dated notes, newest first. Each note describes the state when it was written; the threads above show the current state.</p>
       <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
+            <h3>Software cores accepted; device tests remain</h3>
+            <p>The shared branch for the host package and the Swift and C interfaces (threads 03 and 04) has been accepted for its software scope. The reviewer confirmed every finding resolved, and Swiftlight's Mac, iPhone and iPad debug builds compile with the repaired decoder. The PyroWave diagnostics branch (thread 05) has also been accepted for its software scope, and its short timing question stays open. Neither branch is on GitHub or released.</p>
+            <p>On frame pacing (thread 02), the independent check found two issues in how the measurement records frames. Both have been repaired and confirmed by the same checker in software tests, so no finding remains open. The measurement and experimental policy core is now accepted for its software scope; no adaptive pacing is active.</p>
+            <p>Still ahead for these branches: signed-app, live-host and physical-device tests, and the four display measurements for frame pacing.</p>
+            <p class="tags">Threads: 02 03 04 05</p>
+          </div>
+        </li>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
+            <h3>Implementation begins on separate branches</h3>
+            <p>At the owner's request, the delivered research and designs are now being implemented on local branches that are not yet on GitHub: one for frame pacing (thread 02), one shared by the host package and the Swift and C interfaces (threads 03 and 04), and one for PyroWave diagnostics (thread 05). Each branch is reviewed by someone other than its author.</p>
+            <p>The pacing measurement core is implemented, with capture off by default and no adaptive pacing active; its independent check is underway and has raised at least one issue. The library branch's first review found three small defects and missing tests, and a repaired candidate is back with the same reviewer. The PyroWave diagnostics passed independent review in software checks; one short debug timing check showed a higher interval for the candidate, with too few frames for a verdict and no known cause, and it stays open.</p>
+            <p>The lesson: an unexplained number is reported as unexplained. Calling the timing gap noise, or calling it a regression, would each claim more than one short run can show. None of these new branches has been tested on a physical display, controller or live stream yet.</p>
+            <p class="tags">Threads: 02 03 04 05</p>
+          </div>
+        </li>
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
