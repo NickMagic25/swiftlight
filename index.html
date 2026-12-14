@@ -30,8 +30,8 @@
       <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Software checks clear &middot; physical tests pending</span></a></li>
       <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Research delivered &middot; measure first</span></a></li>
       <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Recommendation delivered &middot; no extraction</span></a></li>
-      <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Design in revision after review</span></a></li>
-      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Queued &middot; survey and baseline</span></a></li>
+      <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Design accepted &middot; not implemented</span></a></li>
+      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Underway &middot; survey and baseline</span></a></li>
       <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Queued &middot; planning</span></a></li>
     </ol>
     <ul class="aux">
@@ -198,8 +198,9 @@
       </div>
       <h2 id="interfaces-heading">Native Swift and C interfaces</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Design in revision</span></li>
+        <li><span class="chip progress">Design accepted</span></li>
         <li><span class="chip scope">Design only</span></li>
+        <li><span class="chip pending">Not implemented</span></li>
       </ul>
 
       <dl class="notes">
@@ -210,7 +211,7 @@
           <p>Swift and C clients should get the same behavior and lifecycle guarantees without copied engines or drivers.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>A first full design has been through independent review. The review supports the direction: one implementation per library, a Swift interface added beside the video decoder's existing C interface, and an optional thin C layer over the Swift controller package. Before the design can be accepted, its contracts must agree across both interfaces on four points: how busy and closed results are reported, how handles and contexts are cleaned up, which threads callbacks run on and what nested callbacks may do, and how platform-specific capabilities stay equal between Swift and C. A shared, decoder-neutral contract for frames and GPU resources is also needed. The design is now being revised; there is no accepted result yet. The review asks for clearer contracts, not a second engine or a decoder rewrite.</p>
+          <p>The design has been accepted after independent review and correction. It keeps one implementation per library: a Swift interface added beside the video decoder's existing C interface, and an optional thin C layer over the Swift controller package. On paper, it now settles how work finishes and how handles and contexts are retired, which threads callbacks run on and what nested callbacks may do, how equal capabilities between Swift and C are reached in stages, and one decoder-neutral owner contract for frames and GPU resources. Existing C interfaces, engines and app-level policy stay where they are; there is no decoder rewrite, second engine, renderer move or new package. Nothing has been implemented or tested, and full C-side parity is not claimed until a future implementation shows it.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -228,7 +229,7 @@
       </div>
       <h2 id="pyrowave-heading">PyroWave decoding on Apple silicon</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip progress">Underway</span></li>
         <li><span class="chip scope">Survey and baseline first</span></li>
       </ul>
 
@@ -241,7 +242,7 @@
           <p>A lower per-frame decode cost on Apple silicon, decided from measured numbers rather than assumptions.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>Fork survey and a matched, labelled baseline measurement before any optimization work.</p>
+          <p>Underway: a survey of current Apple and Metal PyroWave forks and a fresh, reproducible baseline, followed by evidence-led improvements that stay compatible. Adopting or improving another credible fork, or a full Apple-silicon rewrite, are all allowed; none has been chosen. All five areas stay in scope: decode speed, handling of lost or critical packets, link throughput and bitrate calibration, receive-buffer checks, and codec 1.0 compatibility.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -357,8 +358,18 @@
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
+            <h3>Interface design accepted; PyroWave work begins</h3>
+            <p>The native interface design has been accepted after independent review and correction. One decoder implementation and one controller implementation stay the source of behavior: a Swift interface is added beside the decoder's existing C interface, and an optional thin C layer is specified over the Swift controller package. The corrected design settles, on paper, how work finishes and how handles and contexts are retired, which threads callbacks run on, how equal capabilities between Swift and C are reached in stages, and one shared owner contract for frames and GPU resources. Nothing has been implemented or tested, and no fault in current Swiftlight is implied.</p>
+            <p>The lesson from the revision: the review did not change the direction, but most of the work went into making both interfaces describe the same finish, cleanup and threading rules. Settling those once, before code exists, keeps the two interfaces from drifting apart later.</p>
+            <p>Thread 05 has started with a survey of current Apple and Metal PyroWave forks and a fresh, reproducible baseline. No baseline or speedup is available yet; earlier measurements stay in issue #17 and are not shown here as new results, and the measurement slots stay unavailable until a reviewed measurement exists. The Wiki guides follow after this thread.</p>
+            <p class="tags">Threads: 04 05</p>
+          </div>
+        </li>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
             <h3>Interface design: first review, revision underway</h3>
-            <p>The first full design for native Swift and C interfaces has been through independent review. The review supports the approach of one decoder implementation and one controller implementation, each with a Swift and a C interface over it, and no rewrite of the decoder into Swift.</p>
+            <p>The first full design for native Swift and C interfaces has been through independent review. The review supports the approach of one decoder implementation and one controller implementation, each with a Swift interface and a C interface (optional for the controller package) over it, and no rewrite of the decoder into Swift.</p>
             <p>It also found that the proposed contracts do not yet agree with each other. Busy and closed results, cleanup of handles and contexts, the threads that callbacks run on and what nested callbacks may do, and which platform capabilities each interface exposes all have to read the same way from Swift and from C. Frames and GPU resources need one shared, decoder-neutral contract. The design is being revised to settle these.</p>
             <p>The lesson for this thread is that two interfaces over one implementation are only as consistent as the contracts written between them, so those contracts are settled on paper first. This is design work only: nothing has been implemented or tested, and no fault in current Swiftlight is implied. PyroWave and the Wiki guides remain queued after it.</p>
             <p class="tags">Threads: 04</p>
