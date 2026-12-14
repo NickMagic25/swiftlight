@@ -31,8 +31,8 @@
       <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Research delivered &middot; measure first</span></a></li>
       <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Recommendation delivered &middot; no extraction</span></a></li>
       <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Design accepted &middot; not implemented</span></a></li>
-      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Underway &middot; survey and baseline</span></a></li>
-      <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Queued &middot; planning</span></a></li>
+      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Research delivered &middot; no speedup found</span></a></li>
+      <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Pages prepared &middot; publication pending</span></a></li>
     </ol>
     <ul class="aux">
       <li><a href="#charts">Charts and measurements</a></li>
@@ -49,7 +49,7 @@
       <dl class="legend">
         <div><dt><span class="evidence-tag theory">Theoretical</span></dt><dd>Derived from a stated formula. Describes a limit or a budget, not what any device actually did.</dd></div>
         <div><dt><span class="evidence-tag reference">Reference input</span></dt><dd>Read from public source code or platform documentation. Shows what may be possible, not that it works here.</dd></div>
-        <div><dt><span class="evidence-tag measured">Measured</span></dt><dd>A number taken under a stated scenario and method. <strong>None from these threads published yet.</strong> Earlier project measurements are linked from their issues.</dd></div>
+        <div><dt><span class="evidence-tag measured">Measured</span></dt><dd>A number taken under a stated scenario and method, shown with its units and limits. <strong>One offscreen decode measurement from these threads is published below.</strong> Earlier project measurements are linked from their issues.</dd></div>
         <div><dt><span class="chip pending">Physical test pending</span></dt><dd>Software work may be done, but nothing has been confirmed on a real controller or display.</dd></div>
       </dl>
     </section>
@@ -211,7 +211,7 @@
           <p>Swift and C clients should get the same behavior and lifecycle guarantees without copied engines or drivers.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>The design has been accepted after independent review and correction. It keeps one implementation per library: a Swift interface added beside the video decoder's existing C interface, and an optional thin C layer over the Swift controller package. On paper, it now settles how work finishes and how handles and contexts are retired, which threads callbacks run on and what nested callbacks may do, how equal capabilities between Swift and C are reached in stages, and one decoder-neutral owner contract for frames and GPU resources. Existing C interfaces, engines and app-level policy stay where they are; there is no decoder rewrite, second engine, renderer move or new package. Nothing has been implemented or tested, and full C-side parity is not claimed until a future implementation shows it.</p>
+          <p>The design has been accepted after independent review and correction. It keeps one implementation per library: a Swift interface to be added beside the video decoder's existing C interface, and an optional thin C layer over the Swift controller package. On paper, it now settles how work finishes and how handles and contexts are retired, which threads callbacks run on and what nested callbacks may do, how equal capabilities between Swift and C are reached in stages, and one decoder-neutral owner contract for frames and GPU resources. Existing C interfaces, engines and app-level policy stay where they are; there is no decoder rewrite, second engine, renderer move or new package. Nothing has been implemented or tested, and full C-side parity is not claimed until a future implementation shows it.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -229,26 +229,37 @@
       </div>
       <h2 id="pyrowave-heading">PyroWave decoding on Apple silicon</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Underway</span></li>
-        <li><span class="chip scope">Survey and baseline first</span></li>
+        <li><span class="chip progress">Research delivered</span></li>
+        <li><span class="chip scope">Reviewed candidate, not released</span></li>
+        <li><span class="chip pending">Live and device tests pending</span></li>
       </ul>
 
       <dl class="notes">
         <div><dt>What</dt><dd>
-          <p>Swiftlight decodes <a href="https://github.com/Themaister/pyrowave">PyroWave</a> video with Metal shaders from a pinned fork, and that decoder is not considered fast enough. This thread first surveys current Apple and Metal forks and measures a baseline, then decides between optimizing the current shaders, adopting or improving a credible fork, or a full Apple-silicon rewrite, all of which are permitted.</p>
-          <p>It also evaluates PyroWave client features from Nonary's fork: loss concealment, link-speed checks, receive-buffer checks and the upstream 1.0 codec.</p>
+          <p>Swiftlight decodes <a href="https://github.com/Themaister/pyrowave">PyroWave</a> video with Metal shaders from a pinned fork. This thread surveyed current Apple and Metal versions of the decoder, measured the current decoder on its production route, and decided each of five areas from that evidence: decode speed, lost or critical packets, link speed and bitrate, receive buffers, and the upstream 1.0 codec.</p>
+          <p>The main result is a useful negative one. <strong>No faster decoder was found:</strong> among the versions surveyed and in the workloads measured, no compatible alternative was shown to be faster, and an experimental change that batches shader work saved only about 1% of GPU time at a steady 165&nbsp;fps in a separate command-line test. Shader, batching and rewrite work is therefore deferred, and so is rebasing onto the upstream 1.0 codec.</p>
+          <p>The thread also produced a small software candidate for receive buffers, cleared by QA and independent review in software checks. PyroWave streams request a larger network receive buffer (8,192 packets instead of 2,048), and diagnostics record the buffer size requested and the size the system actually granted, on Mac and in debug captures on iPhone and iPad. The candidate also aligns one internal framing limit with the decoder's existing table size as a defensive measure; no valid stream has been shown to reach the old limit.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
-          <p>A lower per-frame decode cost on Apple silicon, decided from measured numbers rather than assumptions.</p>
+          <p>Decode time is a large share of each frame's budget at high refresh rates, so changes to the decoder should follow measured numbers rather than assumptions. A measured &ldquo;not worth it yet&rdquo; is a result too: it keeps Swiftlight on the shared fork instead of diverging for a gain the measurements do not support.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>Underway: a survey of current Apple and Metal PyroWave forks and a fresh, reproducible baseline, followed by evidence-led improvements that stay compatible. Adopting or improving another credible fork, or a full Apple-silicon rewrite, are all allowed; none has been chosen. All five areas stay in scope: decode speed, handling of lost or critical packets, link throughput and bitrate calibration, receive-buffer checks, and codec 1.0 compatibility.</p>
+          <ul>
+            <li>Loss handling: measure how often frames are shown with missing parts versus dropped before changing the current rule, which requires 90% of a frame's blocks.</li>
+            <li>Link speed, bitrate and pacing: design only. These need measurements against a real host first.</li>
+            <li>Receive buffers: the candidate stays in a separate working copy and is not merged, released or installed. Whether the larger buffer reduces lost frames needs a live stream.</li>
+            <li>Upstream 1.0: the source is expected to remain wire-compatible with it; the rebase is deferred.</li>
+          </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
-            <li><strong>No performance gain is claimed.</strong> No baseline has been published here yet.</li>
-            <li>Any change must keep bitstream compatibility with the Vibepollo host, and HEVC and AV1 decoding stay on their existing path.</li>
-            <li>Comparisons need matched measurements; theoretical and externally reported numbers are labelled separately from Swiftlight's own.</li>
+            <li><strong>No speedup and no live benefit are claimed.</strong> The effect of the larger receive buffer on lost frames has not been measured, and no fault in released Swiftlight is implied.</li>
+            <li>The decode timings were taken offscreen on one Apple M3 Mac, with no network, display or input-to-photon time. The comparison in the <a href="#decode-ab-caption">charts section</a> is inconclusive: it shows neither a slowdown nor that there is none.</li>
+            <li>The same frames took longer per frame at a steady 165&nbsp;fps than when decoded back to back. The cause was not measured; GPU clock, power state and scheduling are possibilities, not findings.</li>
+            <li>Provisional decode-time targets were not met for the two heaviest workloads tested (3440&times;1440 and 3840&times;2160, both 4:4:4); the 1080p60 target was met in its one run.</li>
+            <li>Buffer sizes are what the system reports granting, not measured memory use or tolerance to stalls.</li>
+            <li>The survey covered specific versions and does not show that no faster version exists anywhere. Compatibility with the upstream 1.0 codec is read from source and has not been tested against the Vibepollo host.</li>
+            <li>Nothing has run on a real iPhone, iPad or live stream; the iPhone and iPad debug builds were only compiled. HEVC and AV1 decoding are unchanged.</li>
           </ul>
         </dd></div>
       </dl>
@@ -262,28 +273,33 @@
       </div>
       <h2 id="wiki-guides-heading">User guides on the GitHub Wiki</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip queued">Queued</span></li>
-        <li><span class="chip scope">Planning only</span></li>
+        <li><span class="chip progress">Pages prepared</span></li>
+        <li><span class="chip scope">Publication pending</span></li>
+        <li><span class="chip pending">Not live yet</span></li>
       </ul>
 
       <dl class="notes">
         <div><dt>What</dt><dd>
           <p>Move Swiftlight's user-facing guides to the project's GitHub Wiki, with clear navigation between pages, so people using the app can browse them in one place.</p>
           <p>Engineering material stays in the repository: design contracts, validation records and developer notes are not part of the move.</p>
+          <p>The repository's own documents stay the source. The Wiki pages are generated from them, with a recorded mapping from each source document to its Wiki page and a repeatable update recipe, so the two never become separately edited copies.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
           <p>User guides and engineering records serve different readers. Separating them makes the guides easier to find and keeps the repository's engineering history intact.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
           <ul>
-            <li>Inventory which current documents are user-facing guides.</li>
-            <li>Propose a Wiki page structure and sidebar navigation.</li>
-            <li>Prepare page sources and the repository link changes for normal review before anything goes live.</li>
+            <li>Prepared: a complete set of Wiki pages generated from the published repository documents, with a home page, a getting-started page for Mac, ten topic pages, a sidebar and a footer. Local checks of links, anchors, content against the sources and the source-to-page mapping pass.</li>
+            <li>Before publication, the complete set goes through an independent review of content, links and privacy, and is then published exactly as checked.</li>
+            <li>Publication is waiting on a one-time step on GitHub: a new Wiki needs its first page created on the GitHub website before pages can be added any other way. The Wiki feature is switched on for the project, but that first page does not exist yet.</li>
+            <li>After publication, the live pages and their navigation are checked.</li>
           </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
-            <li>Nothing has moved yet, and the Wiki is not live with these guides.</li>
+            <li>No Wiki page has been published, and the Wiki is not live with these guides.</li>
+            <li>Local checks cannot show how GitHub's Wiki will display the pages; that is checked only after publication.</li>
+            <li>The guides describe only what published Swiftlight does. Work still in review, such as the controller library and the PyroWave candidate, is not presented as an available feature.</li>
             <li>This read-along is development notes, not the user guide. It will link to the Wiki once the Wiki exists.</li>
           </ul>
         </dd></div>
@@ -293,7 +309,7 @@
     <!-- CHARTS ================================================= -->
     <section class="section thread" id="charts" aria-labelledby="charts-heading">
       <h2 id="charts-heading">Charts and measurements</h2>
-      <p>Everything charted here so far is theoretical: it comes from a formula or from limits stated in a public source, with that source named, not from running Swiftlight. Measured numbers will get their own charts, with scenario and method stated, and will not share an axis with theory.</p>
+      <p>The first two charts are theoretical: they come from a formula or from limits stated in a public source, with that source named, not from running Swiftlight. The decode-time table after them is measured, with its scenario and method stated, and does not share an axis with theory.</p>
 
       <figure class="chart">
         <div class="table-wrap" role="region" aria-labelledby="budget-caption" tabindex="0">
@@ -332,15 +348,38 @@
         <figcaption>Formula: <span class="formula">allowance = min(k &times; 1000 &divide; fps, cap)</span>, with k and cap per preset as stated in the <a href="https://github.com/Nonary/moonlight-qt/releases/tag/v6.1.0-vrr18">v6.1.0-vrr18 release notes</a> and <a href="https://github.com/NickMagic25/swiftlight/issues/16">issue #16</a>. The notes describe these as <em>maximum</em> allowances, not a delay added to every frame. The tagged code for that release differs: its <a href="https://github.com/Nonary/moonlight-qt/blob/1ad5848bd2190ab9dd9eea00d4730740d530ec29/app/streaming/video/ffmpeg-renderers/pacer/vrr/vrrtimingcontroller.cpp#L2992-L3074">delay caps</a> are one, two and four fitted source frames for Low Latency, Balanced and Smooth (the notes and the code both also respect a shared queue-capacity limit), and no fixed 16 or 24&nbsp;ms ceiling has been established in it. This table is therefore a historical calculation from the notes, not a description of how the fork behaves.</figcaption>
       </figure>
 
+      <figure class="chart">
+        <div class="table-wrap" role="region" aria-labelledby="decode-ab-caption" tabindex="0">
+          <table>
+            <caption id="decode-ab-caption"><span class="evidence-tag measured">Measured</span>PyroWave decode time per frame, offscreen: current code versus the receive-buffer candidate<span class="cap-note">Milliseconds per frame. Inconclusive: three runs per side show neither a slowdown nor a speedup.</span></caption>
+            <thead><tr><th scope="col">Run</th><th scope="col">Build</th><th scope="col">End-to-end decode, mean</th><th scope="col">End-to-end decode, 95th percentile</th><th scope="col">GPU execution, mean</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">1</th><td>Current</td><td class="num">3.41</td><td class="num">4.40</td><td class="num">2.39</td></tr>
+              <tr><th scope="row">2</th><td>Candidate</td><td class="num">3.61</td><td class="num">4.43</td><td class="num">2.58</td></tr>
+              <tr><th scope="row">3</th><td>Current</td><td class="num">3.93</td><td class="num">4.52</td><td class="num">2.91</td></tr>
+              <tr><th scope="row">4</th><td>Candidate</td><td class="num">3.90</td><td class="num">4.90</td><td class="num">2.78</td></tr>
+              <tr><th scope="row">5</th><td>Current</td><td class="num">3.45</td><td class="num">4.43</td><td class="num">2.42</td></tr>
+              <tr><th scope="row">6</th><td>Candidate</td><td class="num">3.45</td><td class="num">4.40</td><td class="num">2.41</td></tr>
+            </tbody>
+            <tfoot>
+              <tr><th scope="row">Median of runs 1, 3, 5</th><td>Current</td><td class="num">3.45</td><td class="num">4.43</td><td class="num">2.42</td></tr>
+              <tr><th scope="row">Median of runs 2, 4, 6</th><td>Candidate</td><td class="num">3.61</td><td class="num">4.43</td><td class="num">2.58</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <figcaption>Scenario: one synthetic test clip at 3440&times;1440, 4:4:4 chroma, 10-bit, about 1.13&nbsp;MB per frame, decoded at a steady 165&nbsp;fps (about 1.5&nbsp;Gbit/s) through the production decoder route, with at most two frames in flight, on an Apple M3 Mac. Each run timed 2,400 frames after 240 warm-up frames, and the runs alternated between the two builds. End-to-end decode is the time from handing a frame to the decoder until the decoded frame is ready; GPU execution is the part of it spent running the decode shaders. Offscreen: no network, display or input-to-photon time is included. The candidate changes receive buffers and a framing limit, not the decode shaders, and this test exercises neither change, so it checks for an unexpected slowdown rather than a benefit. The candidate's median end-to-end time is 0.16&nbsp;ms higher, but runs of the same build differed by up to 0.52&nbsp;ms (3.41 to 3.93&nbsp;ms for current code), so three runs per side can show neither a slowdown nor that there is none. Every run ended with the same checksum for the last decoded frame; that checks one frame of a repeating clip, not every frame. Measured on the PyroWave change alone, not combined with the controller library work. Values are rounded to two decimals, and no confidence interval is given because three runs per side do not support one.</figcaption>
+      </figure>
+
       <h3 id="slots-heading">Measurement slots</h3>
       <p>These are the measurements the threads above are waiting on. Each will be filled only with a real number, its scenario and its method. Until then the value is <em>unavailable</em>, which is different from zero.</p>
       <div class="table-wrap" role="region" aria-labelledby="slots-caption" tabindex="0">
         <table>
-          <caption id="slots-caption"><span class="evidence-tag measured">Measured</span>Pending measurements<span class="cap-note">No measurements from these threads have been published yet. Earlier PyroWave measurements are listed in <a href="https://github.com/NickMagic25/swiftlight/issues/17">issue #17</a> and are not repeated or combined here.</span></caption>
+          <caption id="slots-caption"><span class="evidence-tag measured">Measured</span>Pending measurements<span class="cap-note">One offscreen PyroWave decode measurement is now published in the table above; the other slots are still waiting. Earlier PyroWave measurements are listed in <a href="https://github.com/NickMagic25/swiftlight/issues/17">issue #17</a> and are not repeated or combined here.</span></caption>
           <thead><tr><th scope="col">Measurement</th><th scope="col">Thread</th><th scope="col">Needs</th><th scope="col">Value</th></tr></thead>
           <tbody>
-            <tr><th scope="row">PyroWave Metal decode: GPU time per frame, this thread's new matched baseline</th><td><a href="#pyrowave">05</a></td><td>Stated resolution, rate, chroma and HDR mode on named Apple silicon. Earlier repository measurements exist (see <a href="https://github.com/NickMagic25/swiftlight/issues/17">issue #17</a>); this slot is the new baseline the thread will compare against.</td><td><span class="unavailable">Not yet measured</span></td></tr>
-            <tr><th scope="row">PyroWave decode after optimization or rewrite</th><td><a href="#pyrowave">05</a></td><td>The baseline above, under matched conditions</td><td><span class="unavailable">Not yet measured</span></td></tr>
+            <tr><th scope="row">PyroWave Metal decode: GPU time per frame, this thread's new matched baseline</th><td><a href="#pyrowave">05</a></td><td>Measured offscreen for one workload on Apple M3, with its scenario stated in the table above. Earlier repository measurements remain in <a href="https://github.com/NickMagic25/swiftlight/issues/17">issue #17</a>.</td><td><a href="#decode-ab-caption">Published above</a> (one workload)</td></tr>
+            <tr><th scope="row">PyroWave decode after optimization or rewrite</th><td><a href="#pyrowave">05</a></td><td>A decode change worth adopting; shader, batching and rewrite work is deferred</td><td><span class="unavailable">Not yet measured</span></td></tr>
+            <tr><th scope="row">Lost frames on a live high-bitrate PyroWave stream, with and without the larger receive buffer</th><td><a href="#pyrowave">05</a></td><td>A live host and stream at the same bitrate for both builds</td><td><span class="unavailable">Not yet measured</span></td></tr>
             <tr><th scope="row">Frame-time variance, presentation cadence and added latency, per display case</th><td><a href="#vrr">02</a></td><td>Physical displays for cases A&ndash;D</td><td><span class="unavailable">Not yet measured</span></td></tr>
             <tr><th scope="row">Added input and feedback processing delay: library versus previous implementation</th><td><a href="#controllers">01</a></td><td>Matched traces on physical controllers</td><td><span class="unavailable">Not yet measured</span></td></tr>
           </tbody>
@@ -358,8 +397,18 @@
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
+            <h3>PyroWave: no faster decoder found; Wiki pages prepared</h3>
+            <p>Thread 05 has delivered its research. No faster compatible decoder was found among the versions surveyed, and an experimental batching change saved only about 1% of GPU time at a steady 165&nbsp;fps, so shader, batching and rewrite work is deferred, as is rebasing onto the upstream 1.0 codec. The reviewed software candidate requests a larger receive buffer for PyroWave streams and records the requested and granted sizes in diagnostics, including debug captures on iPhone and iPad. It is kept apart from the main code and has not been released or tested on a live stream or device. An offscreen comparison against current code was inconclusive; it is the first measured result on this page, in the charts section.</p>
+            <p>The lesson: review corrected two claims in the first write-up. A framing limit described as a live bug was not shown to be reachable by any valid stream, so the change is now described as a defensive alignment. A timing difference between steady and back-to-back decoding had been put down to GPU clock speed without measuring it, and is now reported without a cause. A negative result stated only as far as the evidence goes is still useful: it says where not to spend the next effort.</p>
+            <p>Thread 06 has its Wiki pages prepared: twelve guide pages plus a sidebar and footer, generated from the repository's own published documents and checked locally. Nothing is published yet. Checks and review come before publication, and publication is waiting on a one-time step: GitHub needs a new Wiki's first page to be created on its website before other pages can be added.</p>
+            <p class="tags">Threads: 05 06</p>
+          </div>
+        </li>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
             <h3>Interface design accepted; PyroWave work begins</h3>
-            <p>The native interface design has been accepted after independent review and correction. One decoder implementation and one controller implementation stay the source of behavior: a Swift interface is added beside the decoder's existing C interface, and an optional thin C layer is specified over the Swift controller package. The corrected design settles, on paper, how work finishes and how handles and contexts are retired, which threads callbacks run on, how equal capabilities between Swift and C are reached in stages, and one shared owner contract for frames and GPU resources. Nothing has been implemented or tested, and no fault in current Swiftlight is implied.</p>
+            <p>The native interface design has been accepted after independent review and correction. One decoder implementation and one controller implementation stay the source of behavior: a Swift interface would be added beside the decoder's existing C interface, and an optional thin C layer is specified over the Swift controller package. The corrected design settles, on paper, how work finishes and how handles and contexts are retired, which threads callbacks run on, how equal capabilities between Swift and C are reached in stages, and one shared owner contract for frames and GPU resources. Nothing has been implemented or tested, and no fault in current Swiftlight is implied.</p>
             <p>The lesson from the revision: the review did not change the direction, but most of the work went into making both interfaces describe the same finish, cleanup and threading rules. Settling those once, before code exists, keeps the two interfaces from drifting apart later.</p>
             <p>Thread 05 has started with a survey of current Apple and Metal PyroWave forks and a fresh, reproducible baseline. No baseline or speedup is available yet; earlier measurements stay in issue #17 and are not shown here as new results, and the measurement slots stay unavailable until a reviewed measurement exists. The Wiki guides follow after this thread.</p>
             <p class="tags">Threads: 04 05</p>
