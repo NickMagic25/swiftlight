@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Swiftlight developer read-along: working engineering notes on in-progress development threads. Not user documentation or a release.">
+<title>Swiftlight developer read-along</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <p class="kicker">Development notes &middot; work in progress</p>
+    <h1>Swiftlight <span class="light">developer read-along</span></h1>
+    <p class="lede">Working notes on the engineering threads currently open in <a href="https://github.com/NickMagic25/swiftlight">Swiftlight</a>, a game-streaming client for Mac, iPhone and iPad: what each thread is doing, why, what comes next and what has not been established yet.</p>
+    <p class="notice"><strong>Not user documentation</strong>These are development notes, not a release, an installation guide or a support statement. A feature described here is not considered working until it has been tested on physical hardware, and no feature below has an accepted physical test result yet.</p>
+    <p class="meta-line">Last updated <time datetime="2026-12-14">14 December 2026</time> &middot; six threads, worked in the order listed</p>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="threadnav" aria-labelledby="threadnav-heading">
+    <h2 id="threadnav-heading">Threads, in order</h2>
+    <ol>
+      <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Software candidate &middot; under review and repair</span></a></li>
+      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Queued &middot; research</span></a></li>
+      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Queued &middot; analysis</span></a></li>
+      <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Queued &middot; design</span></a></li>
+      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Queued &middot; survey and baseline</span></a></li>
+      <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Queued &middot; planning</span></a></li>
+    </ol>
+    <ul class="aux">
+      <li><a href="#charts">Charts and measurements</a></li>
+      <li><a href="#evidence">How to read the evidence labels</a></li>
+      <li><a href="#updates">Update log</a></li>
+    </ul>
+  </nav>
+
+  <main id="main" tabindex="-1">
+
+    <section class="section" id="evidence" aria-labelledby="evidence-heading">
+      <h2 id="evidence-heading">How to read the evidence labels</h2>
+      <p>Each claim on this page carries one of four kinds of evidence. They are never mixed on one chart axis, and an empty slot stays empty rather than showing zero.</p>
+      <dl class="legend">
+        <div><dt><span class="evidence-tag theory">Theoretical</span></dt><dd>Derived from a stated formula. Describes a limit or a budget, not what any device actually did.</dd></div>
+        <div><dt><span class="evidence-tag reference">Reference input</span></dt><dd>Read from public source code or platform documentation. Shows what may be possible, not that it works here.</dd></div>
+        <div><dt><span class="evidence-tag measured">Measured</span></dt><dd>A number taken under a stated scenario and method. <strong>None from these threads published yet.</strong> Earlier project measurements are linked from their issues.</dd></div>
+        <div><dt><span class="chip pending">Physical test pending</span></dt><dd>Software work may be done, but nothing has been confirmed on a real controller or display.</dd></div>
+      </dl>
+    </section>
+
+    <!-- THREAD 1 ============================================== -->
+    <article class="thread" id="controllers" aria-labelledby="controllers-heading">
+      <div class="thread-head">
+        <span class="ord">Thread 01</span>
+        <a class="issue" href="https://github.com/NickMagic25/swiftlight/issues/18">Issue #18</a>
+      </div>
+      <h2 id="controllers-heading">A reusable controller library</h2>
+      <ul class="chips" aria-label="Status">
+        <li><span class="chip progress">Software candidate</span></li>
+        <li><span class="chip pending">Under review and repair</span></li>
+        <li><span class="chip pending">Physical tests pending</span></li>
+      </ul>
+
+      <dl class="notes">
+        <div><dt>What</dt><dd>
+          <p>Controller handling is being moved out of the app into a standalone Swift package (provisionally <code>MoonlightAppleControllers</code>) with its own public API, tests and example client. Swiftlight becomes one consumer of it; other Swift apps can use the same implementation instead of copying it.</p>
+          <p>The current work is qualifying the <strong>Switch&nbsp;2 Pro Controller</strong> and adding <strong>DualSense</strong>-specific features. A software candidate now exists: it adds DualSense touchpad click, light control and a selected set of typed adaptive-trigger effects. It is going through QA and independent code review, with fixes in progress, and has not passed either yet.</p>
+        </dd></div>
+        <div><dt>Why</dt><dd>
+          <p>One implementation per library, and per-device capabilities that are reported truthfully: a controller only advertises a feature when the device route, the package and the host all support it.</p>
+        </dd></div>
+        <div><dt>Next</dt><dd>
+          <p>Finish QA, independent review and repairs of the software candidate. Physical tests on Mac and iPad follow, covering each controller, connection route and feature separately. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
+        </dd></div>
+        <div class="limits"><dt>Limits</dt><dd>
+          <ul>
+            <li>No feature has an accepted physical test result. "In software candidate" means written and under QA and review, not working on a device.</li>
+            <li>An early hands-on check of an Xbox Series controller over Bluetooth on a Mac, using the package-based build, found the controls responding and rumble not working. This is an observation, not an accepted result.</li>
+            <li>Nonary's moonlight-qt source and Apple's public GameController APIs are used as <em>reference inputs</em>. They show what might be reachable; they are not hardware acceptance.</li>
+            <li>Exact Switch&nbsp;2 Pro support on Apple platforms is <strong>unverified</strong>. It is treated as its own controller, separate from the earlier Switch Pro Controller.</li>
+          </ul>
+        </dd></div>
+      </dl>
+
+      <h3 id="controller-matrix-heading">Feature status, kept separate</h3>
+      <p>Rumble, adaptive triggers, lights, touch and waveform haptics are different features with different platform routes, so each has its own row. The software column says what the current software candidate contains; none of it has passed QA or review, or been tested on a physical controller.</p>
+      <div class="table-wrap" role="region" aria-labelledby="controller-matrix-caption" tabindex="0">
+        <table class="matrix">
+          <caption id="controller-matrix-caption">Controller features: reference input, software candidate and physical test<span class="cap-note">Software candidate under QA, independent review and repair. No row has a physical result yet.</span></caption>
+          <thead>
+            <tr><th scope="col">Feature</th><th scope="col">Reference input</th><th scope="col">Software</th><th scope="col">Physical test</th></tr>
+          </thead>
+          <tbody>
+            <tr class="group"><th scope="rowgroup" colspan="4">DualSense</th></tr>
+            <tr><th scope="row">Ordinary rumble</th><td>Apple GameController haptics API</td><td><span class="chip progress">In work</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Adaptive triggers</th><td>Apple adaptive-trigger API; Apple normalizes effect frequency, so host effects need mapping</td><td><span class="chip progress">Selected typed effects in software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Lights</th><td>Apple controller light API</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Touchpad click</th><td>Apple exposes the touchpad button</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Touch contacts</th><td>Apple exposes touch positions; contact down/up is not established from the public API</td><td><span class="chip queued">Not offered from position-only touchpads</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Native waveform haptics</th><td>No public Apple route to render waveform samples has been established</td><td><span class="chip queued">Not implemented; feasibility check</span></td><td><span class="chip pending">Pending</span></td></tr>
+          </tbody>
+          <tbody>
+            <tr class="group"><th scope="rowgroup" colspan="4">Switch 2 Pro Controller</th></tr>
+            <tr><th scope="row">Discovery and standard controls (USB, Bluetooth)</th><td>Not established in the public Apple material checked, and not present in the Nonary source searched</td><td><span class="chip queued">Unverified</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Extra buttons, motion and rumble</th><td>Documented by Nintendo as hardware features; access from Apple platforms unverified</td><td><span class="chip queued">Unverified</span></td><td><span class="chip pending">Pending</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <!-- THREAD 2 ============================================== -->
+    <article class="thread" id="vrr" aria-labelledby="vrr-heading">
+      <div class="thread-head">
+        <span class="ord">Thread 02</span>
+        <a class="issue" href="https://github.com/NickMagic25/swiftlight/issues/16">Issue #16</a>
+      </div>
+      <h2 id="vrr-heading">Variable-refresh frame pacing</h2>
+      <ul class="chips" aria-label="Status">
+        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip scope">Research and design only</span></li>
+      </ul>
+
+      <dl class="notes">
+        <div><dt>What</dt><dd>
+          <p>An assessment of which frame-pacing ideas from <a href="https://github.com/Nonary/moonlight-qt/releases">Nonary's moonlight-qt fork</a> carry over to Apple's presentation model: a small adaptive buffer sized to a smoothness target, releasing that buffer when the frame rate recovers, and anchoring decode to presentation.</p>
+          <p>The fork presents through Direct3D and Vulkan, so this is about <strong>concepts, not copied code</strong>. On the Mac, Swiftlight presents through <code>CAMetalDisplayLink</code> with a variable frame-rate range today, and has no adaptive pacing buffer.</p>
+        </dd></div>
+        <div><dt>Why</dt><dd>
+          <p>Smoother presentation on variable-refresh displays without adding a fixed delay to every frame.</p>
+        </dd></div>
+        <div><dt>Next</dt><dd>
+          <p>A written assessment: feasibility, a design sketch, a measurement plan and a recommendation to build, defer or drop. Each of the four display cases below is assessed separately.</p>
+        </dd></div>
+        <div class="limits"><dt>Limits</dt><dd>
+          <ul>
+            <li>No implementation is in scope for this thread.</li>
+            <li>No smoothness or latency improvement has been measured. Simulator and offscreen tests cannot establish pacing quality; a physical display is required.</li>
+          </ul>
+        </dd></div>
+      </dl>
+
+      <h3>Four display cases</h3>
+      <ul class="cases">
+        <li><span class="case-label">Case A</span><strong>Mac with an external adaptive-sync display</strong><p>Physical display validation required. Not started.</p></li>
+        <li><span class="case-label">Case B</span><strong>MacBook built-in ProMotion display</strong><p>Physical display validation required. Not started.</p></li>
+        <li><span class="case-label">Case C</span><strong>iPad Pro (ProMotion)</strong><p>Physical display validation required. Not started.</p></li>
+        <li><span class="case-label">Case D</span><strong>iPhone with ProMotion</strong><p>Physical display validation required. Not started.</p></li>
+      </ul>
+      <p>The frame-time budgets and the fork's documented buffer allowances are charted under <a href="#charts">Charts and measurements</a>.</p>
+    </article>
+
+    <!-- THREAD 3 ============================================== -->
+    <article class="thread" id="package-audit" aria-labelledby="package-audit-heading">
+      <div class="thread-head">
+        <span class="ord">Thread 03</span>
+        <a class="issue" href="https://github.com/NickMagic25/swiftlight/issues/20">Issue #20</a>
+      </div>
+      <h2 id="package-audit-heading">Auditing for more reusable packages</h2>
+      <ul class="chips" aria-label="Status">
+        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip scope">Read-only analysis</span></li>
+      </ul>
+
+      <dl class="notes">
+        <div><dt>What</dt><dd>
+          <p>A read-only review of which other parts of Swiftlight would make coherent standalone libraries, following the decoder and controller packages. Starting candidates: GameStream host services, transport and audio, Apple video presentation, and streaming metrics.</p>
+        </dd></div>
+        <div><dt>Why</dt><dd>
+          <p>To find where reuse is worth the cost, ranked by actual reuse value, coupling and validation effort, rather than turning every module into a package.</p>
+        </dd></div>
+        <div><dt>Next</dt><dd>
+          <p>A dependency and ownership map, a concrete outside-consumer use case for each candidate, and a ranked recommendation for which package to tackle next.</p>
+        </dd></div>
+        <div class="limits"><dt>Limits</dt><dd>
+          <ul>
+            <li>The candidates are things to investigate, not approved extractions. No new extraction is authorized by this thread.</li>
+            <li>Packaging alone implies no safety, latency or fidelity improvement.</li>
+          </ul>
+        </dd></div>
+      </dl>
+    </article>
+
+    <!-- THREAD 4 ============================================== -->
+    <article class="thread" id="interfaces" aria-labelledby="interfaces-heading">
+      <div class="thread-head">
+        <span class="ord">Thread 04</span>
+        <a class="issue" href="https://github.com/NickMagic25/swiftlight/issues/19">Issue #19</a>
+      </div>
+      <h2 id="interfaces-heading">Native Swift and C interfaces</h2>
+      <ul class="chips" aria-label="Status">
+        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip scope">Design only</span></li>
+      </ul>
+
+      <dl class="notes">
+        <div><dt>What</dt><dd>
+          <p>A design for offering both a natural Swift interface and a C interface over <strong>one implementation per library</strong>: an idiomatic Swift API with an optional thin C facade for the controller package, and a reusable Swift facade over the video decoder's existing C interface.</p>
+        </dd></div>
+        <div><dt>Why</dt><dd>
+          <p>Swift and C clients should get the same behavior and lifecycle guarantees without copied engines or drivers.</p>
+        </dd></div>
+        <div><dt>Next</dt><dd>
+          <p>Starts after the controller library's contracts settle. The design covers package products, ownership and lifecycle rules shared by both interfaces, and how consumers are validated.</p>
+        </dd></div>
+        <div class="limits"><dt>Limits</dt><dd>
+          <ul>
+            <li>No code yet. Compiling an interface is not runtime or hardware acceptance.</li>
+          </ul>
+        </dd></div>
+      </dl>
+    </article>
+
+    <!-- THREAD 5 ============================================== -->
+    <article class="thread" id="pyrowave" aria-labelledby="pyrowave-heading">
+      <div class="thread-head">
+        <span class="ord">Thread 05</span>
+        <a class="issue" href="https://github.com/NickMagic25/swiftlight/issues/17">Issue #17</a>
+      </div>
+      <h2 id="pyrowave-heading">PyroWave decoding on Apple silicon</h2>
+      <ul class="chips" aria-label="Status">
+        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip scope">Survey and baseline first</span></li>
+      </ul>
+
+      <dl class="notes">
+        <div><dt>What</dt><dd>
+          <p>Swiftlight decodes <a href="https://github.com/Themaister/pyrowave">PyroWave</a> video with Metal shaders from a pinned fork, and that decoder is not considered fast enough. This thread first surveys current Apple and Metal forks and measures a baseline, then decides between optimizing the current shaders, adopting or improving a credible fork, or a full Apple-silicon rewrite, all of which are permitted.</p>
+          <p>It also evaluates PyroWave client features from Nonary's fork: loss concealment, link-speed checks, receive-buffer checks and the upstream 1.0 codec.</p>
+        </dd></div>
+        <div><dt>Why</dt><dd>
+          <p>A lower per-frame decode cost on Apple silicon, decided from measured numbers rather than assumptions.</p>
+        </dd></div>
+        <div><dt>Next</dt><dd>
+          <p>Fork survey and a matched, labelled baseline measurement before any optimization work.</p>
+        </dd></div>
+        <div class="limits"><dt>Limits</dt><dd>
+          <ul>
+            <li><strong>No performance gain is claimed.</strong> No baseline has been published here yet.</li>
+            <li>Any change must keep bitstream compatibility with the Vibepollo host, and HEVC and AV1 decoding stay on their existing path.</li>
+            <li>Comparisons need matched measurements; theoretical and externally reported numbers are labelled separately from Swiftlight's own.</li>
+          </ul>
+        </dd></div>
+      </dl>
+    </article>
+
+    <!-- THREAD 6 ============================================== -->
+    <article class="thread" id="wiki-guides" aria-labelledby="wiki-guides-heading">
+      <div class="thread-head">
+        <span class="ord">Thread 06</span>
+        <span class="issue">No issue yet</span>
+      </div>
+      <h2 id="wiki-guides-heading">User guides on the GitHub Wiki</h2>
+      <ul class="chips" aria-label="Status">
+        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip scope">Planning only</span></li>
+      </ul>
+
+      <dl class="notes">
+        <div><dt>What</dt><dd>
+          <p>Move Swiftlight's user-facing guides to the project's GitHub Wiki, with clear navigation between pages, so people using the app can browse them in one place.</p>
+          <p>Engineering material stays in the repository: design contracts, validation records and developer notes are not part of the move.</p>
+        </dd></div>
+        <div><dt>Why</dt><dd>
+          <p>User guides and engineering records serve different readers. Separating them makes the guides easier to find and keeps the repository's engineering history intact.</p>
+        </dd></div>
+        <div><dt>Next</dt><dd>
+          <ul>
+            <li>Inventory which current documents are user-facing guides.</li>
+            <li>Propose a Wiki page structure and sidebar navigation.</li>
+            <li>Prepare page sources and the repository link changes for normal review before anything goes live.</li>
+          </ul>
+        </dd></div>
+        <div class="limits"><dt>Limits</dt><dd>
+          <ul>
+            <li>Nothing has moved yet, and the Wiki is not live with these guides.</li>
+            <li>This read-along is development notes, not the user guide. It will link to the Wiki once the Wiki exists.</li>
+          </ul>
+        </dd></div>
+      </dl>
+    </article>
+
+    <!-- CHARTS ================================================= -->
+    <section class="section thread" id="charts" aria-labelledby="charts-heading">
+      <h2 id="charts-heading">Charts and measurements</h2>
+      <p>Everything charted here so far is theoretical: it comes from a formula or from a public source's documented limits, not from running Swiftlight. Measured numbers will get their own charts, with scenario and method stated, and will not share an axis with theory.</p>
+
+      <figure class="chart">
+        <div class="table-wrap" role="region" aria-labelledby="budget-caption" tabindex="0">
+          <table class="barchart">
+            <caption id="budget-caption"><span class="evidence-tag theory">Theoretical</span>Frame-time budget at common refresh and stream rates<span class="cap-note">Milliseconds available per frame. Not a measurement of any device.</span></caption>
+            <thead><tr><th scope="col">Rate</th><th scope="col">Budget per frame <span class="visually-hidden">(bar drawing only; value in the ms column)</span></th><th scope="col">ms</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">30 fps</th><td class="track"><div class="track-inner" aria-hidden="true"><span class="bar w-33-33"></span></div></td><td class="value">33.33</td></tr>
+              <tr><th scope="row">60 fps</th><td class="track"><div class="track-inner" aria-hidden="true"><span class="bar w-16-67"></span></div></td><td class="value">16.67</td></tr>
+              <tr><th scope="row">90 fps</th><td class="track"><div class="track-inner" aria-hidden="true"><span class="bar w-11-11"></span></div></td><td class="value">11.11</td></tr>
+              <tr><th scope="row">120 fps</th><td class="track"><div class="track-inner" aria-hidden="true"><span class="bar w-8-33"></span></div></td><td class="value">8.33</td></tr>
+              <tr><th scope="row">144 fps</th><td class="track"><div class="track-inner" aria-hidden="true"><span class="bar w-6-94"></span></div></td><td class="value">6.94</td></tr>
+              <tr><th scope="row">240 fps</th><td class="track"><div class="track-inner" aria-hidden="true"><span class="bar w-4-17"></span></div></td><td class="value">4.17</td></tr>
+              <tr class="axis-row" aria-hidden="true"><td></td><td><div class="axis"><span>0</span><span>5</span><span>10</span><span>15</span><span>20</span><span>25</span><span>30 ms</span></div></td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figcaption>Formula: <span class="formula">budget (ms) = 1000 &divide; frames per second</span>, rounded to two decimals. Everything a frame needs (receive, decode, present) has to fit inside this budget to sustain the rate. Hatched bars mark theoretical values.</figcaption>
+      </figure>
+
+      <figure class="chart">
+        <div class="table-wrap" role="region" aria-labelledby="allowance-caption" tabindex="0">
+          <table>
+            <caption id="allowance-caption"><span class="evidence-tag reference">Reference input</span><span class="evidence-tag theory">Theoretical</span>Maximum pacing-buffer allowance in Nonary's fork, by preset<span class="cap-note">Milliseconds. Computed from the fork's published preset limits; not Swiftlight behavior and not measured.</span></caption>
+            <thead><tr><th scope="col">Rate</th><th scope="col">Low Latency<br><span class="visually-hidden">: </span>&frac12; frame, cap 16</th><th scope="col">Balanced<br><span class="visually-hidden">: </span>1 frame, cap 16</th><th scope="col">Smooth<br><span class="visually-hidden">: </span>3 frames, cap 24</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">30 fps</th><td class="num">16.00 <small>(cap)</small></td><td class="num">16.00 <small>(cap)</small></td><td class="num">24.00 <small>(cap)</small></td></tr>
+              <tr><th scope="row">60 fps</th><td class="num">8.33</td><td class="num">16.00 <small>(cap)</small></td><td class="num">24.00 <small>(cap)</small></td></tr>
+              <tr><th scope="row">90 fps</th><td class="num">5.56</td><td class="num">11.11</td><td class="num">24.00 <small>(cap)</small></td></tr>
+              <tr><th scope="row">120 fps</th><td class="num">4.17</td><td class="num">8.33</td><td class="num">24.00 <small>(cap)</small></td></tr>
+              <tr><th scope="row">144 fps</th><td class="num">3.47</td><td class="num">6.94</td><td class="num">20.83</td></tr>
+              <tr><th scope="row">240 fps</th><td class="num">2.08</td><td class="num">4.17</td><td class="num">12.50</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figcaption>Formula: <span class="formula">allowance = min(k &times; 1000 &divide; fps, cap)</span>, with k and cap per preset as listed in <a href="https://github.com/NickMagic25/swiftlight/issues/16">issue #16</a>. These are <em>maximum</em> allowances that the fork may use, not a delay added to every frame.</figcaption>
+      </figure>
+
+      <h3 id="slots-heading">Measurement slots</h3>
+      <p>These are the measurements the threads above are waiting on. Each will be filled only with a real number, its scenario and its method. Until then the value is <em>unavailable</em>, which is different from zero.</p>
+      <div class="table-wrap" role="region" aria-labelledby="slots-caption" tabindex="0">
+        <table>
+          <caption id="slots-caption"><span class="evidence-tag measured">Measured</span>Pending measurements<span class="cap-note">No measurements from these threads have been published yet. Earlier PyroWave measurements are listed in <a href="https://github.com/NickMagic25/swiftlight/issues/17">issue #17</a> and are not repeated or combined here.</span></caption>
+          <thead><tr><th scope="col">Measurement</th><th scope="col">Thread</th><th scope="col">Needs</th><th scope="col">Value</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">PyroWave Metal decode: GPU time per frame, this thread's new matched baseline</th><td><a href="#pyrowave">05</a></td><td>Stated resolution, rate, chroma and HDR mode on named Apple silicon. Earlier repository measurements exist (see <a href="https://github.com/NickMagic25/swiftlight/issues/17">issue #17</a>); this slot is the new baseline the thread will compare against.</td><td><span class="unavailable">Not yet measured</span></td></tr>
+            <tr><th scope="row">PyroWave decode after optimization or rewrite</th><td><a href="#pyrowave">05</a></td><td>The baseline above, under matched conditions</td><td><span class="unavailable">Not yet measured</span></td></tr>
+            <tr><th scope="row">Frame-time variance, presentation cadence and added latency, per display case</th><td><a href="#vrr">02</a></td><td>Physical displays for cases A&ndash;D</td><td><span class="unavailable">Not yet measured</span></td></tr>
+            <tr><th scope="row">Added input and feedback processing delay: library versus previous implementation</th><td><a href="#controllers">01</a></td><td>Matched traces on physical controllers</td><td><span class="unavailable">Not yet measured</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- UPDATE LOG =============================================
+         Newest first. Copy one <li class="update"> block, change the
+         date, heading, text and thread tags. Public facts only. -->
+    <section class="section thread" id="updates" aria-labelledby="updates-heading">
+      <h2 id="updates-heading">Update log</h2>
+      <p>Dated notes, newest first.</p>
+      <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
+            <h3>Read-along started</h3>
+            <p>This page tracks six threads in order. The controller library has a software candidate that adds DualSense touchpad click, light control and selected adaptive-trigger effects; it is under QA, independent review and repair, and none of its new features has been tested on a physical controller. Switch&nbsp;2 Pro Controller support remains unverified.</p>
+            <p>Threads 02 to 05 are queued as research, analysis or design. Thread 06, added at the owner's request, will move user-facing guides to the GitHub Wiki; engineering records stay in the repository, and nothing has moved yet.</p>
+            <p class="tags">Threads: 01 02 03 04 05 06</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="inner">
+    <p>Development notes for <a href="https://github.com/NickMagic25/swiftlight">NickMagic25/swiftlight</a>. Threads with a GitHub issue link to it; the issue is the source of record for that thread's scope.</p>
+    <p>This page loads no scripts, web fonts, trackers or analytics.</p>
+  </div>
+</footer>
+</body>
+</html>
