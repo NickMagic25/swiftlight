@@ -76,13 +76,13 @@
           <p>One implementation per library, and per-device capabilities that are reported truthfully: a controller only advertises a feature when the device route, the package and the host all support it.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>Physical tests on Mac and iPad, covering each controller, connection route and feature separately. Test builds and a hands-on test guide are prepared; nothing has been installed or run on a device yet. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
+          <p>Physical tests on Mac and iPad, covering each controller, connection route and feature separately. Test builds and a hands-on test guide are prepared; neither has been installed or run on a device yet. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
             <li>No feature has an accepted physical test result. "In software candidate" means written and cleared in software tests and review, not working on a device.</li>
             <li>The software tests use simulated controllers and test hooks. They do not show that a real controller is discovered, that effects actually play and stop, which output route a device uses, or how a real host behaves.</li>
-            <li>An early hands-on check of an Xbox Series controller over Bluetooth on a Mac, using the package-based build, found the controls responding and rumble not working. This is an observation, not an accepted result.</li>
+            <li>An early hands-on check of an Xbox Series controller over Bluetooth on a Mac, using an earlier package-based build, found the controls responding and rumble not working. This is an observation, not an accepted result.</li>
             <li>Nonary's moonlight-qt source and Apple's public GameController APIs are used as <em>reference inputs</em>. They show what might be reachable; they are not hardware acceptance.</li>
             <li>Exact Switch&nbsp;2 Pro support on Apple platforms is <strong>unverified</strong>. It is treated as its own controller, separate from the earlier Switch Pro Controller.</li>
           </ul>
@@ -99,7 +99,7 @@
           </thead>
           <tbody>
             <tr class="group"><th scope="rowgroup" colspan="4">DualSense</th></tr>
-            <tr><th scope="row">Ordinary rumble</th><td>Apple GameController haptics API</td><td><span class="chip progress">Existing route, repaired in software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Ordinary rumble</th><td>Apple GameController haptics API</td><td><span class="chip progress">Existing route and fallback, cleared in software tests</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Adaptive triggers</th><td>Apple adaptive-trigger API; Apple normalizes effect frequency, so host effects need mapping</td><td><span class="chip progress">Selected typed effects in software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Lights</th><td>Apple controller light API</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Touchpad click</th><td>Apple exposes the touchpad button</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
@@ -136,7 +136,7 @@
           <p>Smoother presentation on variable-refresh displays without adding a fixed delay to every frame.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>A written assessment, now being researched: feasibility, a design sketch, a measurement plan and a recommendation to build, defer or drop. Each of the four display cases below is assessed separately.</p>
+          <p>A written assessment, now being revised after independent review: feasibility, a design sketch, a measurement plan and a recommendation to build, defer or drop. Each of the four display cases below is assessed separately.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -153,7 +153,7 @@
         <li><span class="case-label">Case C</span><strong>iPad Pro (ProMotion)</strong><p>Physical display validation required. Not started.</p></li>
         <li><span class="case-label">Case D</span><strong>iPhone with ProMotion</strong><p>Physical display validation required. Not started.</p></li>
       </ul>
-      <p>The frame-time budgets and the fork's documented buffer allowances are charted under <a href="#charts">Charts and measurements</a>.</p>
+      <p>The frame-time budgets and a historical calculation of the fork's release-note buffer allowances are charted under <a href="#charts">Charts and measurements</a>.</p>
     </article>
 
     <!-- THREAD 3 ============================================== -->
@@ -289,7 +289,7 @@
     <!-- CHARTS ================================================= -->
     <section class="section thread" id="charts" aria-labelledby="charts-heading">
       <h2 id="charts-heading">Charts and measurements</h2>
-      <p>Everything charted here so far is theoretical: it comes from a formula or from a public source's documented limits, not from running Swiftlight. Measured numbers will get their own charts, with scenario and method stated, and will not share an axis with theory.</p>
+      <p>Everything charted here so far is theoretical: it comes from a formula or from limits stated in a public source, with that source named, not from running Swiftlight. Measured numbers will get their own charts, with scenario and method stated, and will not share an axis with theory.</p>
 
       <figure class="chart">
         <div class="table-wrap" role="region" aria-labelledby="budget-caption" tabindex="0">
@@ -313,7 +313,7 @@
       <figure class="chart">
         <div class="table-wrap" role="region" aria-labelledby="allowance-caption" tabindex="0">
           <table>
-            <caption id="allowance-caption"><span class="evidence-tag reference">Reference input</span><span class="evidence-tag theory">Theoretical</span>Maximum pacing-buffer allowance in Nonary's fork, by preset<span class="cap-note">Milliseconds. Computed from the fork's published preset limits; not Swiftlight behavior and not measured.</span></caption>
+            <caption id="allowance-caption"><span class="evidence-tag reference">Reference input</span><span class="evidence-tag theory">Theoretical</span>Historical release-note calculation: maximum pacing-buffer allowance in Nonary's fork, by preset<span class="cap-note">Milliseconds. Calculated from the preset limits stated in the fork's release notes and issue #16. Not what the fork's tagged code implements, not Swiftlight behavior and not measured.</span></caption>
             <thead><tr><th scope="col">Rate</th><th scope="col">Low Latency<br><span class="visually-hidden">: </span>&frac12; frame, cap 16</th><th scope="col">Balanced<br><span class="visually-hidden">: </span>1 frame, cap 16</th><th scope="col">Smooth<br><span class="visually-hidden">: </span>3 frames, cap 24</th></tr></thead>
             <tbody>
               <tr><th scope="row">30 fps</th><td class="num">16.00 <small>(cap)</small></td><td class="num">16.00 <small>(cap)</small></td><td class="num">24.00 <small>(cap)</small></td></tr>
@@ -325,7 +325,7 @@
             </tbody>
           </table>
         </div>
-        <figcaption>Formula: <span class="formula">allowance = min(k &times; 1000 &divide; fps, cap)</span>, with k and cap per preset as listed in <a href="https://github.com/NickMagic25/swiftlight/issues/16">issue #16</a>. These are <em>maximum</em> allowances that the fork may use, not a delay added to every frame.</figcaption>
+        <figcaption>Formula: <span class="formula">allowance = min(k &times; 1000 &divide; fps, cap)</span>, with k and cap per preset as stated in the <a href="https://github.com/Nonary/moonlight-qt/releases/tag/v6.1.0-vrr18">v6.1.0-vrr18 release notes</a> and <a href="https://github.com/NickMagic25/swiftlight/issues/16">issue #16</a>. The notes describe these as <em>maximum</em> allowances, not a delay added to every frame. The tagged code for that release differs: its <a href="https://github.com/Nonary/moonlight-qt/blob/1ad5848bd2190ab9dd9eea00d4730740d530ec29/app/streaming/video/ffmpeg-renderers/pacer/vrr/vrrtimingcontroller.cpp#L2992-L3074">delay caps</a> are one, two and four fitted source frames for Low Latency, Balanced and Smooth, further limited by queue capacity, and no fixed 16 or 24&nbsp;ms ceiling has been established in it. This table is therefore a historical calculation from the notes, not a description of how the fork behaves.</figcaption>
       </figure>
 
       <h3 id="slots-heading">Measurement slots</h3>
@@ -354,9 +354,19 @@
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
+            <h3>VRR research: correcting sources and measurement definitions</h3>
+            <p>Independent review of the first VRR research draft kept its direction, which is to measure Swiftlight's existing presentation paths before considering any adaptive buffer. It asked for corrections to how sources, Apple APIs and measurements are described, and a revision is now underway. There is no final design, no implementation and no measured gain.</p>
+            <p>One correction affects this page. The allowance table under Charts was calculated from the preset limits in Nonary's release notes: half, one and three frame times, capped at 16 or 24&nbsp;ms. The fork's tagged code for that release instead caps the buffer at one, two and four source frames, further limited by queue capacity, and no fixed 16 or 24&nbsp;ms ceiling has been established in it. The table is now labelled as a historical release-note calculation, not a description of the fork's behavior.</p>
+            <p>Two lessons carry into the plan. Release notes and code can differ, so each figure here names where it came from. And the measurement plan has to keep presentation times reported by Apple's APIs separate from what a physical display shows, and has to count how many frames were actually delivered, so that dropped frames cannot pass for smoother pacing.</p>
+            <p class="tags">Threads: 02</p>
+          </div>
+        </li>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
             <h3>Controller software checks clear; VRR research begins</h3>
             <p>QA and independent review have cleared the controller software candidate after its third repair round, within what software tests can show. A controller left waiting while an old controller's touch cleanup finishes is now admitted once a slot frees, without needing another connection event. The one-test-at-a-time admission check that the earlier version fails now passes. Further checks confirm that admission re-reads which controllers are still connected, never admits one that has since left, respects which session owns each controller, and, while input is paused, leaves held and new touches and pending cleanup intact.</p>
-            <p>Separate test builds for Mac and iPad and an updated hands-on test guide are prepared for later physical testing. Nothing has been installed or run on a device.</p>
+            <p>Separate test builds for Mac and iPad and an updated hands-on test guide are prepared for later physical testing. Neither has been installed or run on a device.</p>
             <p>This is software readiness only: not a release, a statement of hardware support or a benchmark, and the code has not been published. Still untested on real hardware: discovery over USB and Bluetooth on Mac and iPad, whether rumble, lights and trigger effects actually play and stop, which output route each device uses, and host and game behavior. Exact Switch&nbsp;2 Pro Controller support remains unverified, touch contacts still need explicit contact state from the operating system, and native waveform haptics are not implemented.</p>
             <p>Thread 02 has started: research and design for variable-refresh frame pacing, with each of the four display cases assessed separately. It covers which of Nonary's ideas carry over to Apple platforms, a design sketch and a measurement plan. There is no implementation and no measured improvement.</p>
             <p class="tags">Threads: 01 02</p>
