@@ -27,8 +27,8 @@
   <nav class="threadnav" aria-labelledby="threadnav-heading">
     <h2 id="threadnav-heading">Threads, in order</h2>
     <ol>
-      <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Software candidate &middot; under review and repair</span></a></li>
-      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Queued &middot; research</span></a></li>
+      <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Software checks clear &middot; physical tests pending</span></a></li>
+      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Underway &middot; research and design</span></a></li>
       <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Queued &middot; analysis</span></a></li>
       <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Queued &middot; design</span></a></li>
       <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Queued &middot; survey and baseline</span></a></li>
@@ -63,24 +63,25 @@
       <h2 id="controllers-heading">A reusable controller library</h2>
       <ul class="chips" aria-label="Status">
         <li><span class="chip progress">Software candidate</span></li>
-        <li><span class="chip pending">Under review and repair</span></li>
+        <li><span class="chip progress">Software QA and review clear</span></li>
         <li><span class="chip pending">Physical tests pending</span></li>
       </ul>
 
       <dl class="notes">
         <div><dt>What</dt><dd>
           <p>Controller handling is being moved out of the app into a standalone Swift package (provisionally <code>MoonlightAppleControllers</code>) with its own public API, tests and example client. Swiftlight becomes one consumer of it; other Swift apps can use the same implementation instead of copying it.</p>
-          <p>The current work is qualifying the <strong>Switch&nbsp;2 Pro Controller</strong> and adding <strong>DualSense</strong>-specific features. A software candidate now exists: it adds DualSense touchpad click, light control and a selected set of typed adaptive-trigger effects. After a first round of repairs, the cleanup problems QA originally reproduced no longer occur in software checks; independent review then found related cases, so a focused second repair comes next, and the candidate has not passed QA or review yet.</p>
+          <p>The current work is qualifying the <strong>Switch&nbsp;2 Pro Controller</strong> and adding <strong>DualSense</strong>-specific features. A software candidate now exists: it adds DualSense touchpad click, light control and a selected set of typed adaptive-trigger effects. After three rounds of repairs, QA and independent review have cleared it within what software tests can show. It has not been tested on a physical controller, its code has not been published, and it is not a release or a statement of hardware support.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
           <p>One implementation per library, and per-device capabilities that are reported truthfully: a controller only advertises a feature when the device route, the package and the host all support it.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>Finish QA, independent review and repairs of the software candidate. Physical tests on Mac and iPad follow, covering each controller, connection route and feature separately. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
+          <p>Physical tests on Mac and iPad, covering each controller, connection route and feature separately. Test builds and a hands-on test guide are prepared; nothing has been installed or run on a device yet. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
-            <li>No feature has an accepted physical test result. "In software candidate" means written and under QA and review, not working on a device.</li>
+            <li>No feature has an accepted physical test result. "In software candidate" means written and cleared in software tests and review, not working on a device.</li>
+            <li>The software tests use simulated controllers and test hooks. They do not show that a real controller is discovered, that effects actually play and stop, which output route a device uses, or how a real host behaves.</li>
             <li>An early hands-on check of an Xbox Series controller over Bluetooth on a Mac, using the package-based build, found the controls responding and rumble not working. This is an observation, not an accepted result.</li>
             <li>Nonary's moonlight-qt source and Apple's public GameController APIs are used as <em>reference inputs</em>. They show what might be reachable; they are not hardware acceptance.</li>
             <li>Exact Switch&nbsp;2 Pro support on Apple platforms is <strong>unverified</strong>. It is treated as its own controller, separate from the earlier Switch Pro Controller.</li>
@@ -89,16 +90,16 @@
       </dl>
 
       <h3 id="controller-matrix-heading">Feature status, kept separate</h3>
-      <p>Rumble, adaptive triggers, lights, touch and waveform haptics are different features with different platform routes, so each has its own row. The software column says what the current software candidate contains; none of it has passed QA or review, or been tested on a physical controller.</p>
+      <p>Rumble, adaptive triggers, lights, touch and waveform haptics are different features with different platform routes, so each has its own row. The software column says what the current software candidate contains. It has cleared QA and independent review in software tests only; none of it has been tested on a physical controller.</p>
       <div class="table-wrap" role="region" aria-labelledby="controller-matrix-caption" tabindex="0">
         <table class="matrix">
-          <caption id="controller-matrix-caption">Controller features: reference input, software candidate and physical test<span class="cap-note">Software candidate under QA, independent review and repair. No row has a physical result yet.</span></caption>
+          <caption id="controller-matrix-caption">Controller features: reference input, software candidate and physical test<span class="cap-note">Software candidate cleared by QA and independent review in software tests. No row has a physical result yet.</span></caption>
           <thead>
             <tr><th scope="col">Feature</th><th scope="col">Reference input</th><th scope="col">Software</th><th scope="col">Physical test</th></tr>
           </thead>
           <tbody>
             <tr class="group"><th scope="rowgroup" colspan="4">DualSense</th></tr>
-            <tr><th scope="row">Ordinary rumble</th><td>Apple GameController haptics API</td><td><span class="chip progress">In work</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Ordinary rumble</th><td>Apple GameController haptics API</td><td><span class="chip progress">Existing route, repaired in software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Adaptive triggers</th><td>Apple adaptive-trigger API; Apple normalizes effect frequency, so host effects need mapping</td><td><span class="chip progress">Selected typed effects in software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Lights</th><td>Apple controller light API</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Touchpad click</th><td>Apple exposes the touchpad button</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
@@ -122,7 +123,7 @@
       </div>
       <h2 id="vrr-heading">Variable-refresh frame pacing</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip progress">Research underway</span></li>
         <li><span class="chip scope">Research and design only</span></li>
       </ul>
 
@@ -135,7 +136,7 @@
           <p>Smoother presentation on variable-refresh displays without adding a fixed delay to every frame.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>A written assessment: feasibility, a design sketch, a measurement plan and a recommendation to build, defer or drop. Each of the four display cases below is assessed separately.</p>
+          <p>A written assessment, now being researched: feasibility, a design sketch, a measurement plan and a recommendation to build, defer or drop. Each of the four display cases below is assessed separately.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -348,14 +349,35 @@
          date, heading, text and thread tags. Public facts only. -->
     <section class="section thread" id="updates" aria-labelledby="updates-heading">
       <h2 id="updates-heading">Update log</h2>
-      <p>Dated notes, newest first.</p>
+      <p>Dated notes, newest first. Each note describes the state when it was written; the threads above show the current state.</p>
       <ol class="updates" reversed>
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
+            <h3>Controller software checks clear; VRR research begins</h3>
+            <p>QA and independent review have cleared the controller software candidate after its third repair round, within what software tests can show. A controller left waiting while an old controller's touch cleanup finishes is now admitted once a slot frees, without needing another connection event. The one-test-at-a-time admission check that the earlier version fails now passes. Further checks confirm that admission re-reads which controllers are still connected, never admits one that has since left, respects which session owns each controller, and, while input is paused, leaves held and new touches and pending cleanup intact.</p>
+            <p>Separate test builds for Mac and iPad and an updated hands-on test guide are prepared for later physical testing. Nothing has been installed or run on a device.</p>
+            <p>This is software readiness only: not a release, a statement of hardware support or a benchmark, and the code has not been published. Still untested on real hardware: discovery over USB and Bluetooth on Mac and iPad, whether rumble, lights and trigger effects actually play and stop, which output route each device uses, and host and game behavior. Exact Switch&nbsp;2 Pro Controller support remains unverified, touch contacts still need explicit contact state from the operating system, and native waveform haptics are not implemented.</p>
+            <p>Thread 02 has started: research and design for variable-refresh frame pacing, with each of the four display cases assessed separately. It covers which of Nonary's ideas carry over to Apple platforms, a design sketch and a measurement plan. There is no implementation and no measured improvement.</p>
+            <p class="tags">Threads: 01 02</p>
+          </div>
+        </li>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
+            <h3>Controller candidate: second repair round, and a test that passed when it should have failed</h3>
+            <p>QA and independent review checked the second repair round. Within what software tests can show, it closes the cases from the previous note: an older cleanup no longer stops a newer effect, each actuator tries its own output route, and a touch release left over from an old controller no longer reaches its replacement. They found one remaining case. A controller that connects while every slot is taken, including slots still held for an old controller's touch cleanup, has to wait; when that cleanup finished and a slot became free, the waiting controller was never admitted. A bounded follow-up fix is now with QA and independent review. It is not accepted.</p>
+            <p>The fix also taught a lesson about test method. Its new admission test was run against the earlier version, which has the problem. Run one test at a time, the test failed, as it should. Run in parallel with other tests, it passed, most likely because a controller notification sent by a different test woke the waiting code and admitted the controller, hiding the problem; which notification did so was not recorded. Validation now keeps the full parallel run and adds a separate run, one test at a time, for the admission and cleanup checks, where no other test runs at the same moment and the cleanup retry count must match exactly. This is about how the tests are run, not a benchmark or a performance change.</p>
+            <p>All of this is software testing. Scripted controller states, recorded outputs and test hooks stand in for real controllers, so it says nothing yet about physical controllers, operating-system timing or a real host. Hardware validation is still pending, with the same limits as before: touch contacts need explicit contact state from the operating system, Switch&nbsp;2 Pro Controller support remains unverified, and native waveform haptics are not implemented.</p>
+            <p class="tags">Threads: 01</p>
+          </div>
+        </li>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
             <h3>Controller candidate: first repair round</h3>
-            <p>The cleanup problems QA originally reproduced in the controller software candidate now pass in software checks. Independent review then looked at nearby situations and found follow-on cases that still need work, so the candidate stays under review and repair. It is not accepted, and it has not been tested on a physical controller.</p>
-            <p>The remaining cases are about controller effects starting and stopping when the game asks, even when things change quickly: an older cleanup step must not stop a newer effect that has just started; each actuator must be able to try its own supported output route; and when a controller is replaced, a touch release left over from the old one must not reach its replacement. They came from synthetic software probes through the package's public API, not from a problem reported during play, and none of this is a measured latency or performance change.</p>
+            <p>The cleanup problems QA originally reproduced in the controller software candidate now pass in software checks. QA and independent review then looked at nearby situations and found follow-on cases that still need work, so the candidate stays under review and repair. It is not accepted, and it has not been tested on a physical controller.</p>
+            <p>The remaining cases are about controller effects starting and stopping when the game asks, even when things change quickly: an older cleanup step must not stop a newer effect that has just started; each actuator must be able to try its own supported output route; and when a controller is replaced, a touch release left over from the old one must not reach its replacement. They came from synthetic software probes with simulated controllers, not from a problem reported during play, and none of this is a measured latency or performance change.</p>
             <p>Next is a focused repair for these cases and a re-run of the affected checks; cases that already pass are kept. Hardware validation is still pending. Touch contacts are reported only when the operating system provides explicit contact state, never guessed from position. Switch&nbsp;2 Pro Controller support remains unverified, and native waveform haptics are not implemented.</p>
             <p class="tags">Threads: 01</p>
           </div>
