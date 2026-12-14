@@ -29,8 +29,8 @@
     <ol>
       <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Software checks clear &middot; physical tests pending</span></a></li>
       <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Research delivered &middot; measure first</span></a></li>
-      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Preliminary recommendation &middot; under review</span></a></li>
-      <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Queued &middot; design</span></a></li>
+      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Recommendation delivered &middot; no extraction</span></a></li>
+      <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Underway &middot; design</span></a></li>
       <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Queued &middot; survey and baseline</span></a></li>
       <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Queued &middot; planning</span></a></li>
     </ol>
@@ -166,9 +166,9 @@
       </div>
       <h2 id="package-audit-heading">Auditing for more reusable packages</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Preliminary recommendation</span></li>
-        <li><span class="chip pending">Under independent review</span></li>
+        <li><span class="chip progress">Recommendation delivered</span></li>
         <li><span class="chip scope">Read-only analysis</span></li>
+        <li><span class="chip pending">No extraction approved</span></li>
       </ul>
 
       <dl class="notes">
@@ -179,7 +179,7 @@
           <p>To find where reuse is worth the cost, ranked by actual reuse value, coupling and validation effort, rather than turning every module into a package.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>A dependency and ownership map, a concrete outside-consumer use case for each candidate, and a ranked recommendation for which package to tackle next. The audit's first full write-up is now with independent review. Its preliminary recommendation is GameStream host services as the next package, Swift-only. It defers transport and audio because of their native build, shared-state and real-time coupling, defers video presentation until the frame and GPU-resource design in issue #19, and finds no current consumer that would justify a separate metrics package. This is the author's recommendation under review, not an accepted plan, and no extraction has started.</p>
+          <p>The audit is complete and its recommendation has been accepted after independent review. GameStream host services is the candidate for the next reusable package, with a Swift-only public interface; its existing small internal C layer would stay as an implementation detail. Transport and audio stay together and are deferred, video presentation waits for the frame and GPU-resource design in issue #19, and streaming metrics stay where they are until an outside user needs them. This sets priority only: no extraction, package name, public API or distribution format has been chosen, and nothing has been built or tested for it.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -198,7 +198,7 @@
       </div>
       <h2 id="interfaces-heading">Native Swift and C interfaces</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip progress">Design underway</span></li>
         <li><span class="chip scope">Design only</span></li>
       </ul>
 
@@ -210,7 +210,7 @@
           <p>Swift and C clients should get the same behavior and lifecycle guarantees without copied engines or drivers.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>Starts after the controller library's contracts settle. The design covers package products, ownership and lifecycle rules shared by both interfaces, and how consumers are validated.</p>
+          <p>The design is now being written. It covers package products, ownership and lifecycle rules shared by both interfaces, threading, how the two interfaces are kept in step, and how consumers are validated. There is no result yet. The proposed direction is unchanged: no rewrite of the decoder into Swift and no second implementation of either library.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -354,6 +354,16 @@
       <h2 id="updates-heading">Update log</h2>
       <p>Dated notes, newest first. Each note describes the state when it was written; the threads above show the current state.</p>
       <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
+            <h3>Package audit delivered; interface design begins</h3>
+            <p>The package audit is complete. After independent review, its recommendation stands: GameStream host services is the candidate for the next reusable package, with a Swift-only public interface and its existing small C layer kept inside as an implementation detail. Transport and audio stay together and are deferred, video presentation waits for the frame and GPU-resource design in issue #19, and streaming metrics stay where they are until an outside user needs them.</p>
+            <p>The review also tightened the audit's reasoning. It corrected an outdated assumption about how Swift packages with native code can be distributed. It spelled out what a move must preserve so that existing pairings and stored trust keep working, and dropped an overstated claim that some changes would force everyone to pair again. And it stated more precisely what the current code and tests do and do not prove. None of this approves an extraction: no package name, public API or distribution format has been chosen, and nothing has been built, tested or run for it.</p>
+            <p>Thread 04 has started: design only, for native Swift and C interfaces over one implementation per library. The proposed direction is an optional thin C layer over the Swift controller package, and a typed Swift layer beside the video decoder's existing C interface, with no rewrite and no second implementation. There is no design result yet. PyroWave and the Wiki guides remain queued after it.</p>
+            <p class="tags">Threads: 03 04</p>
+          </div>
+        </li>
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
