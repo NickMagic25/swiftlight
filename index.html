@@ -70,7 +70,7 @@
       <dl class="notes">
         <div><dt>What</dt><dd>
           <p>Controller handling is being moved out of the app into a standalone Swift package (provisionally <code>MoonlightAppleControllers</code>) with its own public API, tests and example client. Swiftlight becomes one consumer of it; other Swift apps can use the same implementation instead of copying it.</p>
-          <p>The current work is qualifying the <strong>Switch&nbsp;2 Pro Controller</strong> and adding <strong>DualSense</strong>-specific features. A software candidate now exists: it adds DualSense touchpad click, light control and a selected set of typed adaptive-trigger effects. It is going through QA and independent code review, with fixes in progress, and has not passed either yet.</p>
+          <p>The current work is qualifying the <strong>Switch&nbsp;2 Pro Controller</strong> and adding <strong>DualSense</strong>-specific features. A software candidate now exists: it adds DualSense touchpad click, light control and a selected set of typed adaptive-trigger effects. After a first round of repairs, the cleanup problems QA originally reproduced no longer occur in software checks; independent review then found related cases, so a focused second repair comes next, and the candidate has not passed QA or review yet.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
           <p>One implementation per library, and per-device capabilities that are reported truthfully: a controller only advertises a feature when the device route, the package and the host all support it.</p>
@@ -350,6 +350,16 @@
       <h2 id="updates-heading">Update log</h2>
       <p>Dated notes, newest first.</p>
       <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
+            <h3>Controller candidate: first repair round</h3>
+            <p>The cleanup problems QA originally reproduced in the controller software candidate now pass in software checks. Independent review then looked at nearby situations and found follow-on cases that still need work, so the candidate stays under review and repair. It is not accepted, and it has not been tested on a physical controller.</p>
+            <p>The remaining cases are about controller effects starting and stopping when the game asks, even when things change quickly: an older cleanup step must not stop a newer effect that has just started; each actuator must be able to try its own supported output route; and when a controller is replaced, a touch release left over from the old one must not reach its replacement. They came from synthetic software probes through the package's public API, not from a problem reported during play, and none of this is a measured latency or performance change.</p>
+            <p>Next is a focused repair for these cases and a re-run of the affected checks; cases that already pass are kept. Hardware validation is still pending. Touch contacts are reported only when the operating system provides explicit contact state, never guessed from position. Switch&nbsp;2 Pro Controller support remains unverified, and native waveform haptics are not implemented.</p>
+            <p class="tags">Threads: 01</p>
+          </div>
+        </li>
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
