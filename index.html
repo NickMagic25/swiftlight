@@ -28,8 +28,8 @@
     <h2 id="threadnav-heading">Threads, in order</h2>
     <ol>
       <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Software checks clear &middot; physical tests pending</span></a></li>
-      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Underway &middot; research and design</span></a></li>
-      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Queued &middot; analysis</span></a></li>
+      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Research delivered &middot; measure first</span></a></li>
+      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Preliminary recommendation &middot; under review</span></a></li>
       <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Queued &middot; design</span></a></li>
       <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Queued &middot; survey and baseline</span></a></li>
       <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Queued &middot; planning</span></a></li>
@@ -123,25 +123,27 @@
       </div>
       <h2 id="vrr-heading">Variable-refresh frame pacing</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Research underway</span></li>
+        <li><span class="chip progress">Research delivered</span></li>
         <li><span class="chip scope">Research and design only</span></li>
+        <li><span class="chip pending">Display measurements pending</span></li>
       </ul>
 
       <dl class="notes">
         <div><dt>What</dt><dd>
           <p>An assessment of which frame-pacing ideas from <a href="https://github.com/Nonary/moonlight-qt/releases">Nonary's moonlight-qt fork</a> carry over to Apple's presentation model: a small adaptive buffer sized to a smoothness target, releasing that buffer when the frame rate recovers, and anchoring decode to presentation.</p>
-          <p>The fork presents through Direct3D and Vulkan, so this is about <strong>concepts, not copied code</strong>. On the Mac, Swiftlight presents through <code>CAMetalDisplayLink</code> with a variable frame-rate range today, and has no adaptive pacing buffer.</p>
+          <p>The fork presents through Direct3D and Vulkan, so this is about <strong>concepts, not copied code</strong>. Swiftlight has two pacing modes today on Mac, iPhone and iPad: the default presents the newest decoded frame as soon as it is ready, and an optional mode paces presentation with a <code>CAMetalDisplayLink</code>. Neither has an adaptive pacing buffer.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
           <p>Smoother presentation on variable-refresh displays without adding a fixed delay to every frame.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>A written assessment, now being revised after independent review: feasibility, a design sketch, a measurement plan and a recommendation to build, defer or drop. Each of the four display cases below is assessed separately.</p>
+          <p>The written assessment is complete. Its recommendation is to defer an adaptive buffer and first measure the two existing pacing modes on each of the four display cases below, using a matched plan with defined measurements. The default mode is unchanged, and no implementation, setting or instrumentation has been chosen yet.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
             <li>No implementation is in scope for this thread.</li>
             <li>No smoothness or latency improvement has been measured. Simulator and offscreen tests cannot establish pacing quality; a physical display is required.</li>
+            <li>The plan's pass and fail thresholds are proposals, not observed performance. Presentation times reported by Apple's APIs are not proof of what a physical display showed.</li>
           </ul>
         </dd></div>
       </dl>
@@ -164,7 +166,8 @@
       </div>
       <h2 id="package-audit-heading">Auditing for more reusable packages</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip queued">Queued</span></li>
+        <li><span class="chip progress">Preliminary recommendation</span></li>
+        <li><span class="chip pending">Under independent review</span></li>
         <li><span class="chip scope">Read-only analysis</span></li>
       </ul>
 
@@ -176,7 +179,7 @@
           <p>To find where reuse is worth the cost, ranked by actual reuse value, coupling and validation effort, rather than turning every module into a package.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>A dependency and ownership map, a concrete outside-consumer use case for each candidate, and a ranked recommendation for which package to tackle next.</p>
+          <p>A dependency and ownership map, a concrete outside-consumer use case for each candidate, and a ranked recommendation for which package to tackle next. The audit's first full write-up is now with independent review. Its preliminary recommendation is GameStream host services as the next package, Swift-only. It defers transport and audio because of their native build, shared-state and real-time coupling, defers video presentation until the frame and GPU-resource design in issue #19, and finds no current consumer that would justify a separate metrics package. This is the author's recommendation under review, not an accepted plan, and no extraction has started.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -325,7 +328,7 @@
             </tbody>
           </table>
         </div>
-        <figcaption>Formula: <span class="formula">allowance = min(k &times; 1000 &divide; fps, cap)</span>, with k and cap per preset as stated in the <a href="https://github.com/Nonary/moonlight-qt/releases/tag/v6.1.0-vrr18">v6.1.0-vrr18 release notes</a> and <a href="https://github.com/NickMagic25/swiftlight/issues/16">issue #16</a>. The notes describe these as <em>maximum</em> allowances, not a delay added to every frame. The tagged code for that release differs: its <a href="https://github.com/Nonary/moonlight-qt/blob/1ad5848bd2190ab9dd9eea00d4730740d530ec29/app/streaming/video/ffmpeg-renderers/pacer/vrr/vrrtimingcontroller.cpp#L2992-L3074">delay caps</a> are one, two and four fitted source frames for Low Latency, Balanced and Smooth, further limited by queue capacity, and no fixed 16 or 24&nbsp;ms ceiling has been established in it. This table is therefore a historical calculation from the notes, not a description of how the fork behaves.</figcaption>
+        <figcaption>Formula: <span class="formula">allowance = min(k &times; 1000 &divide; fps, cap)</span>, with k and cap per preset as stated in the <a href="https://github.com/Nonary/moonlight-qt/releases/tag/v6.1.0-vrr18">v6.1.0-vrr18 release notes</a> and <a href="https://github.com/NickMagic25/swiftlight/issues/16">issue #16</a>. The notes describe these as <em>maximum</em> allowances, not a delay added to every frame. The tagged code for that release differs: its <a href="https://github.com/Nonary/moonlight-qt/blob/1ad5848bd2190ab9dd9eea00d4730740d530ec29/app/streaming/video/ffmpeg-renderers/pacer/vrr/vrrtimingcontroller.cpp#L2992-L3074">delay caps</a> are one, two and four fitted source frames for Low Latency, Balanced and Smooth (the notes and the code both also respect a shared queue-capacity limit), and no fixed 16 or 24&nbsp;ms ceiling has been established in it. This table is therefore a historical calculation from the notes, not a description of how the fork behaves.</figcaption>
       </figure>
 
       <h3 id="slots-heading">Measurement slots</h3>
@@ -354,9 +357,20 @@
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
+            <h3>VRR research delivered; package audit begins</h3>
+            <p>The VRR research is complete. Its recommendation is to defer an adaptive pacing buffer and first measure Swiftlight's two existing pacing modes on each of the four display cases. The default mode stays as it is, and no implementation, new setting or new instrumentation has been chosen.</p>
+            <p>The final plan settles the measurement definitions the review asked for. A source timestamp counts only when its origin is known. Every frame ends in exactly one recorded outcome, so dropped or missing frames stay visible. Only complete, bounded capture windows are scored, and a run without enough data means "defer" rather than a pass. The thresholds are proposals for later, not observed performance, and times reported by Apple's APIs do not prove what a physical display showed. All four display cases still need real measurements.</p>
+            <p>This update also corrects an earlier description on this page. Swiftlight's default pacing mode presents the newest decoded frame as soon as it is ready, on Mac as well as iPhone and iPad; the display link is the optional mode.</p>
+            <p>Thread 03 has started: a read-only audit of which parts of Swiftlight (host services, transport and audio, Apple video presentation, and streaming metrics) would make coherent standalone libraries, weighing reuse value against coupling and validation cost. Its preliminary recommendation, host services first, is with independent review and is not an accepted plan; no extraction has started. The controller software remains cleared in software tests, with physical checks still pending.</p>
+            <p class="tags">Threads: 02 03</p>
+          </div>
+        </li>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
             <h3>VRR research: correcting sources and measurement definitions</h3>
             <p>Independent review of the first VRR research draft kept its direction, which is to measure Swiftlight's existing presentation paths before considering any adaptive buffer. It asked for corrections to how sources, Apple APIs and measurements are described, and a revision is now underway. There is no final design, no implementation and no measured gain.</p>
-            <p>One correction affects this page. The allowance table under Charts was calculated from the preset limits in Nonary's release notes: half, one and three frame times, capped at 16 or 24&nbsp;ms. The fork's tagged code for that release instead caps the buffer at one, two and four source frames, further limited by queue capacity, and no fixed 16 or 24&nbsp;ms ceiling has been established in it. The table is now labelled as a historical release-note calculation, not a description of the fork's behavior.</p>
+            <p>One correction affects this page. The allowance table under Charts was calculated from the preset limits in Nonary's release notes: half, one and three frame times, capped at 16 or 24&nbsp;ms. The fork's tagged code for that release instead caps the buffer at one, two and four fitted source frames (both also respect a shared queue-capacity limit), and no fixed 16 or 24&nbsp;ms ceiling has been established in it. The table is now labelled as a historical release-note calculation, not a description of the fork's behavior.</p>
             <p>Two lessons carry into the plan. Release notes and code can differ, so each figure here names where it came from. And the measurement plan has to keep presentation times reported by Apple's APIs separate from what a physical display shows, and has to count how many frames were actually delivered, so that dropped frames cannot pass for smoother pacing.</p>
             <p class="tags">Threads: 02</p>
           </div>
