@@ -32,7 +32,7 @@
       <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Recommendation delivered &middot; no extraction</span></a></li>
       <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">Design accepted &middot; not implemented</span></a></li>
       <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Research delivered &middot; no speedup found</span></a></li>
-      <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Pages prepared &middot; publication pending</span></a></li>
+      <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Live on the Wiki</span></a></li>
     </ol>
     <ul class="aux">
       <li><a href="#charts">Charts and measurements</a></li>
@@ -273,10 +273,11 @@
       </div>
       <h2 id="wiki-guides-heading">User guides on the GitHub Wiki</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Pages prepared</span></li>
-        <li><span class="chip scope">Publication pending</span></li>
-        <li><span class="chip pending">Not live yet</span></li>
+        <li><span class="chip progress">Guides live</span></li>
+        <li><span class="chip scope">Generated from repository documents</span></li>
+        <li><span class="chip progress">Pages and navigation checked</span></li>
       </ul>
+      <p><strong>Read the user guides:</strong> <a href="https://github.com/NickMagic25/swiftlight/wiki">Swiftlight Wiki on GitHub</a></p>
 
       <dl class="notes">
         <div><dt>What</dt><dd>
@@ -289,18 +290,16 @@
         </dd></div>
         <div><dt>Next</dt><dd>
           <ul>
-            <li>Prepared: a complete set of Wiki pages generated from the published repository documents, with a home page, a getting-started page for Mac, ten topic pages, a sidebar and a footer. Local checks of links, anchors, content against the sources and the source-to-page mapping pass.</li>
-            <li>Before publication, the complete set goes through an independent review of content, links and privacy, and is then published exactly as checked.</li>
-            <li>Publication is waiting on a one-time step on GitHub: a new Wiki needs its first page created on the GitHub website before pages can be added any other way. The Wiki feature is switched on for the project, but that first page does not exist yet.</li>
-            <li>After publication, the live pages and their navigation are checked.</li>
+            <li>Published: twelve guide pages, with a home page, a getting-started page for Mac and ten topic pages, plus a sidebar and a footer. They were generated from the repository's published documents, passed local checks and an independent review of content, links and privacy, and were published exactly as reviewed.</li>
+            <li>The home page, every guide page, the sidebar, the footer and navigation load publicly and have been checked on the live Wiki.</li>
+            <li>When a guide changes, its repository document is edited and the Wiki pages are generated again from it.</li>
           </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
-            <li>No Wiki page has been published, and the Wiki is not live with these guides.</li>
-            <li>Local checks cannot show how GitHub's Wiki will display the pages; that is checked only after publication.</li>
+            <li>Each page is generated from the repository documents at one fixed published revision, which the page names. Changes belong in those documents, not on the Wiki itself.</li>
             <li>The guides describe only what published Swiftlight does. Work still in review, such as the controller library and the PyroWave candidate, is not presented as an available feature.</li>
-            <li>This read-along is development notes, not the user guide. It will link to the Wiki once the Wiki exists.</li>
+            <li>This read-along is development notes, not the user guide; the guides are on the Wiki.</li>
           </ul>
         </dd></div>
       </dl>
@@ -394,6 +393,14 @@
       <h2 id="updates-heading">Update log</h2>
       <p>Dated notes, newest first. Each note describes the state when it was written; the threads above show the current state.</p>
       <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-14">14 Dec 2026</time>
+          <div>
+            <h3>User guides are live on the Wiki</h3>
+            <p>Thread 06's guides are now on the <a href="https://github.com/NickMagic25/swiftlight/wiki">GitHub Wiki</a>: twelve pages plus a sidebar and footer, published exactly as reviewed after the Wiki's first page was created. The home page, every guide page, the sidebar, the footer and navigation load publicly and have been checked on the live Wiki. The repository documents remain the source for each page.</p>
+            <p class="tags">Threads: 06</p>
+          </div>
+        </li>
         <li class="update">
           <time datetime="2026-12-14">14 Dec 2026</time>
           <div>
