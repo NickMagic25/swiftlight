@@ -132,9 +132,12 @@ struct StreamQualitySettingsSection: View {
             if !settings.automaticBitrate {
                 VStack(alignment: .leading) {
                     LabeledContent("Bitrate", value: "\(bitrate) Mbps")
+                    // tvOS has no Slider; the numeric field below still sets the bitrate there.
+                    #if !os(tvOS)
                     Slider(value: $settings.bitrateMbps, in: 1...(settings.codec == .pyrowave ? 1000 : 150), step: 1)
                         .accessibilityLabel("Bitrate")
                         .accessibilityValue("\(bitrate) megabits per second")
+                    #endif
                 }
                 StreamNumericField("Bitrate (Mbps)", value: $settings.bitrateMbps, identifier: "customBitrate")
             }

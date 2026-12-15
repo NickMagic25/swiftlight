@@ -11,17 +11,17 @@ Use Xcode 26.6 / Swift 6.3.3 and the native tools listed in the [root requiremen
 For iPhone and iPad, keep the **Swiftlight** scheme and prepare
 the matching native SDK libraries. Follow the [mobile build guide](../mobile.md#build-and-run)
 and [shared-app validation record](shared-client-validation-2026-09-14.md). These
-destinations require iOS/iPadOS 26 or later. The `SwiftlightUITests` target
+destinations have a deployment target of iOS/iPadOS 17.0; simulator runs have used only iOS 27.3. The `SwiftlightUITests` target
 provides their UI tests; it is not another app target.
 
 The app target automatically compiles the synchronized folders
 `Sources/shared/SwiftlightApp/`, `Sources/desktop/` and `Sources/mobile/`.
 The first contains the single app entry point and common feature views/logic;
 the latter two contain native adapters guarded by `#if os(macOS)` and
-`#if os(iOS)`. Files added inside these folders need no per-file Xcode membership
-edits. Other modules under `Sources/shared/` remain package-owned. `Sources/tv/`
-is reserved for future integration and has no app membership. See
-[architecture](architecture.md) for the source boundaries.
+`#if os(iOS)`. `Sources/tv/` is also synchronized; its files are guarded by
+`#if os(tvOS)`, and its README is excluded from membership. Files added inside these
+folders need no per-file Xcode membership edits. Other modules under `Sources/shared/`
+remain package-owned. See [architecture](architecture.md) for the source boundaries.
 
 From the repository root:
 
@@ -55,6 +55,31 @@ xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
 ```
 
 Replace `SIMULATOR_UDID` with an iPhone identifier, then repeat with an iPad identifier. For a physical device, bootstrap `--platform ios`, select `platform=iOS,id=DEVICE_UDID` with the actual connected device identifier, and configure the development team. The iOS product is `.build/xcode-ios/Build/Products/Debug-iphoneos/Swiftlight.app` for device builds, or `Debug-iphonesimulator/Swiftlight.app` for simulator builds. Use Xcode's Run action to install and launch on the selected destination.
+
+### Apple TV compile foundation
+
+The same target and scheme also build for the tvOS Simulator and generic tvOS
+devices (deployment target tvOS 17.0, the same floor as the native libraries). This covers compiling and linking only: the TV
+scene is a placeholder, and no streaming, focus or remote/controller UX exists yet.
+See [the tvOS adapter notes](../../Sources/tv/README.md) for what is unavailable.
+Bootstrap each tvOS SDK's static libraries, which go to `.build/dependencies/tvos` and
+`.build/dependencies/tvos-simulator`, and build unsigned:
+
+```sh
+scripts/bootstrap-dependencies.sh --platform tvos-simulator
+xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
+  -configuration Debug -destination 'generic/platform=tvOS Simulator' \
+  -derivedDataPath .build/xcode-tvos build
+scripts/bootstrap-dependencies.sh --platform tvos
+xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
+  -configuration Debug -destination 'generic/platform=tvOS' \
+  -derivedDataPath .build/xcode-tvos CODE_SIGNING_ALLOWED=NO build
+```
+
+The local packages' Swift tests also run on an installed tvOS Simulator through their
+`-Package` schemes, for example from `Packages/moonlight-apple-controllers`:
+`xcodebuild test -scheme MoonlightAppleControllers-Package -destination 'platform=tvOS Simulator,id=SIMULATOR_UDID'`.
+Simulator runs are not Apple TV hardware acceptance.
 
 For an archive, use **Product → Archive** with the shared scheme and intended platform destination; its Archive action selects Release. Mac distribution still requires export/signing, notarization and clean-Mac acceptance. iOS distribution requires the correct TestFlight or registered-device export and installation checks. Both require the bundled license notices. Follow [Xcode Cloud and distribution migration](xcode-cloud.md) and the [existing Mac release pipeline](releases.md); a successful local archive alone does not complete those steps.
 

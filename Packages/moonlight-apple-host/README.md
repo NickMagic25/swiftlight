@@ -139,9 +139,11 @@ These tests do not establish them.
 
 ## Platforms
 
-Package minima are macOS 14 and iOS 17, matching Swiftlight's shared modules. The
-manifest declares no tvOS, because the native search paths cover only macOS and
-iOS. The minima are not a statement of tested support.
+Package minima are macOS 14, iOS 17 and tvOS 17, matching Swiftlight's shared
+modules. iOS and tvOS reuse the staged mobile OpenSSL headers, whose configuration
+header selects each SDK; as on iOS, a tvOS consumer supplies its SDK-specific
+`libcrypto` search path. The tvOS build is compiled and its tests run only on the
+tvOS Simulator. The minima are not a statement of tested support.
 
 ## License and provenance
 

@@ -6,8 +6,9 @@ import PackageDescription
 let package = Package(
     name: "MoonlightAppleControllers",
     // The floor matches the client's shared modules. These are package minima,
-    // not a statement of tested support: only macOS, iPhone and iPad are in scope.
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    // not a statement of tested support. tvOS compiles with its GameController route only;
+    // the native Steam Controller sources report unsupported there.
+    platforms: [.macOS(.v14), .iOS(.v17), .tvOS(.v17)],
     products: [
         // Pure values and state; imports no Apple device or UI framework.
         .library(name: "MoonlightControllerCore", targets: ["MoonlightControllerCore"]),

@@ -27,10 +27,12 @@ let pyrowaveSettings: [CXXSetting] = [
 ]
 let nativeIncludes: [CSetting] = [
     .unsafeFlags(["-I", nativeInclude], .when(platforms: [.macOS])),
-    .unsafeFlags(["-I", nativeMobileInclude], .when(platforms: [.iOS]))
+    // tvOS shares the mobile headers; the generated OpenSSL configuration header
+    // dispatches per OS, simulator and architecture.
+    .unsafeFlags(["-I", nativeMobileInclude], .when(platforms: [.iOS, .tvOS]))
 ]
-// Xcode's multiplatform app target supplies SDK-specific LIBRARY_SEARCH_PATHS for device
-// versus simulator. SwiftPM platform conditions cannot distinguish those SDKs.
+// Xcode's multiplatform app target supplies SDK-specific LIBRARY_SEARCH_PATHS for iOS and
+// tvOS device versus simulator. SwiftPM platform conditions cannot distinguish those SDKs.
 let nativeLibrarySearch: [LinkerSetting] = [
     .unsafeFlags(["-L", nativeLibrary], .when(platforms: [.macOS]))
 ]

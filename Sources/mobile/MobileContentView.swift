@@ -28,15 +28,15 @@ struct MobileContentView: View {
         .background(MobileDisplayProbe(onChange: session.updateDisplay).allowsHitTesting(false).accessibilityHidden(true))
         .sheet(isPresented: $model.showingAddComputer, onDismiss: model.dismissAddComputer) {
             MobileAddComputerView(model: model)
-                .presentationSizing(.form)
+                .formSheetSizing()
         }
         .sheet(isPresented: $model.showingPairing, onDismiss: model.cancelPairing) {
             MobilePairingView(model: model)
-                .presentationSizing(.form)
+                .formSheetSizing()
         }
         .sheet(isPresented: $showingSettings) {
             MobileSettingsView(model: model)
-                .presentationSizing(.form)
+                .formSheetSizing()
         }
         .background(MobileStreamPresentation(session: session).allowsHitTesting(false).accessibilityHidden(true))
         .alert("Unable to continue", isPresented: Binding(
@@ -501,4 +501,15 @@ private struct MobilePairingView: View {
     }
 }
 
+private extension View {
+    /// Form-sized sheets on iOS/iPadOS 18 and later. iOS 17 has no sizing API and keeps the
+    /// system's default sheet size; that older-OS presentation has not been run.
+    @ViewBuilder func formSheetSizing() -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.form)
+        } else {
+            self
+        }
+    }
+}
 #endif

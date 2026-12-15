@@ -1,6 +1,8 @@
 import Foundation
 import GameController
+#if os(macOS)
 import IOKit.hid
+#endif
 import Testing
 @testable import MoonlightAppleControllers
 import MoonlightControllerCore
@@ -162,6 +164,7 @@ import MoonlightControllerCore
         session.end()
     }
 
+    #if os(macOS)
     // The Mac HID reader deduplicates the same way; its unchanged reports do not settle it either.
     @Test func rejectedReleaseThroughTheRealMacReaderIsRetriedWithoutAnotherChange() async throws {
         let sink = RecordingSink()
@@ -195,6 +198,7 @@ import MoonlightControllerCore
         #expect(sink.frames.last?.state.buttons.isEmpty == true && !session.owesNeutralization)
         session.end()
     }
+    #endif
 
     // R1 P1: GameController calls back only on change; the rejected generic release was dropped.
     @Test func rejectedGenericReleaseIsRetriedWithoutAnotherChange() async throws {
@@ -426,6 +430,7 @@ import MoonlightControllerCore
     }
 }
 
+#if os(macOS)
 /// The real Mac HID reader as a session's source, without opening IOHIDManager: `start` is the
 /// one call not forwarded. The reader is never started, so its stop completes after restoring.
 private final class ReaderShim: NativeSteamControllerSource, @unchecked Sendable {
@@ -438,3 +443,4 @@ private final class ReaderShim: NativeSteamControllerSource, @unchecked Sendable
     func setMotionRate(id: UInt64, sensor: MotionSensor, hz: UInt16) { reader?.setMotionRate(id: id, sensor: sensor, hz: hz) }
     func resumeInput(epoch: UInt64) { reader?.resumeInput(epoch: epoch) }
 }
+#endif

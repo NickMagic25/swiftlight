@@ -40,11 +40,21 @@
 		E20000000000000000000002 /* App/Swiftlight-macOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "App/Swiftlight-macOS.entitlements"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		D40000000000000000000005 /* Exceptions for "tv" folder in "Swiftlight" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				README.md,
+			);
+			target = A50000000000000000000001 /* Swiftlight */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A40000000000000000000002 /* desktop */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = desktop; sourceTree = "<group>"; };
 		B40000000000000000000001 /* mobile */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = mobile; sourceTree = "<group>"; };
 		D40000000000000000000001 /* SwiftlightApp */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = SwiftlightApp; sourceTree = "<group>"; };
-		D40000000000000000000004 /* tv */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = tv; sourceTree = "<group>"; };
+		D40000000000000000000004 /* tv */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (D40000000000000000000005 /* Exceptions for "tv" folder in "Swiftlight" target */, ); explicitFileTypes = {}; explicitFolders = (); path = tv; sourceTree = "<group>"; };
 		D40000000000000000000010 /* SwiftlightCore */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = SwiftlightCore; sourceTree = "<group>"; };
 		D40000000000000000000013 /* SwiftlightTransport */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = SwiftlightTransport; sourceTree = "<group>"; };
 		D40000000000000000000014 /* CStreamBridge */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = CStreamBridge; sourceTree = "<group>"; };
@@ -138,6 +148,7 @@
 				A40000000000000000000002 /* desktop */,
 				B40000000000000000000001 /* mobile */,
 				D40000000000000000000001 /* SwiftlightApp */,
+				D40000000000000000000004 /* tv */,
 			);
 			name = Swiftlight;
 			packageProductDependencies = (
@@ -353,10 +364,11 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
+				"INFOPLIST_FILE[sdk=appletv*]" = "App/TV-Info.plist";
 				"INFOPLIST_FILE[sdk=iphone*]" = "App/Mobile-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Swiftlight;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -364,6 +376,14 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=appletvos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/.build/dependencies/tvos/lib",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/.build/dependencies/tvos-simulator/lib",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
 					"$(inherited)",
@@ -378,12 +398,14 @@
 				PRODUCT_BUNDLE_IDENTIFIER = net.edrisil.swiftlight;
 				PRODUCT_NAME = Swiftlight;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator iphoneos iphonesimulator macosx";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				"TARGETED_DEVICE_FAMILY[sdk=appletv*]" = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
 			name = Debug;
 		};
@@ -405,10 +427,11 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
+				"INFOPLIST_FILE[sdk=appletv*]" = "App/TV-Info.plist";
 				"INFOPLIST_FILE[sdk=iphone*]" = "App/Mobile-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Swiftlight;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -416,6 +439,14 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=appletvos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/.build/dependencies/tvos/lib",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/.build/dependencies/tvos-simulator/lib",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
 					"$(inherited)",
@@ -430,12 +461,14 @@
 				PRODUCT_BUNDLE_IDENTIFIER = net.edrisil.swiftlight;
 				PRODUCT_NAME = Swiftlight;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator iphoneos iphonesimulator macosx";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				"TARGETED_DEVICE_FAMILY[sdk=appletv*]" = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
 			name = Release;
 		};
