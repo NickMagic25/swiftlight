@@ -61,6 +61,8 @@ python3 scripts/compare-pyrowave.py \
 
 Run portable tooling checks with `python3 -m unittest discover -s Tests/PyrowaveBenchmark -v`; they do not access Metal or establish decode performance.
 
+To run these probes on another Mac without a source checkout or Xcode, package them with the [portable benchmark kit](benchmark-kit.md).
+
 ## Live baseline procedure
 
 1. Pair through the app, using the same Sunshine/Apollo encoder, scene and display configuration as reference clients. Select HEVC SDR at 3840×2160 60 FPS and fixed bitrate; record host/encoder/client commits, macOS build, physical display mode, scale, refresh and network.

@@ -30,6 +30,9 @@ def main():
         # must not be presented as a production source performance comparison.
         if manifests["baseline"]["harness_sha256"] != manifests["candidate"]["harness_sha256"]:
             raise ValueError("comparison requires the same frozen harness source")
+        # Manifests from before harness_flags existed were compiled without -O.
+        if manifests["baseline"].get("harness_flags", []) != manifests["candidate"].get("harness_flags", []):
+            raise ValueError("comparison requires the same harness optimization flags")
         if manifests["baseline"]["compiler_version"] != manifests["candidate"]["compiler_version"]:
             raise ValueError("comparison compiler versions differ")
         args.output_dir.mkdir(parents=True, exist_ok=True)
