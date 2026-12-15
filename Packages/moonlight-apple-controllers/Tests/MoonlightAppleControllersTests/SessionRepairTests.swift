@@ -234,7 +234,8 @@ import MoonlightControllerCore
         #expect(session.feedback(slot: 0, .motionRate(.gyroscope, hz: 0)) == .accepted(.nativeSteam(connection: 1)))
         #expect(session.owesNeutralization)
         sink.motionResult = .accepted
-        try await Task.sleep(for: .milliseconds(100))
+        // Waits for the retry itself rather than a fixed deadline the main actor may miss.
+        _ = await eventually { !session.owesNeutralization }
         #expect(sink.log.last == "zero-gyro 0" && !session.owesNeutralization)
         session.end()
     }

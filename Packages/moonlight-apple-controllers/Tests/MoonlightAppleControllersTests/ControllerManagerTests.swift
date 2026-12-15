@@ -41,6 +41,19 @@ final class FakeNativeSource: NativeSteamControllerSource, @unchecked Sendable {
     for _ in 0..<3 { await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } } }
 }
 
+/// Waits, polling the main actor, until `condition` holds or `limit` passes; returns whether it
+/// held. A scheduled retry is main-actor work: parallel suites (their controller notifications
+/// refresh every live manager) or a loaded simulator can delay it past any fixed sleep, so a test
+/// waits for the outcome it checks and then asserts that outcome exactly.
+@MainActor func eventually(within limit: Duration = .seconds(3), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + limit
+    while !condition() {
+        guard ContinuousClock.now < deadline else { return false }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return true
+}
+
 @Suite(.serialized) @MainActor struct ControllerManagerTests {
     private func nativeSession(_ sink: RecordingSink, _ source: FakeNativeSource, delays: [Double] = [0.01, 0.01, 0.01],
                                manager: ControllerManager? = nil) -> (ControllerManager, ControllerSession) {

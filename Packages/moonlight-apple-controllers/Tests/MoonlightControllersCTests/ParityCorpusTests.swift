@@ -236,7 +236,11 @@ private final class ScriptedSource: NativeSteamControllerSource, @unchecked Send
         case "manager":
             let m = t.count > 1 && t[1] == "retry"
                 ? ControllerManager(controllerProvider: { [] }, neutralizationRetryDelays: [0.01, 0.01, 0.01])
-                : ControllerManager(controllerProvider: { [] })
+                // Scripted steps own every retry of a plain row. The default retry first fires
+                // after 50 ms; a slow host can take that long between steps, which offers a
+                // stored arrival before the scenario's next report (r02 on the tvOS 27.3
+                // simulator). Its golden scripts no such retry, so here it never fires.
+                : ControllerManager(controllerProvider: { [] }, neutralizationRetryDelays: [3600])
             m.onEvent = { [unowned self] event in
                 switch event {
                 case .attached(let slot, _, let a): log("event attached slot=\(slot) \(attachmentLabel(a))")

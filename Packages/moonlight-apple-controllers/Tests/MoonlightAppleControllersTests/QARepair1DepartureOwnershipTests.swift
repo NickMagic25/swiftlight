@@ -34,7 +34,9 @@ import MoonlightControllerCore
         NotificationCenter.default.post(name: .GCControllerDidDisconnect, object: view)
         #expect(sink.states.last?.1 == 0 && session.owesNeutralization)
         if !exhaust { sink.refuseEnds = false }
-        try await Task.sleep(for: .milliseconds(80))
+        // The retry's outcome, not a fixed deadline: the accepted end, or the exhausted retry's
+        // one failure report. Its exact offers, report and debt are asserted below.
+        _ = await eventually { exhaust ? sink.failures > 0 : sink.touches.count > 1 }
         print("QA r1 automatic exhaust=\(exhaust) endOffers=\(sink.offers.filter { $0.1.phase == .ended }.count) accepted=\(sink.touches.map { $0.1.phase }) failures=\(sink.failures) owed=\(session.owesNeutralization)")
         if exhaust {
             let exact = ProcessInfo.processInfo.environment["CONTROLLER_TESTS_SERIAL"] == "1"
