@@ -60,6 +60,8 @@ def main():
     add_workload_arguments(parser)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--compile-only", action="store_true")
+    parser.add_argument("--optimize", action="store_true",
+                        help="compile the harness with -O; required for an optimized benchmark-kit lane")
     args = parser.parse_args()
     try:
         profile = workload_options(args)
@@ -89,7 +91,9 @@ def main():
         for index, argument in enumerate(arguments[:-1]):
             if argument == "-Xcc" and arguments[index + 1].startswith("-fmodule-map-file="):
                 modulemaps.append(Path(arguments[index + 1].split("=", 1)[1]))
-        command = [swiftc, "-swift-version", "6", "-parse-as-library", "-target", target, "-sdk", sdk,
+        # Harness optimization is explicit and recorded; comparisons require it to match.
+        harness_flags = ["-O"] if args.optimize else []
+        command = [swiftc, "-swift-version", "6", "-parse-as-library", *harness_flags, "-target", target, "-sdk", sdk,
                    "-module-cache-path", str(directory / "module-cache"), "-I", str(build / "Modules")]
         # Preserve exact Clang module/header search flags, including upstream
         # header directories outside the generated module-map directory.
@@ -110,7 +114,7 @@ def main():
                     "compiler_argv": command, "compiler_version": subprocess.check_output([swiftc, "--version"], text=True).strip(),
                     "production_swift_arguments": arguments, "build_directory": str(build),
                     "compiler_inputs": before, "compiler_inputs_sha256": canonical_digest(before),
-                    "harness_sha256": digest(source), "harness_repository_observation": git_observation(root),
+                    "harness_sha256": digest(source), "harness_flags": harness_flags, "harness_repository_observation": git_observation(root),
                     "description_source_observations": observed_sources,
                     "header_scope": "module-declared headers only; system SDK and undeclared transitive headers are not hashed",
                     "source_attribution_limit": "current description-listed source hashes do not establish historical object inputs; no native-source provenance is inferred from object names",

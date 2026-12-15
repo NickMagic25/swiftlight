@@ -12,6 +12,7 @@ SWIFTLIGHT_PYROWAVE_CPU_ONLY=1 scripts/validate-pyrowave-native.sh address
 swift test --build-system native --disable-sandbox --manifest-cache none
 python3 scripts/validate-diagnostic-exports.py
 python3 -m unittest discover -s Tests/PyrowaveBenchmark -v
+python3 -m unittest discover -s Tests/BenchmarkKit -v
 python3 docs/dev/host-otp-vectors.py
 python3 -m unittest discover -s Tests/DependencyPreparation -v
 python3 -m unittest discover -s Tests/Release -v
