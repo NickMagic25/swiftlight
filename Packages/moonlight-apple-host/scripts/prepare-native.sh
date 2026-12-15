@@ -9,7 +9,7 @@
 #       Copy DIR/include/openssl and DIR/lib/libcrypto.a from an existing build of
 #       the same pinned OpenSSL (Swiftlight's bootstrap uses this). No rebuild.
 #   scripts/prepare-native.sh --ios-include DIR
-#       Copy DIR/openssl headers for iOS SDK builds. The consuming app supplies its
+#       Copy shared DIR/openssl headers for iOS/tvOS SDK builds. The consuming app supplies its
 #       SDK-specific libcrypto search path; SwiftPM cannot select device/simulator.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -48,8 +48,8 @@ case "${1:-}" in
   --ios-include)
     [[ $# == 2 ]] || fail "usage: --ios-include DIR"
     stage_headers "$2" "$native/ios/include"
-    printf 'OpenSSL %s; ios headers; copied\n' "$version" > "$native/ios/.moonlight-host-native"
-    echo "Staged iOS OpenSSL headers; the app supplies its SDK libcrypto search path"
+    printf 'OpenSSL %s; ios/tvos shared headers; copied\n' "$version" > "$native/ios/.moonlight-host-native"
+    echo "Staged iOS/tvOS OpenSSL headers; the app supplies its SDK libcrypto search path"
     ;;
   "")
     stamp="$native/macos/.moonlight-host-native"

@@ -19,6 +19,6 @@ PASS means this exact check ran; source support alone is not a pass.
 | Packed native/lossless output | not enabled | SKIP evidence-gated optimization; canonical production path |
 | macOS Intel | source deployment target exists | BLOCKED on build/hardware validation; HEVC capability determines usable configurations |
 | iOS/iPadOS 26+ | universal SwiftUI app, shared host/streaming engine, UIKit/Metal/touch and AVAudioSession adapters | iPhone/iPad 26.5 simulator builds, launch and UI checks plus unsigned device archive; physical streaming, 27 runtime and signed distribution remain BLOCKED. See [mobile validation](mobile-mvp-validation-2026-09-13.md). |
-| tvOS | core shared intent | TODO future target/focus/controller UI/audio and separate HDR API path |
+| tvOS 17.0 deployment target | same app target and shared modules; placeholder scene only | tvOS 27.3 Simulator and generic-device app builds link all libraries; package and shared-module tests run on the tvOS 27.3 Simulator. Focus/controller UI, streaming, audio, HDR and any Apple TV hardware remain TODO. |
 
 No simulator result establishes hardware decode, HDR, local-network permission behavior or streaming performance.

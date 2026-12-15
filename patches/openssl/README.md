@@ -1,6 +1,6 @@
 # Mobile OpenSSL file-store omission
 
-`mobile-no-file-store.patch` applies only to the extracted iOS device and
+`mobile-no-file-store.patch` applies only to the extracted iOS/tvOS device and
 simulator builds of the SHA-256-pinned OpenSSL 3.6.4 archive. The macOS source,
 configuration and libraries retain the upstream behavior.
 
@@ -20,6 +20,16 @@ file-store dependency without revisiting this choice.
 Bootstrap checks and applies the patch with Git in an isolated extracted
 source tree. Its SHA-256 participates in each mobile slice's cache identity;
 changing it rebuilds the slice. The downloaded archive remains unchanged.
+
+OpenSSL 3.6.4 has no built-in tvOS SDK selectors. `tvos-targets.conf` is a
+first-party Configure overlay loaded with `--config`, selecting `appletvos`
+or `appletvsimulator` while retaining `ios-common` feature policy and Apple's
+existing arm64/x86_64 assembly conventions. Bootstrap supplies the explicit SDK
+sysroot and tvOS 17 minimum. Its SHA256 is part of only the tvOS cache identity;
+the verified archive and macOS/iOS target definitions remain unchanged. Published
+archives and generated OpenSSL configuration headers stay separate by OS, SDK
+and architecture. The shared header dispatcher tests OS as well as simulator
+and architecture, so tvOS Simulator cannot select an iOS Simulator configuration.
 
 Validation requires the real simulator crypto probe
 (`scripts/validate-mobile-crypto.sh <simulator-UDID>`), including failed

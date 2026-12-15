@@ -233,9 +233,13 @@ Nothing in this package stands in for these:
 
 ## Platforms
 
-Package minima are macOS 14 and iOS 17, matching Swiftlight's shared modules.
-Only macOS, iPhone and iPad are in scope. The manifest declares no tvOS or other
-platform, and these minima are not a statement of tested hardware support.
+Package minima are macOS 14, iOS 17 and tvOS 17, matching Swiftlight's shared
+modules. macOS, iPhone and iPad are the tested clients. On tvOS every product
+compiles, and the tests run on the tvOS Simulator. Controllers arrive only through
+GameController there: the native Steam Controller sources (the macOS HID reader and
+the iOS Bluetooth LE central) are not built, and the C facade returns
+`MCL_UNSUPPORTED_PLATFORM` for them. These minima are not a statement of tested
+hardware support.
 
 ## Concurrency
 

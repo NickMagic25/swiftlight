@@ -10,7 +10,7 @@ import Foundation
 // GameStream certificate/RSA/AES operations. `scripts/prepare-native.sh` stages
 // headers and the macOS static library under `.build/native` (built from the pinned
 // source, or copied from an existing prefix such as Swiftlight's bootstrap output).
-// iOS consumers supply the SDK-specific library search path, as the Swiftlight
+// iOS and tvOS consumers supply the SDK-specific library search path, as the Swiftlight
 // Xcode project does, because SwiftPM cannot distinguish device from simulator.
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let native = packageRoot + "/.build/native"
@@ -18,7 +18,7 @@ let native = packageRoot + "/.build/native"
 let package = Package(
     name: "MoonlightAppleHost",
     // Package minima, matching the client's shared modules; not tested support claims.
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    platforms: [.macOS(.v14), .iOS(.v17), .tvOS(.v17)],
     products: [
         // Protocol client, models, identity/pin storage and saved hosts. No Combine.
         .library(name: "MoonlightGameStreamHost", targets: ["MoonlightGameStreamHost"]),
@@ -30,7 +30,8 @@ let package = Package(
         .target(name: "CHostCrypto", publicHeadersPath: "include",
                 cSettings: [
                     .unsafeFlags(["-I", native + "/macos/include"], .when(platforms: [.macOS])),
-                    .unsafeFlags(["-I", native + "/ios/include"], .when(platforms: [.iOS]))
+                    // tvOS reuses the staged mobile headers; their configuration header dispatches per SDK.
+                    .unsafeFlags(["-I", native + "/ios/include"], .when(platforms: [.iOS, .tvOS]))
                 ],
                 linkerSettings: [
                     .unsafeFlags(["-L", native + "/macos/lib"], .when(platforms: [.macOS])),

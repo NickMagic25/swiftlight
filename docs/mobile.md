@@ -1,6 +1,6 @@
 # iPhone and iPad MVP
 
-The single `Swiftlight` app target and scheme in `Swiftlight.xcodeproj` support Mac, iPhone and iPad destinations. iPhone and iPad use iOS/iPadOS 26 as their minimum version. All destinations share the SwiftUI app entry point, common settings controls, library grid, connection preparation, statistics, transport, audio engine, decoder and renderer. Native navigation, display, input and audio-route handling adapt to each platform. The mobile experience is under development; remaining differences are listed below.
+The single `Swiftlight` app target and scheme in `Swiftlight.xcodeproj` support Mac, iPhone and iPad destinations. iPhone and iPad have a deployment target of iOS/iPadOS 17.0. Newer-OS features stay behind availability checks; for example, form-sized sheets use iOS 18's sizing API when it is available. Only the iOS 27.3 Simulator has run this configuration; iOS 17 and 18 runtimes are untested. All destinations share the SwiftUI app entry point, common settings controls, library grid, connection preparation, statistics, transport, audio engine, decoder and renderer. Native navigation, display, input and audio-route handling adapt to each platform. The mobile experience is under development; remaining differences are listed below.
 
 ## Connect and play
 
