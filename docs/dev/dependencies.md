@@ -22,6 +22,10 @@ The generated `.swiftlight-source.json` records the pins, patch order and SHA-25
 
 Fresh clones can use `--recurse-submodules`; bootstrap also initializes missing submodules. A wrong revision or tracked local edit is rejected with an actionable error rather than silently reset. The initial bootstrap requires Git/network access and native build tools. Decoder sources arrive with this repository rather than a separate SwiftPM download.
 
+## First-party controller package
+
+`Packages/moonlight-apple-controllers/` is the reusable `MoonlightAppleControllers` Swift package. It is first-party source with no package dependencies and no bootstrap inputs. The root `Package.swift` consumes it by local path (`SwiftlightCore`, `SwiftlightTransport` and the app use `MoonlightControllerCore`), and the Xcode app target links its two products through a local package reference. `scripts/validate-controller-package.sh`, part of `scripts/validate-ci.sh`, builds and tests a relocated copy of the package directory and runs its standalone example client. Controller sessions, slots, the macOS HID reader and the iOS CoreBluetooth central are in the package; `ControllerHub` is Swiftlight's thin glue over it. The package's GameController motion axes follow SDL's `src/joystick/apple/SDL_mfijoystick.m` and its Bluetooth LE layout follows SDL's `src/hidapi/ios/hid.m` (both zlib, reference only; see [licensing](../licensing.md)). See the [package README](../../Packages/moonlight-apple-controllers/README.md) for what has moved so far.
+
 ## First-party decoder package
 
 `Packages/moonlight-apple-decoder/` contains the reusable `MoonlightAppleVideo`

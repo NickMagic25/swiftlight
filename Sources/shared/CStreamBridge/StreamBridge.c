@@ -95,6 +95,7 @@ static void terminated(int error) { emit(SF_TERMINATED, error, 0, 0, NULL); }
 static void quality(int status) { emit(SF_QUALITY, status, 0, 0, NULL); }
 static void hdr(bool enabled) { emit(SF_HDR, enabled, 0, 0, NULL); }
 static void rumble(unsigned short index, unsigned short low, unsigned short high) { emit(SF_RUMBLE, index, low, high, NULL); }
+static void rumble_triggers(uint16_t index, uint16_t left, uint16_t right) { emit(SF_RUMBLE_TRIGGERS, index, left, right, NULL); }
 static void motion_state(uint16_t index, uint8_t type, uint16_t rate) { emit(SF_MOTION_STATE, index, type, rate, NULL); }
 static void emit_payload(int kind, int controller, int command, const uint8_t *bytes, size_t length) {
     pthread_mutex_lock(&active_mutex);
@@ -108,6 +109,17 @@ static void steam_haptic(uint16_t index, uint8_t length, const uint8_t *report) 
 }
 static void steam_settings(uint16_t index, uint8_t command, uint8_t count, const uint8_t *triples) {
     emit_payload(SF_STEAM_SETTINGS, index, command, triples, (size_t)count * 3);
+}
+static void controller_led(uint16_t index, uint8_t r, uint8_t g, uint8_t b) {
+    emit(SF_CONTROLLER_LED, index, (r << 16) | (g << 8) | b, 0, NULL);
+}
+// common-c delivers both fixed DS_EFFECT_PAYLOAD_SIZE arrays; they are copied in wire order.
+static void adaptive_triggers(uint16_t index, uint8_t flags, uint8_t type_left, uint8_t type_right,
+                              uint8_t *left, uint8_t *right) {
+    uint8_t bytes[2 + 2 * DS_EFFECT_PAYLOAD_SIZE];
+    bytes[0] = type_left; memcpy(bytes + 1, left, DS_EFFECT_PAYLOAD_SIZE);
+    bytes[1 + DS_EFFECT_PAYLOAD_SIZE] = type_right; memcpy(bytes + 2 + DS_EFFECT_PAYLOAD_SIZE, right, DS_EFFECT_PAYLOAD_SIZE);
+    emit_payload(SF_ADAPTIVE_TRIGGERS, index, flags, bytes, sizeof bytes);
 }
 static void log_message(const char *format, ...) { (void)format; /* Do not leak address/key-bearing RTSP logs. */ }
 
@@ -395,6 +407,10 @@ int sf_stream_start(SFStream *s) {
     events.stageStarting = stage_start; events.stageFailed = stage_fail; events.connectionStarted = started;
     events.connectionTerminated = terminated; events.connectionStatusUpdate = quality; events.setHdrMode = hdr;
     events.rumble = rumble; events.logMessage = log_message; events.setMotionEventState = motion_state;
+    // Sunshine-protocol trigger rumble (0x5500), sent only to controllers whose arrival advertised it.
+    events.rumbleTriggers = rumble_triggers;
+    // Host light color and DualSense adaptive trigger effects (Sunshine 0x5502/0x5503).
+    events.setControllerLED = controller_led; events.setAdaptiveTriggers = adaptive_triggers;
     // Vibepollo sends 0x5504/0x5505 only to controllers whose arrival advertised them.
     int result = LiStartConnectionWithSteamController(&server, &config, &events, &video, &audio, s, 0, s, 0,
         steam_haptic, steam_settings);
@@ -1469,13 +1485,23 @@ bool sf_stream_validate_controller_extensions(void) {
     ok &= spy.payloads == 1 && spy.kind == SF_STEAM_HAPTIC && spy.a == 2 && spy.b == 0x85 && spy.length == 4 && !memcmp(spy.bytes, haptic, 4);
     steam_settings(3, 0x87, 2, triples);
     ok &= spy.payloads == 2 && spy.kind == SF_STEAM_SETTINGS && spy.a == 3 && spy.b == 0x87 && spy.length == 6 && !memcmp(spy.bytes, triples, 6);
+    // Light color packs into one event; trigger effects copy both fixed payloads in wire order.
+    controller_led(1, 0x12, 0x34, 0xFE);
+    ok &= spy.events == 2 && spy.kind == SF_CONTROLLER_LED && spy.a == 1 && spy.b == 0x1234FE && spy.c == 0;
+    uint8_t left[DS_EFFECT_PAYLOAD_SIZE] = { 0x44, 0, 4 }, right[DS_EFFECT_PAYLOAD_SIZE] = { 0xF8, 3, 0, 0xFE, 0xFF, 0x3F, 0, 0, 0, 9 };
+    const uint8_t effects[22] = { 0x25, 0x44, 0, 4, 0, 0, 0, 0, 0, 0, 0,
+                                  0x21, 0xF8, 3, 0, 0xFE, 0xFF, 0x3F, 0, 0, 0, 9 };
+    adaptive_triggers(2, DS_EFFECT_LEFT_TRIGGER | DS_EFFECT_RIGHT_TRIGGER, 0x25, 0x21, left, right);
+    ok &= spy.payloads == 3 && spy.kind == SF_ADAPTIVE_TRIGGERS && spy.a == 2 && spy.b == 0x0C && spy.length == 22 &&
+        !memcmp(spy.bytes, effects, 22);
     s.callbacks.payload = NULL;
     steam_haptic(2, 4, haptic);
-    ok &= spy.payloads == 2;
+    ok &= spy.payloads == 3;
     pthread_mutex_lock(&active_mutex); active_stream = NULL; pthread_mutex_unlock(&active_mutex);
     s.callbacks.payload = spy_payload;
     steam_settings(3, 0x87, 2, triples);
-    ok &= spy.payloads == 2;
+    adaptive_triggers(2, DS_EFFECT_LEFT_TRIGGER, 0x25, 0x21, left, right); controller_led(1, 1, 2, 3);
+    ok &= spy.payloads == 3 && spy.events == 2;
 
     // Client-to-host sends: streaming, the controller permission, valid values, an announced slot.
     SFSteamControllerAttributes attributes = { .transport = LI_SCATTR_TRANSPORT_BLE,

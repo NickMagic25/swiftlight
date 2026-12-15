@@ -2,6 +2,7 @@
 import SwiftUI
 import GameController
 import SwiftlightCore
+import MoonlightAppleControllers
 
 struct SettingsView: View {
     @ObservedObject var model: ClientModel

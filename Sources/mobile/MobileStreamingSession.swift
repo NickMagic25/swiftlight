@@ -242,6 +242,11 @@ import UIKit
         case .failed(_, let code): fail("The streaming connection failed (\(code)).", generation: generation)
         case .audioFailure: fail("Audio output was interrupted. Reconnect to resume.", generation: generation)
         case .rumble(let index, let low, let high): ControllerHub.shared.rumble(index: Int(index), low: low, high: high)
+        case .triggerRumble(let c, let left, let right): ControllerHub.shared.triggerRumble(index: Int(c), left: left, right: right)
+        case .controllerLight(let c, let red, let green, let blue):
+            ControllerHub.shared.controllerLight(index: Int(c), red: red, green: green, blue: blue)
+        case .adaptiveTriggers(let c, let flags, let leftType, let left, let rightType, let right):
+            ControllerHub.shared.adaptiveTriggers(index: Int(c), flags: flags, leftType: leftType, left: left, rightType: rightType, right: right)
         case .motionState(let c, let sensor, let rate): ControllerHub.shared.motionState(index: Int(c), sensor: sensor, rateHz: rate)
         case .steamHaptic(let c, let report): ControllerHub.shared.steamHaptic(index: Int(c), report: report)
         case .steamSettings(let c, let command, let triples): ControllerHub.shared.steamSettings(index: Int(c), command: command, triples: triples)

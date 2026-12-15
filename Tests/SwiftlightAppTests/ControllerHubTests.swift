@@ -4,10 +4,60 @@ import Testing
 import SwiftlightCore
 import SwiftlightTransport
 @testable import SwiftlightApp
+import MoonlightControllerCore
+import MoonlightAppleControllers
 
 /// Snapshot controllers exercise the production routing/lifecycle without a
 /// physical controller, an active streaming host, or synthetic UIKit key input.
 @Suite(.serialized) @MainActor struct ControllerHubTests {
+    /// GameStream capability bits for a GameController route (Limelight.h LI_CCAP_*): trigger
+    /// rumble (0x04) is advertised only for a route reporting trigger actuators.
+    @Test func genericCapabilitiesAdvertiseTriggerRumbleOnlyWhereTheRouteHasIt() {
+        func bits(_ features: ControllerDevice.Features) -> UInt16 {
+            let device = ControllerDevice(route: .gameController, kind: .xbox, features: features, buttons: [.a])
+            return ControllerHub.capabilities(device, .complete(device), family: .xbox)
+        }
+        #expect(bits([.analogTriggers, .rumble, .triggerRumble, .battery]) == 0x01 | 0x02 | 0x04 | 0x40)
+        #expect(bits([.analogTriggers, .rumble, .battery]) == 0x01 | 0x02 | 0x40)
+        #expect(bits([.analogTriggers]) == 0x01)
+    }
+
+    /// The touchpad and light bits follow the route's own report, not the controller family.
+    @Test func dualSenseCapabilitiesAdvertiseOnlyWhatTheRouteDrives() {
+        func bits(_ features: ControllerDevice.Features) -> UInt16 {
+            let device = ControllerDevice(route: .gameController, kind: .dualSense, features: features, buttons: [.a, .touchpad])
+            return ControllerHub.capabilities(device, .complete(device), family: .playStation)
+        }
+        #expect(bits([.analogTriggers, .rumble, .touchSurface, .light, .adaptiveTriggers]) == 0x01 | 0x02 | 0x08 | 0x80)
+        #expect(bits([.analogTriggers, .rumble]) == 0x01 | 0x02, "no touchpad or light reported, none advertised")
+        let device = ControllerDevice(route: .gameController, kind: .dualSense, features: [.touchSurface], buttons: [.a])
+        var hidden = ControllerPresentation.complete(device); hidden.touch = .none
+        #expect(ControllerHub.capabilities(device, hidden, family: .playStation) == 0, "a touchpad not presented is not advertised")
+    }
+
+    /// Host trigger blocks decode per valid side; anything without an equivalent turns that
+    /// trigger off instead of leaving an old effect or approximating.
+    @Test func hostAdaptiveTriggerBlocksDecodeEachValidSide() {
+        let weapon: [UInt8] = [0x44, 0, 4, 0, 0, 0, 0, 0, 0, 0], zero = [UInt8](repeating: 0, count: 10)
+        let expected = AdaptiveTriggerEffect.weapon(start: Float(2) / 9, end: Float(6) / 9, strength: 0.625)
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x08, leftType: 0x25, left: weapon, rightType: 0x25, right: weapon)
+                == .adaptiveTriggers(left: expected, right: nil))
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: 0x22, left: weapon, rightType: 0x25, right: weapon)
+                == .adaptiveTriggers(left: .off, right: expected), "bow has no equivalent")
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x04, leftType: 0x25, left: weapon, rightType: 0x21, right: [0, 4] + zero.dropLast(2))
+                == .adaptiveTriggers(left: nil, right: .off), "a malformed block")
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x03, leftType: 0x25, left: weapon, rightType: 0x25, right: weapon) == nil)
+    }
+
+    /// Share and paddles reach the host arrival as the controller reports them.
+    @Test func anXboxArrivalCarriesShareAndPaddleBits() {
+        let device = ControllerDevice(route: .gameController, kind: .xbox, features: [.analogTriggers],
+                                      buttons: [.a, .misc, .paddle1, .paddle2, .paddle3, .paddle4])
+        let presentation = ControllerHub.presentation(device, profile: .automatic)
+        #expect(device.buttons.intersection(presentation.buttons).rawValue == 0x1000 | 0x200000 | 0x0F0000)
+        #expect(ControllerHub.family(device, profile: .automatic) == .xbox)
+    }
+
     @Test func changingMenuOwnerRetiresOldCallbacksAndOwnerSpecificClear() throws {
         let controller = GCController.withExtendedGamepad()
         let pad = try #require(controller.extendedGamepad)
@@ -24,6 +74,38 @@ import SwiftlightTransport
         #expect(oldActions.isEmpty && actions.isEmpty)
         pad.valueChangedHandler?(pad, pad.buttonA)
         #expect(actions == [.activate])
+    }
+
+    // R2-4: a held direction kept repeating only until another controller connected. The
+    // hotplug refresh advanced the manager generation; the repeat task returned without
+    // clearing itself, and the finished task blocked every later schedule.
+    @Test func heldMenuDirectionKeepsRepeatingAfterAnotherControllerConnects() async throws {
+        let first = GCController.withExtendedGamepad()
+        let pad = try #require(first.extendedGamepad)
+        var devices = [first]
+        let hub = ControllerHub(controllerProvider: { devices })
+        let owner = UUID()
+        var moves = 0
+        hub.setMenuHandler(owner: owner) { if case .move = $0 { moves += 1 } }
+        defer { hub.clearMenuHandler(owner: owner) }
+        let callback = try #require(pad.valueChangedHandler)
+        pad.valueChangedHandler = nil; pad.dpad.setValueForXAxis(0, yAxis: 1); pad.valueChangedHandler = callback
+        callback(pad, pad.dpad)
+        try await Task.sleep(for: .milliseconds(620))
+        #expect(moves >= 2, "the held direction repeats")
+        devices.append(GCController.withExtendedGamepad())
+        NotificationCenter.default.post(name: .GCControllerDidConnect, object: devices.last!)
+        try await Task.sleep(for: .milliseconds(80))
+        let afterHotplug = moves
+        try await Task.sleep(for: .milliseconds(420))
+        #expect(moves > afterHotplug, "the repeat continues after the hotplug")
+        // Releasing the direction ends the repeat.
+        let current = try #require(pad.valueChangedHandler)
+        pad.valueChangedHandler = nil; pad.dpad.setValueForXAxis(0, yAxis: 0); pad.valueChangedHandler = current
+        current(pad, pad.dpad)
+        let released = moves
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(moves == released)
     }
 
     @Test func clearedMenuRouteCannotReceiveAQueuedCallback() throws {
@@ -82,13 +164,11 @@ import SwiftlightTransport
         let pad = try #require(controller.extendedGamepad)
         let home = try #require(pad.buttonHome)
         let transport = try makeTransport()
-        var samples: [ControllerSentSample] = []
-        let hub = ControllerHub(controllerProvider: { [controller] }, controllerSender: { transport, index, mask, input in
-            samples.append(.init(transport: ObjectIdentifier(transport), index: index, activeMask: mask, input: input))
-        })
+        let samples = SampleLog()
+        let hub = ControllerHub(controllerProvider: { [controller] }, output: { SampleOutput($0, samples) })
         hub.start(transport: transport)
         defer { hub.stop() }
-        samples.removeAll()
+        samples.values.removeAll()
         set(pad.buttonA, value: 1, in: pad)
         set(pad.leftTrigger, value: 0.5, in: pad)
         set(pad.leftThumbstick.xAxis, value: 0.25, in: pad)
@@ -96,7 +176,7 @@ import SwiftlightTransport
         // exercise the system's single/double-press gesture recognizer.
         set(home, value: 1, in: pad); pad.valueChangedHandler?(pad, home)
         set(home, value: 0, in: pad); pad.valueChangedHandler?(pad, home)
-        #expect(samples == [
+        #expect(samples.values == [
             .init(transport: ObjectIdentifier(transport), index: 0, activeMask: 1,
                   input: .init(buttons: [.a, .guide], leftTrigger: 0.5, leftX: 0.25)),
             .init(transport: ObjectIdentifier(transport), index: 0, activeMask: 1,
@@ -110,15 +190,14 @@ import SwiftlightTransport
         #expect(controller.extendedGamepad == nil)
         home.preferredSystemGestureState = .enabled
         let devices = ControllerList([controller])
-        var inputCount = 0
-        let hub = ControllerHub(controllerProvider: { devices.values },
-                                controllerSender: { _, _, _, _ in inputCount += 1 })
+        let samples = SampleLog()
+        let hub = ControllerHub(controllerProvider: { devices.values }, output: { SampleOutput($0, samples) })
         hub.start(transport: try makeTransport())
         defer { hub.stop() }
         #expect(home.preferredSystemGestureState == .disabled)
         NotificationCenter.default.post(name: .GCControllerDidConnect, object: controller)
         #expect(home.preferredSystemGestureState == .disabled)
-        #expect(inputCount == 0)
+        #expect(samples.values.isEmpty)
         devices.values = []
         NotificationCenter.default.post(name: .GCControllerDidDisconnect, object: controller)
         #expect(home.preferredSystemGestureState == .enabled)
@@ -135,22 +214,20 @@ import SwiftlightTransport
         let pad = try #require(controller.extendedGamepad)
         let home = try #require(pad.buttonHome)
         let originalGesture = home.preferredSystemGestureState
-        var samples: [ControllerSentSample] = []
+        let samples = SampleLog()
         var actions: [MenuControllerAction] = []
-        let hub = ControllerHub(controllerProvider: { [controller] }, controllerSender: { transport, index, mask, input in
-            samples.append(.init(transport: ObjectIdentifier(transport), index: index, activeMask: mask, input: input))
-        })
+        let hub = ControllerHub(controllerProvider: { [controller] }, output: { SampleOutput($0, samples) })
         let owner = UUID()
         hub.setMenuHandler(owner: owner) { actions.append($0) }
         defer { hub.clearMenuHandler(owner: owner) }
         set(home, value: 1, in: pad); pad.valueChangedHandler?(pad, home)
         set(home, value: 0, in: pad); pad.valueChangedHandler?(pad, home)
-        #expect(actions.isEmpty && samples.isEmpty)
+        #expect(actions.isEmpty && samples.values.isEmpty)
         #expect(home.preferredSystemGestureState == originalGesture)
         set(home, value: 1, in: pad)
         set(pad.buttonA, value: 1, in: pad); pad.valueChangedHandler?(pad, pad.buttonA)
         #expect(actions == [.activate])
-        #expect(samples.isEmpty)
+        #expect(samples.values.isEmpty)
     }
 
     @Test func heldGuideAndRetiredCallbacksCannotLeakIntoResumedCapture() throws {
@@ -159,29 +236,27 @@ import SwiftlightTransport
         let home = try #require(pad.buttonHome)
         let originalGesture = home.preferredSystemGestureState
         let firstTransport = try makeTransport(), resumedTransport = try makeTransport()
-        var samples: [ControllerSentSample] = []
-        let hub = ControllerHub(controllerProvider: { [controller] }, controllerSender: { transport, index, mask, input in
-            samples.append(.init(transport: ObjectIdentifier(transport), index: index, activeMask: mask, input: input))
-        })
+        let samples = SampleLog()
+        let hub = ControllerHub(controllerProvider: { [controller] }, output: { SampleOutput($0, samples) })
         set(home, value: 1, in: pad)
         hub.start(transport: firstTransport)
         defer { hub.stop() }
         let retiredCallback = try #require(pad.valueChangedHandler)
         retiredCallback(pad, home)
-        #expect(samples.count == 2 && samples.allSatisfy { $0.input == .neutral })
+        #expect(samples.values.count == 2 && samples.values.allSatisfy { $0.input == .neutral })
         hub.stop()
         #expect(home.preferredSystemGestureState == originalGesture)
         hub.start(transport: resumedTransport)
         #expect(home.preferredSystemGestureState == .disabled)
-        #expect(samples.last?.input == .neutral)
-        samples.removeAll()
+        #expect(samples.values.last?.input == .neutral)
+        samples.values.removeAll()
         set(home, value: 0, in: pad); retiredCallback(pad, home)
-        #expect(samples.isEmpty)
+        #expect(samples.values.isEmpty)
         pad.valueChangedHandler?(pad, home)
         set(home, value: 1, in: pad); retiredCallback(pad, home)
-        #expect(samples.count == 1)
+        #expect(samples.values.count == 1)
         pad.valueChangedHandler?(pad, home)
-        #expect(samples == [
+        #expect(samples.values == [
             .init(transport: ObjectIdentifier(resumedTransport), index: 0, activeMask: 1, input: .neutral),
             .init(transport: ObjectIdentifier(resumedTransport), index: 0, activeMask: 1, input: .init(buttons: [.guide]))])
     }
@@ -194,34 +269,32 @@ import SwiftlightTransport
         let replacementGesture = replacementHome.preferredSystemGestureState
         let devices = ControllerList([controller])
         let transport = try makeTransport()
-        var samples: [ControllerSentSample] = []
-        let hub = ControllerHub(controllerProvider: { devices.values }, controllerSender: { transport, index, mask, input in
-            samples.append(.init(transport: ObjectIdentifier(transport), index: index, activeMask: mask, input: input))
-        })
+        let samples = SampleLog()
+        let hub = ControllerHub(controllerProvider: { devices.values }, output: { SampleOutput($0, samples) })
         hub.start(transport: transport)
         defer { hub.stop() }
         set(home, value: 1, in: pad); pad.valueChangedHandler?(pad, home)
-        #expect(samples.last?.input.buttons == [.guide])
+        #expect(samples.values.last?.input.buttons == [.guide])
         let retiredCallback = try #require(pad.valueChangedHandler)
-        samples.removeAll()
+        samples.values.removeAll()
         devices.values = []
         NotificationCenter.default.post(name: .GCControllerDidDisconnect, object: controller)
-        #expect(samples == [.init(transport: ObjectIdentifier(transport), index: 0, activeMask: 0, input: .neutral)])
+        #expect(samples.values == [.init(transport: ObjectIdentifier(transport), index: 0, activeMask: 0, input: .neutral)])
         #expect(home.preferredSystemGestureState == originalGesture)
         #expect(pad.valueChangedHandler == nil && controller.playerIndex == .indexUnset)
         retiredCallback(pad, home)
-        #expect(samples.count == 1)
+        #expect(samples.values.count == 1)
         // A replacement holding Home cannot inherit the removed player's press.
         set(replacementHome, value: 1, in: replacementPad)
         devices.values = [replacement]
         NotificationCenter.default.post(name: .GCControllerDidConnect, object: replacement)
         #expect(replacementHome.preferredSystemGestureState == .disabled)
-        #expect(samples.last == .init(transport: ObjectIdentifier(transport), index: 0, activeMask: 1, input: .neutral))
+        #expect(samples.values.last == .init(transport: ObjectIdentifier(transport), index: 0, activeMask: 1, input: .neutral))
         replacementPad.valueChangedHandler?(replacementPad, replacementHome)
-        #expect(samples.last?.input == .neutral)
+        #expect(samples.values.last?.input == .neutral)
         set(replacementHome, value: 0, in: replacementPad); replacementPad.valueChangedHandler?(replacementPad, replacementHome)
         set(replacementHome, value: 1, in: replacementPad); replacementPad.valueChangedHandler?(replacementPad, replacementHome)
-        #expect(samples.last?.input.buttons == [.guide])
+        #expect(samples.values.last?.input.buttons == [.guide])
         hub.stop()
         #expect(replacementHome.preferredSystemGestureState == replacementGesture)
     }
@@ -308,25 +381,54 @@ import SwiftlightTransport
         let callback = pad.valueChangedHandler
         pad.valueChangedHandler = nil; axis.setValue(value); pad.valueChangedHandler = callback
     }
+}
 
-    @Test func nativeLinksExcludeOneSteamViewEachAndNeverASecondController() {
-        let first = SteamNamedController(), second = SteamNamedController(), other = GCController.withExtendedGamepad()
-        let connected: [GCController] = [first, second, other]
-        #expect(ControllerHub.nativelyOwned(connected, previous: [:], nativeLinks: 0).isEmpty)
-        let one = ControllerHub.nativelyOwned(connected, previous: [0: other, 1: second], nativeLinks: 1)
-        #expect(one.count == 1 && one[0] === second, "the admitted Steam view goes first; the other one keeps playing")
-        let two = ControllerHub.nativelyOwned(connected, previous: [:], nativeLinks: 2)
-        #expect(two.count == 2 && two.contains { $0 === first } && two.contains { $0 === second })
-        #expect(!ControllerHub.nativelyOwned(connected, previous: [:], nativeLinks: 3).contains { $0 === other },
-                "never a non-Steam controller")
+/// A controller state as it reaches the transport.
+private struct WireState: Equatable {
+    var buttons: ControllerButtons, leftTrigger: UInt8, rightTrigger: UInt8, leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16
+    init(_ state: ControllerInputState) {
+        self.init(buttons: state.buttons.rawValue, leftTrigger: state.leftTrigger, rightTrigger: state.rightTrigger,
+                  leftX: state.leftX, leftY: state.leftY, rightX: state.rightX, rightY: state.rightY)
     }
+    init(buttons: UInt32, leftTrigger: UInt8, rightTrigger: UInt8, leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) {
+        self.buttons = ControllerButtons(rawValue: buttons)
+        self.leftTrigger = leftTrigger; self.rightTrigger = rightTrigger
+        self.leftX = leftX; self.leftY = leftY; self.rightX = rightX; self.rightY = rightY
+    }
+    static let neutral = WireState(ControllerInputState.neutral)
 }
 
 private struct ControllerSentSample: Equatable {
     let transport: ObjectIdentifier
     let index: UInt8
     let activeMask: UInt16
-    let input: ControllerInputState
+    let input: WireState
+    init(transport: ObjectIdentifier, index: UInt8, activeMask: UInt16, input: ControllerInputState) {
+        self.init(transport: transport, index: index, activeMask: activeMask, wire: WireState(input))
+    }
+    init(transport: ObjectIdentifier, index: UInt8, activeMask: UInt16, wire: WireState) {
+        self.transport = transport; self.index = index; self.activeMask = activeMask; self.input = wire
+    }
+}
+
+private final class SampleLog { var values: [ControllerSentSample] = [] }
+
+/// Each stream's transport output, recording the controller states it is sent.
+private final class SampleOutput: SteamControllerOutput {
+    let transport: ObjectIdentifier, log: SampleLog
+    init(_ transport: StreamTransport, _ log: SampleLog) { self.transport = ObjectIdentifier(transport); self.log = log }
+    func controllerArrival(index: UInt8, activeMask: UInt16, type: UInt8, buttons: UInt32, capabilities: UInt16) -> ControllerDelivery { .accepted }
+    func controller(index: UInt8, activeMask: UInt16, buttons: UInt32, leftTrigger: UInt8, rightTrigger: UInt8,
+                    leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) -> ControllerDelivery {
+        log.values.append(.init(transport: transport, index: index, activeMask: activeMask,
+                                wire: .init(buttons: buttons, leftTrigger: leftTrigger, rightTrigger: rightTrigger,
+                                            leftX: leftX, leftY: leftY, rightX: rightX, rightY: rightY)))
+        return .accepted
+    }
+    func controllerTouch(index: UInt8, phase: UInt8, pad: UInt8, finger: UInt32, x: Float, y: Float, pressure: Float) -> ControllerDelivery { .accepted }
+    func controllerMotion(index: UInt8, sensor: MotionSensor, x: Float, y: Float, z: Float) -> ControllerDelivery { .accepted }
+    func controllerBattery(index: UInt8, state: ControllerBatteryState, percent: UInt8?) -> ControllerDelivery { .accepted }
+    func steamControllerAttributes(index: UInt8, _ attributes: SteamControllerAttributes) -> ControllerDelivery { .accepted }
 }
 
 @MainActor private final class ControllerList {
@@ -342,9 +444,3 @@ private final class SteamHomeOnlyController: GCController {
     override var extendedGamepad: GCExtendedGamepad? { nil }
 }
 #endif
-
-private final class SteamNamedController: GCController {
-    private let source = GCController.withExtendedGamepad()
-    override var vendorName: String? { "Steam Controller" }
-    override var extendedGamepad: GCExtendedGamepad? { source.extendedGamepad }
-}

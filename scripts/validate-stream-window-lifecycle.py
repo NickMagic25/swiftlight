@@ -28,11 +28,16 @@ def main():
     controller = re.sub(r"\bNSWindow\b", "FixtureWindow", controller)
     controller = re.sub(r"\bNSApplication\b", "FixtureApplication", controller)
     controller = re.sub(r"\bNSWindowDelegate\b", "FixtureWindowDelegate", controller)
-    objects = sorted((build / "SwiftlightCore.build").glob("*.swift.o"))
     description = build / "description.json"
-    if not objects or not description.is_file():
+    if not description.is_file():
         parser.error("Build Swiftlight first, or select its debug binary directory")
     commands = json.loads(description.read_text())["swiftCommands"]
+    # Link the objects the build describes for SwiftlightCore's current sources and
+    # its controller-value dependency; a stale object from a moved file is ignored.
+    objects = [path for key, value in commands.items()
+               if key.startswith(("C.SwiftlightCore-", "C.MoonlightControllerCore-")) for path in value["objects"]]
+    if not objects:
+        parser.error("Build Swiftlight first, or select its debug binary directory")
     arguments = next(value["otherArguments"] for key, value in commands.items()
                      if key.startswith("C.SwiftlightCore-"))
     target = arguments[arguments.index("-target") + 1]

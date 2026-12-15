@@ -107,6 +107,15 @@ final class RumbleDiagnostics: @unchecked Sendable {
         }
     }
 
+    /// A GameController haptics route outcome reported by the controller package: a refused
+    /// route with its CoreHaptics error code, or the route effects now play through. These are
+    /// bounded per controller attachment, so each is logged as it happens.
+    func haptics(slot: UInt8, route: Int, failureCode: Int?) {
+        guard enabled else { return }
+        emit(failureCode.map { "slot \(slot) GameController haptics route \(route) failed: CoreHaptics code \($0)" }
+             ?? "slot \(slot) GameController haptics now play through route \(route)")
+    }
+
     private func update(_ change: (inout [SlotCounts]) -> Void) {
         lock.lock()
         change(&window)

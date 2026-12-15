@@ -63,7 +63,14 @@ enum { SF_STAGE = 1, SF_STARTED, SF_TERMINATED, SF_FAILED, SF_QUALITY, SF_HDR, S
        // a = controller, b = motion type (1 accel, 2 gyro), c = requested rate in Hz (0 stops).
        SF_MOTION_STATE,
        // Payload events (Vibepollo Steam Controller extension): a bounded borrowed byte copy.
-       SF_STEAM_HAPTIC, SF_STEAM_SETTINGS };
+       SF_STEAM_HAPTIC, SF_STEAM_SETTINGS,
+       // a = controller, b = left trigger motor, c = right trigger motor (0...65535; both 0 stops).
+       SF_RUMBLE_TRIGGERS,
+       // a = controller, b = 0xRRGGBB light color.
+       SF_CONTROLLER_LED,
+       // Payload event: command = DS_EFFECT_* validity flags (0x04 right, 0x08 left), bytes =
+       // left type, left 10-byte payload, right type, right 10-byte payload (22 bytes).
+       SF_ADAPTIVE_TRIGGERS };
 typedef struct {
     int (*setup)(void *context, const SFVideoDescription *description);
     // Called on the serialized pull worker. Bytes are borrowed until return.

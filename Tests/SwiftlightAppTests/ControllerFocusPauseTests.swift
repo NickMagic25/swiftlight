@@ -4,6 +4,8 @@ import Testing
 import SwiftlightCore
 import SwiftlightTransport
 @testable import SwiftlightApp
+import MoonlightControllerCore
+import MoonlightAppleControllers
 
 /// The user-reported focus bug: losing focus must pause input, not detach the stream's
 /// controller. Drives the real ControllerHub with a fake native Steam source and records every
@@ -12,8 +14,7 @@ import SwiftlightTransport
     @Test func focusPauseKeepsTheNativeSteamControllerAttachedUntilTheStreamEnds() async throws {
         let host = HostRecorder()
         let source = FakeNativeSource()
-        let hub = ControllerHub(controllerProvider: { [] }, controllerSender: { _, _, _, _ in },
-                                nativeSourceFactory: { _, publish in source.publish = publish; return source },
+        let hub = ControllerHub(controllerProvider: { [] },       nativeSourceFactory: { _, publish in source.publish = publish; return source },
                                 output: { _ in host }, inputAvailable: { _ in true })
         let transport = try makeTransport()
         hub.start(transport: transport)
@@ -80,11 +81,37 @@ import SwiftlightTransport
         #expect(host.frames.filter { $0.mask == 0 }.count == 1)
     }
 
+    // The host projection stays in the app: the selected profile decides the family and the
+    // GameStream capability bits a native Steam Controller arrives with.
+    @Test(arguments: MacControllerProfile.allCases)
+    func nativeArrivalAdvertisesTheProfilesFamilyAndCapabilities(profile: MacControllerProfile) async throws {
+        for link in [SteamControllerAttributes.Transport.usb, .puck, .bluetooth] {
+            let host = HostRecorder(), source = FakeNativeSource()
+            let hub = ControllerHub(controllerProvider: { [] },
+                                    nativeSourceFactory: { _, publish in source.publish = publish; return source },
+                                    output: { _ in host }, inputAvailable: { _ in true })
+            hub.start(transport: try makeTransport(), profile: profile)
+            source.send(.connected(1, NativeSteamControllerLink(transport: link)))
+            source.send(.input(1, try report()))
+            await drainMain()
+            let family = profile.family(for: .steam)
+            // Steam: 0x170b controls + 0x30 motion + 0x40 battery + 0x800 native haptics +
+            // 0x4000 attributes, and the 0x2000 settings relay on Bluetooth LE only.
+            let expected: UInt16 = switch family {
+            case .steam: link == .bluetooth ? 0x7f7b : 0x5f7b
+            case .playStation: 0x7b
+            default: 3
+            }
+            let arrival = try #require(host.arrivals.first)
+            #expect(arrival.type == family.rawValue && arrival.capabilities == expected, "\(profile) over \(link)")
+            hub.stop()
+        }
+    }
+
     @Test func aControllerArrivingWhilePausedWaitsForResume() async throws {
         let host = HostRecorder()
         let source = FakeNativeSource()
-        let hub = ControllerHub(controllerProvider: { [] }, controllerSender: { _, _, _, _ in },
-                                nativeSourceFactory: { _, publish in source.publish = publish; return source },
+        let hub = ControllerHub(controllerProvider: { [] },       nativeSourceFactory: { _, publish in source.publish = publish; return source },
                                 output: { _ in host }, inputAvailable: { _ in true })
         let transport = try makeTransport()
         hub.start(transport: transport)
@@ -106,8 +133,7 @@ import SwiftlightTransport
     @Test func nativeEventsQueuedAcrossPauseAndResumeAreNotGameplayInput() async throws {
         let host = HostRecorder()
         let source = FakeNativeSource()
-        let hub = ControllerHub(controllerProvider: { [] }, controllerSender: { _, _, _, _ in },
-                                nativeSourceFactory: { _, publish in source.publish = publish; return source },
+        let hub = ControllerHub(controllerProvider: { [] },       nativeSourceFactory: { _, publish in source.publish = publish; return source },
                                 output: { _ in host }, inputAvailable: { _ in true })
         let transport = try makeTransport()
         hub.start(transport: transport)
@@ -150,8 +176,7 @@ import SwiftlightTransport
     @Test func rejectedPauseZeroIsRetriedWhilePaused() async throws {
         let host = HostRecorder()
         let source = FakeNativeSource()
-        let hub = ControllerHub(controllerProvider: { [] }, controllerSender: { _, _, _, _ in },
-                                nativeSourceFactory: { _, publish in source.publish = publish; return source },
+        let hub = ControllerHub(controllerProvider: { [] },       nativeSourceFactory: { _, publish in source.publish = publish; return source },
                                 output: { _ in host }, inputAvailable: { _ in true })
         let transport = try makeTransport()
         hub.start(transport: transport)
@@ -191,8 +216,7 @@ import SwiftlightTransport
     @Test func exhaustedPauseNeutralizationFailsTheStreamOnce() async throws {
         final class Bridge { var owes = false; var releases = 0 }
         func make(_ host: HostRecorder, _ source: FakeNativeSource, _ bridge: Bridge) -> ControllerHub {
-            ControllerHub(controllerProvider: { [] }, controllerSender: { _, _, _, _ in },
-                          nativeSourceFactory: { _, publish in source.publish = publish; return source },
+            ControllerHub(controllerProvider: { [] }, nativeSourceFactory: { _, publish in source.publish = publish; return source },
                           output: { _ in host }, inputAvailable: { _ in true },
                           releaseInputs: { _ in bridge.releases += 1; return !bridge.owes },
                           pausedRetryDelays: [0.01, 0.01, 0.01])
@@ -266,81 +290,14 @@ import SwiftlightTransport
         }
     }
 
-    /// A generic GameController hub with a requested gyro rate at slot 0, driven through the
-    /// hub's real generic delivery and pause paths.
-    private func genericHub(_ host: HostRecorder, _ controller: GCController) -> ControllerHub {
-        ControllerHub(controllerProvider: { [controller] }, controllerSender: { _, _, _, _ in },
-                      nativeSourceFactory: { _, _ in nil }, output: { _ in host }, inputAvailable: { _ in true },
-                      releaseInputs: { _ in true }, pausedRetryDelays: [0.01, 0.01, 0.01])
-    }
-    private func gyroRate(_ hub: ControllerHub) {
-        var gate = MotionRateGate(); gate.setRate(.gyroscope, hz: 1000)
-        hub.motionGates[0] = gate
-    }
-    private func gyro(_ x: Float) -> MotionSample { .init(sensor: .gyroscope, x: x, y: 0, z: 0) }
-
-    // R2 N1: an accepted ordinary gyro zero settles owed generic debt (no failure at the next
-    // pause); a rejected zero or an accelerometer zero does not; same-stream pause debt stays.
-    @Test func anAcceptedOrdinaryGyroZeroSettlesGenericDebt() async throws {
-        let controller = GCController.withExtendedGamepad()
-        let host = HostRecorder(), hub = genericHub(host, controller)
-        let transport = try makeTransport()
-        var failures = 0
-        hub.onInputCleanupFailure(of: transport) { failures += 1 }
-        hub.start(transport: transport); gyroRate(hub)
-        hub.deliverGenericMotion([gyro(3)], index: 0, nowMs: 10)
-        #expect(host.motions.last == .init(index: 0, sensor: .gyroscope, x: 3))
-        host.rejectMotion = true
-        hub.pause()
-        #expect(hub.genericZeroOwed == [0], "pause zero rejected: owed")
-        hub.start(transport: transport)                  // resume before the budget runs out
-        #expect(hub.genericZeroOwed == [0], "debt kept through resume")
-        hub.deliverGenericMotion([gyro(0)], index: 0, nowMs: 20)
-        #expect(hub.genericZeroOwed == [0], "a rejected ordinary zero does not settle it")
-        host.rejectMotion = false
-        hub.deliverGenericMotion([gyro(1)], index: 0, nowMs: 25)
-        #expect(hub.genericZeroOwed == [0], "an accepted moving sample does not settle it")
-        hub.deliverGenericMotion([.init(sensor: .accelerometer, x: 0, y: 0, z: 0)], index: 0, nowMs: 30)
-        #expect(hub.genericZeroOwed == [0], "an accelerometer zero does not settle it")
-        hub.deliverGenericMotion([gyro(0)], index: 0, nowMs: 40)
-        #expect(host.motions.last == .init(index: 0, sensor: .gyroscope, x: 0))
-        #expect(hub.genericZeroOwed.isEmpty, "the accepted ordinary zero settles it")
-        host.rejectMotion = true                         // admission blocked again
-        hub.pause()
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(failures == 0, "no failure for debt that no longer exists")
-        hub.stop()
-    }
-
-    // QA Q4 residual: A's generic debt (its pause zero and its takeover zero both rejected) is
-    // retired when B takes over directly with the same physical controller; B rejects motion
-    // admission and is never failed for A's debt.
-    @Test func previousStreamsGenericDebtNeverFailsAReplacement() async throws {
-        let controller = GCController.withExtendedGamepad()
-        let host = HostRecorder(), hub = genericHub(host, controller)
-        let a = try makeTransport(), b = try makeTransport()
-        var failures = [0, 0]
-        hub.onInputCleanupFailure(of: a) { failures[0] += 1 }
-        hub.start(transport: a); gyroRate(hub)
-        hub.deliverGenericMotion([gyro(3)], index: 0, nowMs: 10)
-        host.rejectMotion = true
-        hub.pause()
-        #expect(hub.genericZeroOwed == [0])
-        hub.onInputCleanupFailure(of: b) { failures[1] += 1 }
-        hub.start(transport: b)                          // direct takeover; A's zero rejected again
-        #expect(host.arrivals.count == 2 && host.arrivals.last?.index == 0, "same controller, same slot on B")
-        #expect(hub.genericZeroOwed.isEmpty, "A's debt retired with A")
-        hub.pause()
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(failures == [0, 0])
-        hub.stop()
-    }
+    // The generic GameController debt oracles (an accepted ordinary gyro zero settles debt; an
+    // admitted accelerometer zero does not; a previous session's debt never fails a replacement)
+    // moved with the code to the package: MoonlightAppleControllersTests/ControllerManagerTests.
 
     // R2 N2: registering a failure handler never keeps a transport alive, even if the hub never
     // started with it (startup failed before attachment).
     @Test func cleanupFailureRegistrationDoesNotRetainTheTransport() throws {
-        let hub = ControllerHub(controllerProvider: { [] }, controllerSender: { _, _, _, _ in },
-                                nativeSourceFactory: { _, _ in nil }, inputAvailable: { _ in true })
+        let hub = ControllerHub(controllerProvider: { [] },       nativeSourceFactory: { _, _ in nil }, inputAvailable: { _ in true })
         weak var released: StreamTransport?
         do {
             let transport = try makeTransport()
@@ -356,16 +313,14 @@ import SwiftlightTransport
         let controller = GCController.withExtendedGamepad()
         var connected = [controller]
         let host = HostRecorder()
-        var sent: [HostRecorder.Frame] = []
-        let hub = ControllerHub(controllerProvider: { connected }, controllerSender: { _, index, mask, input in
-            sent.append(.init(index: index, mask: mask, buttons: input.buttons.rawValue))
-        }, nativeSourceFactory: { _, _ in nil }, output: { _ in host }, inputAvailable: { _ in true })
+        let hub = ControllerHub(controllerProvider: { connected }, nativeSourceFactory: { _, _ in nil },
+                                output: { _ in host }, inputAvailable: { _ in true })
         let transport = try makeTransport()
         hub.start(transport: transport)
         hub.pause()
         connected = []
         NotificationCenter.default.post(name: .GCControllerDidDisconnect, object: controller)
-        #expect(sent.last == .init(index: 0, mask: 0, buttons: 0), "the host hears the removal while paused")
+        #expect(host.frames.last == .init(index: 0, mask: 0, buttons: 0), "the host hears the removal while paused")
         hub.start(transport: transport)
         hub.stop()
     }
@@ -374,30 +329,28 @@ import SwiftlightTransport
         let controller = GCController.withExtendedGamepad()
         let pad = try #require(controller.extendedGamepad)
         let host = HostRecorder()
-        var sent: [HostRecorder.Frame] = []
-        let hub = ControllerHub(controllerProvider: { [controller] }, controllerSender: { _, index, mask, input in
-            sent.append(.init(index: index, mask: mask, buttons: input.buttons.rawValue))
-        }, nativeSourceFactory: { _, _ in nil }, output: { _ in host }, inputAvailable: { _ in true })
+        let hub = ControllerHub(controllerProvider: { [controller] }, nativeSourceFactory: { _, _ in nil },
+                                output: { _ in host }, inputAvailable: { _ in true })
         let transport = try makeTransport()
         hub.start(transport: transport)
         #expect(host.arrivals.count == 1)
         press(pad.buttonA, 1, pad)
-        #expect(sent.last?.buttons == ControllerButtons.a.rawValue)
+        #expect(host.frames.last?.buttons == ControllerButtons.a.rawValue)
 
         hub.pause()
-        #expect(sent.last == .init(index: 0, mask: 1, buttons: 0), "neutral, still attached")
-        let count = sent.count
+        #expect(host.frames.last == .init(index: 0, mask: 1, buttons: 0), "neutral, still attached")
+        let count = host.frames.count
         press(pad.buttonB, 1, pad)
-        #expect(sent.count == count, "no gameplay input while paused")
+        #expect(host.frames.count == count, "no gameplay input while paused")
 
         hub.start(transport: transport)
         #expect(host.arrivals.count == 1, "no second arrival")
         press(pad.buttonB, 1, pad)
-        #expect(sent.last?.buttons == 0, "A and B were held through the pause")
+        #expect(host.frames.last?.buttons == 0, "A and B were held through the pause")
         press(pad.buttonA, 0, pad)
         press(pad.buttonA, 1, pad)
-        #expect(sent.last?.buttons == ControllerButtons.a.rawValue)
-        #expect(!sent.contains { $0.mask == 0 })
+        #expect(host.frames.last?.buttons == ControllerButtons.a.rawValue)
+        #expect(!host.frames.contains { $0.mask == 0 })
         hub.stop()
     }
 
@@ -446,7 +399,7 @@ private final class FakeNativeSource: NativeSteamControllerSource, @unchecked Se
         publish?(event)
     }
     func start() { starts += 1 }
-    func stop() { stops += 1 }
+    func stop(completion: @escaping @Sendable () -> Void) { stops += 1; completion() }
     func rumble(id: UInt64, low: UInt16, high: UInt16) {}
     func haptic(id: UInt64, report: [UInt8]) {}
     func hostSettings(id: UInt64, command: UInt8, triples: [UInt8]) {}
@@ -467,22 +420,22 @@ private final class HostRecorder: SteamControllerOutput {
     var sticks: [Int16] = []
     var batteries = 0
     var rejectMotion = false
-    func controllerArrival(index: UInt8, activeMask: UInt16, type: UInt8, buttons: UInt32, capabilities: UInt16) -> Bool {
-        arrivals.append(.init(index: index, mask: activeMask, type: type, capabilities: capabilities)); return true
+    func controllerArrival(index: UInt8, activeMask: UInt16, type: UInt8, buttons: UInt32, capabilities: UInt16) -> ControllerDelivery {
+        arrivals.append(.init(index: index, mask: activeMask, type: type, capabilities: capabilities)); return .accepted
     }
     func controller(index: UInt8, activeMask: UInt16, buttons: UInt32, leftTrigger: UInt8, rightTrigger: UInt8,
-                    leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) {
-        frames.append(.init(index: index, mask: activeMask, buttons: buttons)); sticks.append(leftX)
+                    leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) -> ControllerDelivery {
+        frames.append(.init(index: index, mask: activeMask, buttons: buttons)); sticks.append(leftX); return .accepted
     }
-    func controllerTouch(index: UInt8, phase: UInt8, pad: UInt8, finger: UInt32, x: Float, y: Float, pressure: Float) -> Bool {
-        touches.append(.init(index: index, phase: phase, pad: pad)); return true
+    func controllerTouch(index: UInt8, phase: UInt8, pad: UInt8, finger: UInt32, x: Float, y: Float, pressure: Float) -> ControllerDelivery {
+        touches.append(.init(index: index, phase: phase, pad: pad)); return .accepted
     }
-    func controllerMotion(index: UInt8, sensor: MotionSensor, x: Float, y: Float, z: Float) -> Bool {
-        guard !rejectMotion else { return false }
-        motions.append(.init(index: index, sensor: sensor, x: x)); return true
+    func controllerMotion(index: UInt8, sensor: MotionSensor, x: Float, y: Float, z: Float) -> ControllerDelivery {
+        guard !rejectMotion else { return .blocked }   // the bounded input queue is full
+        motions.append(.init(index: index, sensor: sensor, x: x)); return .accepted
     }
-    func controllerBattery(index: UInt8, state: ControllerBatteryState, percent: UInt8?) -> Bool { batteries += 1; return true }
-    func steamControllerAttributes(index: UInt8, _ attributes: SteamControllerAttributes) -> Bool { true }
+    func controllerBattery(index: UInt8, state: ControllerBatteryState, percent: UInt8?) -> ControllerDelivery { batteries += 1; return .accepted }
+    func steamControllerAttributes(index: UInt8, _ attributes: SteamControllerAttributes) -> ControllerDelivery { .accepted }
 }
 
 // MARK: Resume baseline through real native sources (R2 C1, QA Q2/Q3)
@@ -503,7 +456,7 @@ private final class SourceShim: NativeSteamControllerSource, @unchecked Sendable
     var resumes: [UInt64] = []
     init(resume: @escaping (UInt64) -> Void) { self.resume = resume }
     func start() {}
-    func stop() {}
+    func stop(completion: @escaping @Sendable () -> Void) { completion() }
     func rumble(id: UInt64, low: UInt16, high: UInt16) {}
     func haptic(id: UInt64, report: [UInt8]) {}
     func hostSettings(id: UInt64, command: UInt8, triples: [UInt8]) {}
@@ -525,7 +478,7 @@ private final class BLEDevice: BaselineDevice, @unchecked Sendable {
     lazy var shim = SourceShim { [unowned self] epoch in self.queue.async { self.link?.resumeInput(epoch: epoch) } }
     var source: any NativeSteamControllerSource { shim }
     func attach(_ publish: @escaping @Sendable (NativeSteamControllerEvent) -> Void) {
-        queue.sync { link = SteamControllerBLELink(connectionID: 7, gatt: gatt, now: 0, publish: publish) }
+        queue.sync { link = SteamControllerBLELink(connectionID: 7, gatt: gatt, now: 0) { publish(NativeSteamControllerEvent($0)) } }
     }
     func send(_ report: [UInt8]) {
         queue.async { [self] in now += 0.004; link?.notified(reportID: 0x45, payload: Array(report.dropFirst()), now: now) }
@@ -575,8 +528,7 @@ private final class MacDevice: BaselineDevice, @unchecked Sendable {
     private func rig(_ make: () -> any BaselineDevice) throws -> Rig {
         let host = HostRecorder(), device = make()
         let box = PublishBox()
-        let hub = ControllerHub(controllerProvider: { [] }, controllerSender: { _, _, _, _ in },
-                                nativeSourceFactory: { _, publish in device.attach(publish); box.publish = publish; return device.source },
+        let hub = ControllerHub(controllerProvider: { [] },       nativeSourceFactory: { _, publish in device.attach(publish); box.publish = publish; return device.source },
                                 output: { _ in host }, inputAvailable: { _ in true })
         let transport = try makeTransport()
         hub.start(transport: transport)

@@ -4,6 +4,8 @@ import GameController
 import SwiftUI
 import SwiftlightCore
 import UIKit
+import MoonlightControllerCore
+import MoonlightAppleControllers
 
 /// Settings → Controllers (slice02 proof/mobile-controller-flow.md). The connection row is live;
 /// the host preference is staged with the sheet's Save/Cancel.
@@ -216,7 +218,7 @@ struct SteamControllerPage: View {
 
     /// An actual GameController input route for the Steam Controller, not mere device presence.
     @MainActor static func gameControllerRouteAvailable() -> Bool {
-        GCController.controllers().contains { ControllerHub.isSteam($0) && $0.extendedGamepad != nil }
+        GCController.controllers().contains { GameControllerDevices.isSteamController($0) && $0.extendedGamepad != nil }
     }
 
     static var gameControllerChanges: AnyPublisher<Void, Never> {
