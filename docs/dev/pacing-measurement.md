@@ -59,12 +59,16 @@ its intended per-frame schedule and allowance separately from RTP.
 
 ## Explicit local debug capture
 
-Capture is disabled by default and unavailable in Release. Set environment variables
-on the existing Debug launch configuration; they do not persist Settings:
+Capture is disabled by default and unavailable in ordinary Release. The separately
+prepared optimized benchmark build is another explicit opt-in; see
+[portable capture preparation](pacing-benchmark-kit.md) and the
+[standalone analyzer interface](pacing-analyzer-interface.md). Set environment
+variables on the selected prepared or Debug launch configuration; they do not persist Settings:
 
 | Variable | Meaning |
 | --- | --- |
 | `SWIFTLIGHT_PACING_CAPTURE=1` | Enable one bounded whole-run capture for this session. |
+| `SWIFTLIGHT_PACING_PROFILE=benchmark240-v1` | Select the larger finite whole-run profile. Omit this variable for the legacy Debug/default budgets; unsupported profile values fail closed. The optimized capture build is still an explicit preparation step. |
 | `SWIFTLIGHT_PACING_DISPLAY_CASE` | `externalAdaptiveSyncMac`, `macBookProMotion`, `iPadPro`, or `iPhoneProMotion`. Unspecified is `unclassified`, which cannot support a case decision. |
 | `SWIFTLIGHT_PACING_REFERENCE` | `continuous`, `quantized`, or `intentionallyRetimed`; unspecified is unavailable. Existing modes do not supply an intentional retiming schedule. |
 | `SWIFTLIGHT_PACING_SLOT_SECONDS` | For a quantized reference, an independently established feasible slot period in seconds. Do not substitute requested/max FPS for an observation. |
@@ -72,6 +76,21 @@ on the existing Debug launch configuration; they do not persist Settings:
 | `SWIFTLIGHT_PACING_REFERENCE_FEASIBLE=1` | Explicitly attest that the chosen reference was established before comparing modes. This flag alone is not measurement or physical proof. |
 | `SWIFTLIGHT_PACING_RUN_KIND` | `steady`, `transition`, or `variableSource`; default `steady`. |
 | `SWIFTLIGHT_PACING_REPETITION` | Repetition1–3. |
+
+Set display case, run kind, repetition and reference **for each launch**; the enable
+flags alone default to unclassified/unavailable/infeasible/repetition1. Import mode,
+display case and repetition must match the actual capture plan. See the complete
+[per-trial launch and import guide](pacing-capture-app.md#enable-and-collect-one-whole-run).
+This version supplies no independent reference-calibration procedure. Unless the
+owner already has separately justified reference evidence for this device/display
+and source rate, leave feasibility false. For otherwise valid, in-range captures,
+each trial reports `unavailableReference`, zero eligible seconds and an incomplete
+window. Once other comparison prerequisites
+are met, the campaign currently returns aggregate `defer` / `incompatibleRuns`
+because no eligible fitted-period cohort exists; missing metadata or condition
+failures can produce different aggregate reasons. Per-trial below-target reasons follow from missing eligible evidence,
+not measured performance against a feasible reference. Neither this same capture's
+fitted cadence nor a model's maximum refresh rate justifies setting the feasible flag.
 
 Use the existing pacing selection for each trial. The observed native mode is
 recorded; changing it after presentation has begun stops the capture. Mac uses the
@@ -81,7 +100,7 @@ instead of concatenating its old20/30/40-second checkpoints. Both freeze values
 before native teardown. A live prefix export is descriptive, not a finished run.
 No upload, new visible setting, overlay or per-frame SwiftUI publication is added.
 
-Every store has a declared bound: at most65,536 frames, pending joins, dedup keys,
+The legacy/default profile has a declared bound: at most65,536 frames, pending joins, dedup keys,
 presentation attempts and combined metadata/exclusion entries,65,537 one-second bins,
 and1,200 seconds. At any bound, all storage stops and the prefix is flagged. Repeats
 consume presentation-attempt capacity. The replay tool reports actual Swift value
@@ -89,8 +108,16 @@ strides and array payload bytes, not a guessed resident-memory footprint; dictio
 allocator and app capture overhead still need separate measurement.
 
 At120fps,120 seconds of warmup plus300 scored seconds uses50,400 source records.
-At240fps it needs100,800, which cannot fit the current budget: that capture must
+At240fps it needs100,800, which cannot fit the legacy budget: that capture must
 Defer. Do not shorten the denominator or overwrite a ring to call it complete.
+
+The explicit `benchmark240-v1` profile instead permits262,144 source/pending/dedup
+records,524,288 attempts,65,536 combined metadata/exclusion entries,901 aggregate
+bins and900 seconds. The complete prescribed trial, including warmup, exclusions
+and boundary padding, must fit all of these limits. Repeats consume attempts. A
+cap still freezes the prefix and makes the run incomplete; it never combines
+independently warmed chunks. This profile's capacity is a software bound, not a
+measurement of capture overhead or available device memory.
 
 The capture contains bounded scalar frame/timing and display/power/thermal facts.
 It adds no host address, saved-host identity, app name, pairing material, input event
@@ -123,6 +150,13 @@ To analyze a local raw capture or its Mac/mobile diagnostics envelope:
 python3 scripts/replay-pacing.py --input capture.json --output artifacts/pacing/analysis.json
 ```
 
+The legacy replay command has a128MiB input limit. Prepared high-FPS campaigns use
+the standalone `pacing-analyzer` instead, with its declared finite input limit and
+executable/source identity. It runs without Swift, Xcode or a source checkout at
+measurement time on a compatible Mac. Campaign matching adds explicit machine,
+display, fixed-condition and prepared-app identities while retaining the same
+production evaluation/comparison code and unknown/Defer rules.
+
 The evaluator retains complete eligible windows and the union of overlapping
 exclusions. Operational comparisons require300 eligible scored seconds for every
 steady repetition, or120 eligible seconds in every prescribed transition phase
@@ -139,9 +173,14 @@ conditions must agree across the
 compared modes and repetitions. Recorded range, granularity, maximum FPS, drawable
 count and fullscreen contradictions force Defer; missing fields stay unavailable
 and cannot bridge two contradictory known observations. Existing-mode success can Drop
-the need for S2; demonstrated baseline failure plus complete experimental score,
-coverage and baseline-relative latency evidence can recommend Build. That result
-does not authorize an app default change or establish physical VRR.
+the need for the proposed source-paced owner: one existing mode must pass all three
+complete matched repetitions. Defer means insufficient/incompatible evidence,
+including unavailable reference or missing experimental trials. Build additionally
+requires both existing baselines to fail consistently, three passing complete
+experimentalSourcePaced repetitions and baseline-relative latency evidence. The app
+has only immediate/display-link settings, so a real Build result is unreachable in
+this version; the synthetic Build fixture is only a software control. No disposition
+authorizes an app default change or establishes physical VRR.
 
 ## Four-display final handoff
 
@@ -156,7 +195,11 @@ software replay or SDK builds:
 | iPad Pro | Actual achieved rates and inferred slots for the chosen device/OS, display route/Stage Manager and power/thermal state. Maximum FPS is not an achieved rate. |
 | iPhone ProMotion | Same, plus applicable high-refresh declaration and Low Power state. Keep this result separate from iPad. |
 
-On each case compare existing immediate and display-link modes first: same host,
+Use one campaign per device, display **and source rate**, with the same run kind,
+reference and fixed conditions. Each mode/repetition tuple occurs only once. Keep
+variable-source patterns and transition protocols in separate campaigns; do not
+pool the 60fps/120fps/off-divisor trials. On each case compare existing immediate
+and display-link modes first: same host,
 scene, codec, resolution, bitrate, HDR, route, AC/Low Power/thermal conditions; HUD off;
 alternate mode order;120s warmup plus300 eligible seconds, three repetitions at60,
 120 and an off-divisor source rate, plus variable-source analysis. Plan finite budgets
@@ -164,6 +207,11 @@ before launching. Extend the wall time for interval-boundary padding as well as
 exclusions; exactly seven wall-clock minutes can leave less than300 seconds of
 eligible cadence pairs. Capture-on/off overhead is an additional matched check; portable
 replay does not measure app/render overhead.
+
+Matching conditions alone are insufficient: recorded Low Power Mode on or a
+nonnominal thermal state forces Defer, even when it matches across trials.
+Recorded fullscreen false also forces Defer for Mac cases. Leave unavailable
+observations unavailable rather than inventing nominal values.
 
 For60→120→60, extend each wall-time phase for settling/exclusions and require every
 recovery observation plus120 eligible seconds per phase. Keep cold versus warm

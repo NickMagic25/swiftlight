@@ -299,11 +299,21 @@ and comparison rules are in [mobile debug captures](stream-latency-debugging.md#
 
 ## Explicit whole-run pacing captures
 
-An explicit Debug trial with `SWIFTLIGHT_PACING_CAPTURE=1` adds an optional
+An explicit Debug or separately prepared optimized benchmark trial with
+`SWIFTLIGHT_PACING_CAPTURE=1` adds an optional
 `pacingCapture` object to the Mac report or mobile terminal debug file. Its inner
-schema is1; the enclosing report stays at additive schema5. Release and ordinary
+schema is1; the enclosing report stays at additive schema5. Ordinary Release and ordinary
 launches omit it. Mobile's pacing trial writes one terminal capture rather than
 combining the independent20/30/40-second latency checkpoints.
+
+Optimized collection requires the explicit `SWIFTLIGHT_BENCHMARK_CAPTURE` build
+condition; setting an environment variable in ordinary Release does not enable it.
+The opt-in `benchmark240-v1` profile increases declared finite capacities without
+changing frame/clock/outcome semantics or overwriting history. Prepared app and
+analyzer manifests record toolchain, source and executable identities; campaign
+metadata joins those identities and declared matching conditions to immutable
+capture bytes. Preparation, capture overhead and real display acceptance remain
+separate; see [portable capture preparation](pacing-benchmark-kit.md).
 
 This object records declared case/reference/run/budgets, bounded source-frame and
 presentation-attempt scalars, runtime display/power/thermal events, exclusions,

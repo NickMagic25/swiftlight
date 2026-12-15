@@ -8,7 +8,29 @@ final class PacingDiagnosticsTests: XCTestCase {
         XCTAssertNil(StreamPacingDiagnostics.plan(environment: ["SWIFTLIGHT_PACING_CAPTURE": "true"]))
         XCTAssertNil(StreamPacingDiagnostics.plan(environment: ["SWIFTLIGHT_PACING_CAPTURE": "0"]))
     }
-    #if DEBUG
+    #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
+    func testExplicitBenchmarkProfileUsesTheExactVersionedCoreBudget() throws {
+        let plan = try XCTUnwrap(StreamPacingDiagnostics.configuration(environment: [
+            "SWIFTLIGHT_PACING_CAPTURE": "1", "SWIFTLIGHT_PACING_PROFILE": "benchmark240-v1"
+        ]))
+        let expected = PacingCaptureBudgets.benchmark240V1
+        XCTAssertEqual(plan.budgets.frameRecords, expected.frameRecords)
+        XCTAssertEqual(plan.budgets.pendingJoins, expected.pendingJoins)
+        XCTAssertEqual(plan.budgets.dedupKeys, expected.dedupKeys)
+        XCTAssertEqual(plan.budgets.presentationAttempts, expected.presentationAttempts)
+        XCTAssertEqual(plan.budgets.metadataEntries, expected.metadataEntries)
+        XCTAssertEqual(plan.budgets.aggregateBins, expected.aggregateBins)
+        XCTAssertEqual(plan.budgets.maximumDurationSeconds, expected.maximumDurationSeconds)
+    }
+    func testUnknownOrEmptyProfileDoesNotSilentlyUseDefaultBudgets() {
+        for profile in ["", "benchmark240-v2", "benchmark240-v1 ", "Benchmark240-v1"] {
+            let environment = ["SWIFTLIGHT_PACING_CAPTURE": "1", "SWIFTLIGHT_PACING_PROFILE": profile]
+            XCTAssertThrowsError(try StreamPacingDiagnostics.configuration(environment: environment)) {
+                XCTAssertEqual($0 as? StreamPacingDiagnostics.ConfigurationError, .unsupportedProfile)
+            }
+            XCTAssertNil(StreamPacingDiagnostics.plan(environment: environment))
+        }
+    }
     func testExplicitTrialDoesNotInventDisplayOrReferenceEvidence() throws {
         let plan = try XCTUnwrap(StreamPacingDiagnostics.plan(environment: ["SWIFTLIGHT_PACING_CAPTURE": "1"]))
         XCTAssertEqual(plan.displayCase, .unclassified)
@@ -55,6 +77,13 @@ final class PacingDiagnosticsTests: XCTestCase {
         XCTAssertEqual(plan.kind, .transition)
         XCTAssertEqual(plan.requiredEligibleSeconds, 120)
         XCTAssertEqual(plan.repetition, 3)
+    }
+    #else
+    func testOrdinaryReleaseCannotEnableCaptureThroughRuntimeFlags() {
+        XCTAssertNil(StreamPacingDiagnostics.plan(environment: ["SWIFTLIGHT_PACING_CAPTURE": "1"]))
+        XCTAssertNil(StreamPacingDiagnostics.plan(environment: [
+            "SWIFTLIGHT_PACING_CAPTURE": "1", "SWIFTLIGHT_PACING_PROFILE": "benchmark240-v1"
+        ]))
     }
     #endif
 }

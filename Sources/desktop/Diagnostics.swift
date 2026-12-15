@@ -54,17 +54,25 @@ extension ClientModel {
         _ = pipeline?.pacingCapture(finish: true)
         do {
             let data = try diagnosticsData(); lastStreamDiagnostics = data
-            #if DEBUG
+            #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
             // A debug run retains every completed attempt for repeatable comparisons.
-            // Write once after capture, never on a media callback or during measurement.
-            do {
-                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftlightLatency", isDirectory: true)
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let filename = "stream-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).json"
-                try data.write(to: directory.appendingPathComponent(filename), options: .atomic)
-            } catch {
-                // A local debug-file failure must not discard the normal in-memory export.
-                message = "Automatic debug capture could not be saved. Export Last Stream Diagnostics is still available."
+            // Optimized collection requires both its compile flag and a valid runtime
+            // capture plan. Write once after freezing, never on a media callback.
+            #if DEBUG
+            let retainLocalCapture = true
+            #else
+            let retainLocalCapture = pipeline?.pacingRecorder != nil
+            #endif
+            if retainLocalCapture {
+                do {
+                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftlightLatency", isDirectory: true)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let filename = "stream-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).json"
+                    try data.write(to: directory.appendingPathComponent(filename), options: .atomic)
+                } catch {
+                    // A local file failure must not discard the normal in-memory export.
+                    message = "Automatic local capture could not be saved. Export Last Stream Diagnostics is still available."
+                }
             }
             #endif
         }
