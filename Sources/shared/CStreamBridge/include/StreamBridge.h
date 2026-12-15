@@ -164,6 +164,9 @@ typedef struct {
     uint64_t audio_queued_frames, audio_underrun_frames, audio_overrun_frames;
     char local_address[128], interface_name[64];
     SFVideoTransportStatistics video;
+    // Video socket SO_RCVBUF: bytes requested at bind and the size the platform granted
+    // (read back with getsockopt). Zero when unavailable.
+    int32_t receive_buffer_requested_bytes, receive_buffer_granted_bytes;
 } SFTransportDiagnostics;
 bool sf_stream_diagnostics(SFStream *stream, SFTransportDiagnostics *diagnostics);
 const char *sf_stream_launch_query(void);

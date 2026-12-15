@@ -1,0 +1,361 @@
+import Foundation
+import CStreamBridge
+// Source-generated bodies are exact; unrelated framework owners below are inert.
+__TRANSPORT_TYPES__
+__VIDEO_TYPES__
+__DESKTOP_TYPE__
+__MOBILE_TYPE__
+__MOBILE_METADATA__
+struct mav_result { let rawValue: UInt32 }
+func mav_result_string(_ result: mav_result) -> UnsafePointer<CChar> {
+    fatalError("Native failure descriptions are outside this export schema probe")
+}
+func CACurrentMediaTime() -> Double { 100 }
+@_silgen_name("probe_set") func probeSet(_ ok: Int32, _ requested: Int32, _ granted: Int32)
+
+// Unrelated app/Core values are inert Encodable stubs. Video Codable declarations
+// above come from production source. Native transport admission,
+// AppKit/UIKit, pipeline, socket and disk APIs are never constructed or invoked.
+struct StreamSettings: Codable, Sendable {}
+struct StreamStatisticsPreferences: Codable, Sendable {}
+struct DecodedColorDiagnostics: Codable, Sendable {}
+struct PresentationRuntimeDiagnostics: Codable, Sendable {}
+struct StreamRenderOptions: Codable, Sendable {}
+struct StreamTimingSummary: Codable, Sendable {
+    let sampleCount: Int; let minimum, maximum, average: Double
+}
+struct StreamStatisticsSnapshot: Codable, Sendable {
+    var networkLostFrames: UInt64? = nil, totalNetworkFrames: UInt64? = nil
+    var networkJitterMilliseconds: Double? = nil
+    var hostProcessing: StreamTimingSummary? = nil, decodeTime: StreamTimingSummary? = nil
+    var firstPacketToPresentation: StreamTimingSummary? = nil
+    var currentFirstPacketToPresentationMilliseconds: Double? = nil
+    var hostProcessingAndClientPresentation: StreamTimingSummary? = nil
+    var receivedFramesPerSecond: Double? = nil, networkRoundTrip: StreamTimingSummary? = nil
+}
+struct StreamDiagnosticTimeline: Codable, Sendable {
+    var outcome: String? = nil
+    mutating func record(_ stream: StreamStatisticsSnapshot, phase: String, uptime: Double) {}
+    mutating func finish(_ stream: StreamStatisticsSnapshot, outcome: String, endedAt: Date = Date()) { self.outcome = outcome }
+}
+struct StreamRequest { struct Size { let width = 1, height = 1 }; let size = Size(); let fps = 1, bitrateKbps = 1 }
+final class StreamingPipeline {
+    var refreshPresentationDiagnostics: (() -> Void)? = nil
+    var statistics: DecoderStatistics? = nil, renderStatistics: RenderStatistics? = nil
+    var decodedColorDiagnostics: DecodedColorDiagnostics? = nil
+    var presentationDiagnostics: PresentationRuntimeDiagnostics? = nil
+    var renderOptions: StreamRenderOptions? = nil
+    var decodedDetail = "synthetic"
+}
+enum ProcessInfo {
+    struct Info { let systemUptime = 100.0, operatingSystemVersionString = "synthetic-os"; let isLowPowerModeEnabled = false }
+    static let processInfo = Info()
+}
+enum Bundle {
+    struct Info { func object(forInfoDictionaryKey: String) -> Any? { nil } }
+    static let main = Info()
+}
+enum UIDevice {
+    enum Idiom { case pad }; struct Device { let userInterfaceIdiom = Idiom.pad }
+    static let current = Device()
+}
+final class StreamTransport {
+    let pointer = OpaquePointer(bitPattern: 1)!
+__MAPPING__
+}
+final class ClientModel {
+    struct Phase { let rawValue = "synthetic-ended" }; struct State { let phase = Phase() }
+    var state = State(), streamDetail = "synthetic-request", decodedDetail = "Unavailable", powerDetail = "synthetic"
+    var transport: StreamTransport? = StreamTransport(), pipeline: StreamingPipeline? = nil
+    var diagnosticSettings: StreamSettings? = nil, diagnosticFailure: String? = nil
+    var diagnosticTimeline: StreamDiagnosticTimeline? = StreamDiagnosticTimeline()
+    var streamStatisticsSnapshot = StreamStatisticsSnapshot()
+    var showingStreamStatistics = false, inputCaptured = false
+    var lastStreamDiagnostics: Data? = nil, message: String? = nil
+    func refreshStreamStatistics() {}
+__DESKTOP_DATA__
+__DESKTOP_FINISH__
+    func probeData() throws -> Data { try diagnosticsData() }
+}
+@MainActor final class MobileLatencyCapture {
+    let settings = StreamSettings(), trial = "synthetic-off", runID = "synthetic"
+    let sourceRevision: String? = nil, sourceTreeSHA256: String? = nil
+    let startUptime = 0.0
+    var timeline = StreamDiagnosticTimeline(), sampleCount = 0
+    var firstPresentationSeconds: Double? = nil, presentationStateChangedSeconds: Double? = nil
+    static let warmupSeconds = 10.0, checkpoints = [20.0, 30.0, 40.0]
+    var pendingWrite: Task<Void, Never>? = nil
+    var finished = false
+    private var observedPresentationState: PresentationState? = nil
+    __MOBILE_STATE__
+    static func deviceModel() -> String { "synthetic" }
+    static func thermalDescription() -> String { "synthetic" }
+__MOBILE_CAPTURE__
+__MOBILE_SUMMARIZE__
+__MOBILE_FINISH__
+__MOBILE_WAIT__
+__MOBILE_OBSERVE__
+    func probeData(transport: StreamTransport, pipeline: StreamingPipeline? = nil) async -> Data {
+        capture(pipeline: pipeline, transport: transport, request: nil, stream: StreamStatisticsSnapshot(), renderer: pipeline?.renderStatistics,
+            statisticsOverlayVisible: false, controlsVisible: false, inputEnabled: false,
+            statisticsPreferences: nil, phase: "notStreaming", terminal: true, now: 100)
+        await pendingWrite?.value
+        return await MobileLatencyWriter.shared.data!
+    }
+}
+private actor MobileLatencyWriter {
+    static let shared = MobileLatencyWriter()
+    var data: Data? = nil
+    var writes = 0
+    private var held = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    func hold() { held = true }
+    func release() { held = false; waiter?.resume(); waiter = nil }
+    func write(_ snapshot: MobileLatencySnapshot) async {
+        if held { await withCheckedContinuation { waiter = $0 } }
+        writes += 1
+        data = try! JSONEncoder().encode(snapshot)
+    }
+}
+
+@main struct Probe {
+    @MainActor static func main() async throws {
+        var failures = 0
+        func check(_ condition: Bool, _ label: String) {
+            print("\(condition ? "PASS" : "FAIL") \(label)")
+            if !condition { failures += 1 }
+        }
+        func json(_ data: Data) throws -> [String: Any] { try JSONSerialization.jsonObject(with: data) as! [String: Any] }
+        probeSet(1, 11_534_336, 8_388_608)
+        let transport = StreamTransport(), client = ClientModel()
+        let mapped = transport.diagnostics!
+        check(mapped.receiveBuffer?.requestedBytes == 11_534_336 && mapped.receiveBuffer?.grantedBytes == 8_388_608, "production Swift getter carries distinct requested/granted native bytes")
+        check(mapped.receiveBuffer?.isReduced == true && abs(mapped.receiveBuffer!.milliseconds(atBitrateKbps: 1_500_000)! - 44.7392426667) < 0.0001, "valid reduced grant and documented budget headroom")
+        let macData = try client.probeData(), mac = try json(macData)
+        let buffer = mac["receiveBuffer"] as? [String: Int]
+        check(buffer == ["requestedBytes": 11_534_336, "grantedBytes": 8_388_608] && mac["schemaVersion"] as? Int == 5, "actual Mac exporter encodes exact additive schema5 receiveBuffer")
+        check(!String(decoding: macData, as: UTF8.self).contains("FORBIDDEN_LOCAL_ADDRESS") && mac["localAddress"] == nil, "actual Mac exporter omits native local-address sentinel")
+        client.finishStreamDiagnostics()
+        let retained = client.lastStreamDiagnostics!
+        let retainedJSON = try json(retained)
+        check(retainedJSON["receiveBuffer"] as? [String: Int] == ["requestedBytes": 11_534_336, "grantedBytes": 8_388_608] && retainedJSON["phase"] as? String == "synthetic-ended",
+            "actual Mac terminal retained report contains exact pair and terminal phase")
+        probeSet(0, 0, 0); client.transport = nil
+        client.finishStreamDiagnostics()
+        check(client.lastStreamDiagnostics == retained && client.diagnosticTimeline == nil, "actual Mac finalizer retains frozen report after owners disappear")
+        client.diagnosticTimeline = StreamDiagnosticTimeline(); client.transport = transport
+        client.finishStreamDiagnostics()
+        check(try json(client.lastStreamDiagnostics!)["receiveBuffer"] == nil, "actual Mac next unavailable attempt replaces prior measurement with omission")
+        for (requested, granted) in [(Int32(0), Int32(0)), (-1, 4), (10, 0)] {
+            probeSet(1, requested, granted)
+            let unavailable = try json(client.probeData())
+            check(transport.diagnostics?.receiveBuffer == nil && unavailable["receiveBuffer"] == nil, "unavailable native pair \(requested)/\(granted) stays omitted, never numeric zero")
+        }
+        probeSet(1, 11_534_336, 8_388_608)
+        let mobile = try json(await MobileLatencyCapture().probeData(transport: transport))
+        check(mobile["acquiredBytes"] as? Int == 703, "actual mobile capture consumes the supplied native diagnostics")
+        check(mobile["receiveBuffer"] as? [String: Int] == ["requestedBytes": 11_534_336, "grantedBytes": 8_388_608] && mobile["schemaVersion"] as? Int == 5, "actual mobile capture encodes exact additive schema5 receiveBuffer (applicable-client parity)")
+        let mobileData = await MobileLatencyCapture().probeData(transport: transport)
+        check(!String(decoding: mobileData, as: UTF8.self).contains("FORBIDDEN_LOCAL_ADDRESS") && !String(decoding: mobileData, as: UTF8.self).contains("synthetic-interface"), "actual mobile capture omits native address and interface sentinels")
+        for (requested, granted) in [(Int32(0), Int32(0)), (-1, 4), (10, 0)] {
+            probeSet(1, requested, granted)
+            let unavailable = try json(await MobileLatencyCapture().probeData(transport: transport))
+            check(unavailable["receiveBuffer"] == nil && unavailable["acquiredBytes"] as? Int == 703, "mobile unavailable native pair \(requested)/\(granted) stays omitted, never numeric zero")
+        }
+        probeSet(0, 0, 0)
+        let gone = try json(await MobileLatencyCapture().probeData(transport: transport))
+        check(gone["receiveBuffer"] == nil && gone["acquiredBytes"] == nil, "mobile terminal capture with unavailable transport diagnostics omits the field")
+
+        // The added production finisher is the DEBUG-selected original body; its clock and
+        // pipeline callback are explicit inert seams. Endpoint disappears before writer await.
+        probeSet(1, 11_534_336, 8_388_608)
+        let terminalCapture = MobileLatencyCapture()
+        await MobileLatencyWriter.shared.hold()
+        let beforeWrites = await MobileLatencyWriter.shared.writes
+        terminalCapture.finish(pipeline: nil, transport: transport, request: nil, stream: StreamStatisticsSnapshot(),
+            statisticsOverlayVisible: false, controlsVisible: false, inputEnabled: false, phase: "streaming")
+        let heldWrites = await MobileLatencyWriter.shared.writes
+        check(heldWrites == beforeWrites, "writer stays pending until endpoint disappears")
+        probeSet(0, 0, 0)
+        await MobileLatencyWriter.shared.release()
+        await terminalCapture.waitForWrites()
+        let frozenData = await MobileLatencyWriter.shared.data!
+        let frozen = try json(frozenData)
+        let captureMeta = frozen["capture"] as! [String: Any]
+        check(frozen["receiveBuffer"] as? [String: Int] == ["requestedBytes": 11_534_336, "grantedBytes": 8_388_608] && frozen["schemaVersion"] as? Int == 5, "actual mobile finish freezes exact pair before endpoint disappears")
+        check(frozen["acquiredBytes"] as? Int == 703 && frozen["phase"] as? String == "streaming" && captureMeta["terminal"] as? Bool == true && captureMeta["index"] as? Int == 1 && captureMeta["presentationStateStableSeconds"] as? Double == 0,
+            "actual finish and observePresentationState produce one terminal snapshot from pre-disappearance diagnostics")
+        let firstWrites = await MobileLatencyWriter.shared.writes
+        check(firstWrites == beforeWrites + 1, "actual waitForWrites waits for the single terminal writer")
+        terminalCapture.finish(pipeline: nil, transport: transport, request: nil, stream: StreamStatisticsSnapshot(),
+            statisticsOverlayVisible: true, controlsVisible: true, inputEnabled: true, phase: "failed")
+        await terminalCapture.waitForWrites()
+        let repeatedData = await MobileLatencyWriter.shared.data!
+        let repeatedWrites = await MobileLatencyWriter.shared.writes
+        check(repeatedData == frozenData && repeatedWrites == firstWrites, "actual repeated finish cannot replace frozen pair after endpoint disappearance")
+
+        let missing = MobileLatencyCapture()
+        missing.finish(pipeline: nil, transport: transport, request: nil, stream: StreamStatisticsSnapshot(),
+            statisticsOverlayVisible: false, controlsVisible: false, inputEnabled: false, phase: "failed")
+        await missing.waitForWrites()
+        let missingData = await MobileLatencyWriter.shared.data!
+        let missingJSON = try json(missingData), missingMeta = missingJSON["capture"] as! [String: Any]
+        check(missingJSON["receiveBuffer"] == nil && missingJSON["acquiredBytes"] == nil && missingJSON["phase"] as? String == "notStreaming" && missingMeta["terminal"] as? Bool == true,
+            "actual unavailable finish encodes terminal omission without zero or stale pair")
+        let missingWrites = await MobileLatencyWriter.shared.writes
+        probeSet(1, 11_534_336, 8_388_608)
+        missing.finish(pipeline: nil, transport: transport, request: nil, stream: StreamStatisticsSnapshot(),
+            statisticsOverlayVisible: false, controlsVisible: false, inputEnabled: false, phase: "streaming")
+        await missing.waitForWrites()
+        let laterData = await MobileLatencyWriter.shared.data!
+        let laterWrites = await MobileLatencyWriter.shared.writes
+        check(laterData == missingData && laterWrites == missingWrites, "actual finished unavailable capture cannot revive from a later endpoint")
+        for (requested, granted) in [(Int32(0), Int32(0)), (-1, 4), (10, 0)] {
+            probeSet(1, requested, granted)
+            let invalid = MobileLatencyCapture()
+            invalid.finish(pipeline: nil, transport: transport, request: nil, stream: StreamStatisticsSnapshot(),
+                statisticsOverlayVisible: false, controlsVisible: false, inputEnabled: false, phase: "failed")
+            await invalid.waitForWrites()
+            let invalidData = await MobileLatencyWriter.shared.data!
+            let invalidJSON = try json(invalidData)
+            check(invalidJSON["receiveBuffer"] == nil && invalidJSON["acquiredBytes"] as? Int == 703, "actual finish omits nonpositive native pair \(requested)/\(granted)")
+        }
+        // Actual production Codable declarations are decoded from literal records:
+        // this validates exporter/schema forwarding, not GPU/native classification.
+        let expectedLoss = ["readinessRejected": 11, "criticalRejected": 12,
+            "malformedRejected": 13, "invalidRejected": 14, "partialOutputs": 15]
+        let expectedResources = ["compressedCopyBytesUpperBound": 12345, "compressedCopyCountUpperBound": 2]
+        func pipelineFixture(partial: Bool? = true,
+                             resources: [String: Int]? = ["compressedCopyBytesUpperBound": 12345,
+                                                          "compressedCopyCountUpperBound": 2]) throws -> StreamingPipeline {
+            let fixture = StreamingPipeline()
+            var decoder = DecoderStatistics()
+            var loss = PyrowaveLossStatistics()
+            loss.readinessRejected = 11; loss.criticalRejected = 12
+            loss.malformedRejected = 13; loss.invalidRejected = 14; loss.partialOutputs = 15
+            decoder.pyrowaveLoss = loss
+            fixture.statistics = decoder
+            var common: [String: Any] = ["frameID": 41, "generation": 7, "callbackNanoseconds": 90_000_000_000,
+                "renderSubmissionID": 250, "drawableID": 0, "renderStartSeconds": 98.0]
+            if let partial { common["pyrowavePartial"] = partial }
+            if let resources {
+                common["decodeResources"] = resources
+                common["decodeStages"] = ["decodeResources": resources]
+            }
+            var presented = common
+            presented["actualPresentationNanoseconds"] = 99_000_000_000
+            var completed = common
+            completed["succeeded"] = true
+            var renderer = RenderStatistics()
+            renderer.pyrowavePartialPresentations = 19
+            renderer.presentationTimings = [try JSONDecoder().decode(FramePresentationTiming.self,
+                from: JSONSerialization.data(withJSONObject: presented))]
+            renderer.completedFrameTimings = [try JSONDecoder().decode(GPUFrameTiming.self,
+                from: JSONSerialization.data(withJSONObject: completed))]
+            fixture.renderStatistics = renderer
+            return fixture
+        }
+        func hasExactMetrics(_ payload: [String: Any]) -> Bool {
+            guard let decoder = payload["decoder"] as? [String: Any],
+                  decoder["pyrowaveLoss"] as? [String: Int] == expectedLoss,
+                  let renderer = payload["renderer"] as? [String: Any],
+                  renderer["pyrowavePartialPresentations"] as? Int == 19 else { return false }
+            for key in ["presentationTimings", "completedFrameTimings"] {
+                guard let records = renderer[key] as? [[String: Any]], records.count == 1,
+                      let record = records.first,
+                      record["frameID"] as? Int == 41, record["generation"] as? Int == 7,
+                      record["renderSubmissionID"] as? Int == 250, record["drawableID"] as? Int == 0,
+                      record["pyrowavePartial"] as? Bool == true,
+                      record["decodeResources"] as? [String: Int] == expectedResources,
+                      let stages = record["decodeStages"] as? [String: Any],
+                      stages["decodeResources"] as? [String: Int] == expectedResources else { return false }
+            }
+            return payload["schemaVersion"] as? Int == 5
+        }
+        probeSet(1, 11_534_336, 8_388_608)
+        let metricClient = ClientModel()
+        metricClient.pipeline = try pipelineFixture()
+        check(hasExactMetrics(try json(metricClient.probeData())),
+            "Mac exporter carries exact loss/event/resource fields and same-frame identity without new top-level schema")
+        metricClient.finishStreamDiagnostics()
+        let frozenMac = metricClient.lastStreamDiagnostics!
+        metricClient.pipeline = nil; metricClient.transport = nil
+        metricClient.finishStreamDiagnostics()
+        let frozenMacJSON = try json(frozenMac)
+        check(metricClient.lastStreamDiagnostics == frozenMac && hasExactMetrics(frozenMacJSON),
+            "Mac finalizer retains exact metric values after owners disappear")
+
+        let mobileFixture = try pipelineFixture()
+        let metricCapture = MobileLatencyCapture()
+        await MobileLatencyWriter.shared.hold()
+        let metricWrites = await MobileLatencyWriter.shared.writes
+        metricCapture.finish(pipeline: mobileFixture, transport: transport, request: nil, stream: StreamStatisticsSnapshot(),
+            statisticsOverlayVisible: false, controlsVisible: false, inputEnabled: false, phase: "streaming")
+        check(await MobileLatencyWriter.shared.writes == metricWrites, "mobile metric encoding remains pending")
+        mobileFixture.statistics?.pyrowaveLoss?.partialOutputs = 999
+        mobileFixture.renderStatistics?.pyrowavePartialPresentations = 999
+        mobileFixture.renderStatistics?.presentationTimings = []
+        mobileFixture.renderStatistics?.completedFrameTimings = []
+        probeSet(0, 0, 0)
+        await MobileLatencyWriter.shared.release()
+        await metricCapture.waitForWrites()
+        let frozenMobile = await MobileLatencyWriter.shared.data!
+        check(hasExactMetrics(try json(frozenMobile)),
+            "mobile actual finish freezes exact metrics before pipeline mutation and endpoint teardown")
+        metricCapture.finish(pipeline: nil, transport: nil, request: nil, stream: StreamStatisticsSnapshot(),
+            statisticsOverlayVisible: false, controlsVisible: false, inputEnabled: false, phase: "failed")
+        await metricCapture.waitForWrites()
+        let repeatedMetricData = await MobileLatencyWriter.shared.data
+        let repeatedMetricWrites = await MobileLatencyWriter.shared.writes
+        check(repeatedMetricData == frozenMobile && repeatedMetricWrites == metricWrites + 1,
+            "mobile repeated finish cannot replace metric snapshot or enqueue another writer")
+
+        let unavailablePipeline = StreamingPipeline()
+        unavailablePipeline.statistics = DecoderStatistics()
+        unavailablePipeline.renderStatistics = RenderStatistics()
+        let unavailableClient = ClientModel()
+        unavailableClient.pipeline = unavailablePipeline
+        let unavailableMac = try json(unavailableClient.probeData())
+        let unavailableMobile = try json(await MobileLatencyCapture().probeData(transport: transport, pipeline: unavailablePipeline))
+        for (platform, payload) in [("Mac", unavailableMac), ("mobile", unavailableMobile)] {
+            let decoder = payload["decoder"] as! [String: Any], renderer = payload["renderer"] as! [String: Any]
+            check(decoder["pyrowaveLoss"] == nil && renderer["pyrowavePartialPresentations"] == nil,
+                "\(platform) unavailable/non-Pyro optional counters stay omitted rather than substituted zero")
+        }
+        unavailablePipeline.statistics?.pyrowaveLoss = PyrowaveLossStatistics()
+        unavailablePipeline.renderStatistics?.pyrowavePartialPresentations = 0
+        let zeroMac = try json(unavailableClient.probeData())
+        let zeroMobile = try json(await MobileLatencyCapture().probeData(transport: transport, pipeline: unavailablePipeline))
+        for (platform, payload) in [("Mac", zeroMac), ("mobile", zeroMobile)] {
+            let decoder = payload["decoder"] as! [String: Any], renderer = payload["renderer"] as! [String: Any]
+            let loss = decoder["pyrowaveLoss"] as? [String: Int]
+            check(loss?.count == 5 && loss?.values.allSatisfy({ $0 == 0 }) == true &&
+                renderer["pyrowavePartialPresentations"] as? Int == 0,
+                "\(platform) genuine observed zero counters remain present")
+        }
+
+        for available in [false, true] {
+            let resources = available ? ["compressedCopyBytesUpperBound": 0, "compressedCopyCountUpperBound": 0] : nil
+            let fixture = try pipelineFixture(partial: available ? false : nil, resources: resources)
+            let macClient = ClientModel()
+            macClient.pipeline = fixture
+            let macPayload = try json(macClient.probeData())
+            let mobilePayload = try json(await MobileLatencyCapture().probeData(transport: transport, pipeline: fixture))
+            for (platform, payload) in [("Mac", macPayload), ("mobile", mobilePayload)] {
+                let renderer = payload["renderer"] as! [String: Any]
+                let records = (renderer["presentationTimings"] as! [[String: Any]]) +
+                    (renderer["completedFrameTimings"] as! [[String: Any]])
+                check(records.count == 2 && records.allSatisfy { record in
+                    if available {
+                        return record["pyrowavePartial"] as? Bool == false &&
+                            record["decodeResources"] as? [String: Int] == resources
+                    }
+                    return record["pyrowavePartial"] == nil && record["decodeResources"] == nil
+                }, "\(platform) frame classification/resource \(available ? "observed false/zero" : "unavailable omission") preserves optional meaning")
+            }
+        }
+
+        print("RESULT failures=\(failures); fake native endpoint and writer only; no app/socket/device")
+        if failures != 0 { exit(1) }
+    }
+}

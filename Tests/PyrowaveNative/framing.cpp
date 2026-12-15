@@ -22,10 +22,12 @@ void block(Bytes &bytes, uint32_t index) {
     word(bytes, index << 8);
 }
 bool prepare(const Bytes &bytes, std::vector<sp_fragment> fragments = {}, uint32_t critical = 0,
-             Bytes *output = nullptr) {
+             Bytes *output = nullptr, sp_result *status = nullptr) {
     swiftlight::PyrowaveInput input;
     sp_access_unit unit{bytes.data(), bytes.size(), fragments.data(), fragments.size(), critical, 0, nullptr};
-    const bool valid = input.prepare(unit) == SP_OK;
+    const auto result = input.prepare(unit);
+    if (status) *status = result;
+    const bool valid = result == SP_OK;
     if (valid && output) {
         output->clear();
         for (const auto &range : input.ranges) {
@@ -94,6 +96,15 @@ int main() {
     assert(!prepare(partial, {{0, 8, 2}, {8, 8, 2}, {16, 8, 1}, {24, 8, 2}}, 3));
     assert(!prepare(frame, {{0, 8, 1}, {8, 16, 2}}, 1));
     assert(!prepare(legacy, {{0, uint32_t(legacy.size()), 1}}));
+    sp_result rejection = SP_OK;
+    assert(!prepare(partial, {{0, 8, 2}, {8, 8, 2}, {16, 8, 1}, {24, 8, 2}}, 3, nullptr, &rejection));
+    assert(rejection == SP_CRITICAL_LOSS);
+    assert(!prepare(frame, {{0, 8, 1}, {8, 16, 2}}, 0, nullptr, &rejection));
+    assert(rejection == SP_CRITICAL_LOSS); // Mandatory sequence prefix is critical even without sideband.
+    assert(!prepare(frame, {{0, 24, 0}}, 2, nullptr, &rejection));
+    assert(rejection == SP_MALFORMED); // Invalid critical count is not evidence of packet loss.
+    assert(!prepare(Bytes{}, {}, 0, nullptr, &rejection));
+    assert(rejection == SP_INVALID);
 
     // Only bounded forward traversal and transport metadata invariants reject
     // input here; coefficient and sequence semantics are not duplicated.
@@ -129,6 +140,31 @@ int main() {
     block(odd, 1);
     odd.resize(28, 0);
     assert(!prepare(odd, {{0, 16, 2}, {16, 1, 1}, {17, 8, 2}, {25, 3, 1}}, 1));
+
+    // The framing-input cap matches the bridge's 65536-entry fragment table. These
+    // tables are synthetic direct inputs: the pinned RTP route bounds valid frames at
+    // 4092 data fragments, so they test this layer's bound, not a reachable stream frame.
+    {
+        constexpr uint32_t blocks = 5000;
+        Bytes large = sequence(blocks);
+        for (uint32_t i = 0; i < blocks; ++i) block(large, i);
+        std::vector<sp_fragment> fragments;
+        for (uint32_t i = 0; i <= blocks; ++i) fragments.push_back({i * 8, 8, 2});
+        assert(fragments.size() == 5001);
+        assert(prepare(large, fragments, 1, &output) && output == large);
+        auto lossy = fragments;
+        lossy[4500].kind = 1;
+        Bytes expected(large.begin(), large.begin() + 4500 * 8);
+        expected.insert(expected.end(), large.begin() + 4501 * 8, large.end());
+        assert(prepare(large, lossy, 1, &output) && output == expected);
+        Bytes huge = sequence(65536);
+        for (uint32_t i = 0; i < 65536; ++i) block(huge, i);
+        std::vector<sp_fragment> many;
+        for (uint32_t i = 0; i <= 65536; ++i) many.push_back({i * 8, 8, 2});
+        assert(!prepare(huge, many, 1));
+        many.pop_back(); many.back().size = 16;
+        assert(prepare(huge, many, 1, &output) && output == huge);
+    }
 
     Bytes unaligned(frame.size() + 1);
     std::copy(frame.begin(), frame.end(), unaligned.begin() + 1);

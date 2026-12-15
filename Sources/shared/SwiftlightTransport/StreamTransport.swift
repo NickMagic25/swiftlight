@@ -362,7 +362,9 @@ public final class StreamTransport: @unchecked Sendable {
             pendingVideoFrames: Int(value.pending_video_frames), pendingAudioMilliseconds: Int(value.pending_audio_ms),
             audioQueuedFrames: value.audio_queued_frames, audioUnderrunFrames: value.audio_underrun_frames,
             audioOverrunFrames: value.audio_overrun_frames, localAddress: local, interfaceName: interface,
-            video: VideoTransportStatistics(value.video))
+            video: VideoTransportStatistics(value.video),
+            receiveBuffer: VideoReceiveBuffer(requestedBytes: Int(value.receive_buffer_requested_bytes),
+                                              grantedBytes: Int(value.receive_buffer_granted_bytes)))
     }
     public func requestKeyFrame() { sf_stream_request_idr(pointer) }
     /// Releases held input and neutralizes attached controllers. Returns false while a gyro zero
@@ -453,6 +455,35 @@ public struct TransportDiagnostics: Sendable {
     public let audioQueuedFrames, audioUnderrunFrames, audioOverrunFrames: UInt64
     public let localAddress, interfaceName: String
     public let video: VideoTransportStatistics
+    /// The video socket's receive buffer, read from the actual socket; nil when unavailable.
+    public var receiveBuffer: VideoReceiveBuffer? = nil
+}
+
+/// The video socket's `SO_RCVBUF` setting: the bytes requested at bind and the limit the
+/// platform reports through `getsockopt` (macOS bounds it by `kern.ipc.maxsockbuf`).
+/// These are socket accounting limits, not measured allocation, loss or stall behavior.
+public struct VideoReceiveBuffer: Sendable, Equatable, Codable {
+    public let requestedBytes, grantedBytes: Int
+    public init?(requestedBytes: Int, grantedBytes: Int) {
+        guard requestedBytes > 0, grantedBytes > 0 else { return nil }
+        self.requestedBytes = requestedBytes; self.grantedBytes = grantedBytes
+    }
+    /// The platform granted less than was requested.
+    public var isReduced: Bool { grantedBytes < requestedBytes }
+    /// Nominal payload-equivalent duration: granted bytes divided by `bitrateKbps`. It ignores
+    /// datagram/accounting overhead and burst timing, so it is a scale estimate, not a measured
+    /// receiver-stall tolerance.
+    public func milliseconds(atBitrateKbps bitrateKbps: Int) -> Double? {
+        guard bitrateKbps > 0 else { return nil }
+        return Double(grantedBytes) * 8 / Double(bitrateKbps)
+    }
+    /// Whether the granted bytes are nominally fewer than `frames` average frame payloads at
+    /// this budget and rate (same payload-equivalent estimate as `milliseconds(atBitrateKbps:)`).
+    public func holdsFewerFrames(than frames: Double = 2, bitrateKbps: Int, framesPerSecond: Double) -> Bool {
+        guard bitrateKbps > 0, framesPerSecond > 0 else { return false }
+        let frameBytes = Double(bitrateKbps) * 1000 / 8 / framesPerSecond
+        return Double(grantedBytes) < frames * frameBytes
+    }
 }
 
 /// The most recent 1024 valid measurements of this kind; absent values do not

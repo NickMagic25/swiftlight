@@ -4,7 +4,12 @@
 
 namespace swiftlight {
 namespace {
-constexpr size_t MaxBytes = 64 * 1024 * 1024, MaxFragments = 4096;
+// MaxFragments is a defensive bound aligned with the bridge's per-frame fragment table
+// (StreamBridge.c MAX_FRAME_FRAGMENTS). The pinned RTP queue admits at most 1023 data
+// packets per FEC block and 4 blocks, so a valid frame carries at most 4092 fragments
+// today; this cap does not make larger network frames possible. MaxBytes and the
+// bridge's 32 MiB access-unit limit remain separate bounds.
+constexpr size_t MaxBytes = 64 * 1024 * 1024, MaxFragments = 65536;
 uint32_t le32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 struct Invalid {};
 void require(bool value) { if (!value) throw Invalid{}; }
@@ -45,10 +50,12 @@ sp_result PyrowaveInput::prepare(const sp_access_unit &input) {
             packets.has_loss |= f.kind == SP_FRAGMENT_LOST; extent += f.size;
         }
         require(!packets.count || extent == total);
-        require(input.critical_packets <= packets.count && !packets.lost(0, 8));
+        require(input.critical_packets <= packets.count);
+        if (packets.lost(0, 8)) return SP_CRITICAL_LOSS;
         // Missing critical transport packets cannot be supplied to the codec.
         // Their host-provided count avoids reconstructing codec block layout.
-        for (size_t i = 0; i < input.critical_packets; ++i) require(packets.p[i].kind != SP_FRAGMENT_LOST);
+        for (size_t i = 0; i < input.critical_packets; ++i)
+            if (packets.p[i].kind == SP_FRAGMENT_LOST) return SP_CRITICAL_LOSS;
         partial = packets.has_loss;
         const bool records = (le32(bytes) & 0x80000000u) != 0;
         const bool flagged = packets.count && packets.p[0].kind == SP_FRAGMENT_RECORD_START;

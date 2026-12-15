@@ -11,7 +11,10 @@ typedef struct sp_decoder_opaque *sp_decoder;
 typedef struct sp_gpu_frame_opaque *sp_gpu_frame;
 typedef enum sp_result {
     SP_OK = 0, SP_WOULD_BLOCK = 1, SP_MALFORMED = 2, SP_INVALID = 3,
-    SP_BACKEND = 4, SP_CLOSED = 5, SP_TIMEOUT = 6
+    SP_BACKEND = 4, SP_CLOSED = 5, SP_TIMEOUT = 6,
+    // Unaccepted inputs: native readiness policy or missing mandatory transport
+    // prefix. Like SP_MALFORMED, neither consumes context nor owes a completion.
+    SP_NOT_READY = 7, SP_CRITICAL_LOSS = 8
 } sp_result;
 typedef enum sp_completion_status {
     SP_OUTPUT = 0, SP_CANCELLED = 1, SP_FAILED = 2, SP_DROPPED = 3

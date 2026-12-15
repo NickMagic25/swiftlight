@@ -1,0 +1,43 @@
+diff --git a/src/VideoStream.c b/src/VideoStream.c
+--- a/src/VideoStream.c
++++ b/src/VideoStream.c
+@@ -33,6 +33,11 @@
+ // can smooth over transient pauses in network traffic
+ // and subsequent packet/frame bursts that follow.
+ #define RTP_RECV_PACKETS_BUFFERED 2048
++// Swiftlight: PyroWave frames are several times larger than HEVC/AV1 frames at the
++// same frame rate. Request about 11 MB (matching Nonary's PyroWave client); the
++// platform may grant less (macOS caps it at kern.ipc.maxsockbuf), read back below.
++#define RTP_RECV_PACKETS_BUFFERED_PYROWAVE 8192
++static int requestedReceiveBufferBytes;
+ 
+ // Initialize the video stream
+ void initializeVideoStream(void) {
+@@ -328,8 +333,11 @@
+         return err;
+     }
+ 
++    requestedReceiveBufferBytes = ((NegotiatedVideoFormat & VIDEO_FORMAT_MASK_PYROWAVE) ?
++                                   RTP_RECV_PACKETS_BUFFERED_PYROWAVE : RTP_RECV_PACKETS_BUFFERED) *
++                                  (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE);
+     rtpSocket = bindUdpSocket(RemoteAddr.ss_family, &LocalAddr, AddrLen,
+-                              RTP_RECV_PACKETS_BUFFERED * (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE),
++                              requestedReceiveBufferBytes,
+                               SOCK_QOS_TYPE_VIDEO);
+     if (rtpSocket == INVALID_SOCKET) {
+         VideoCallbacks.cleanup();
+@@ -431,3 +439,14 @@
+     *received = atomic_load_explicit(&rtpQueue.receivedFrameCount, memory_order_relaxed);
+     *networkLost = atomic_load_explicit(&rtpQueue.networkLostFrameCount, memory_order_relaxed);
+ }
++
++// Swiftlight diagnostic seam. The owner prevents concurrent stream stop/close.
++// Reports the bytes requested for the video socket and the size the platform granted.
++bool sf_common_video_receive_buffer(int* requested, int* actual) {
++    int granted = 0;
++    SOCKADDR_LEN length = sizeof(granted);
++    if (rtpSocket == INVALID_SOCKET || getsockopt(rtpSocket, SOL_SOCKET, SO_RCVBUF, (char*)&granted, &length) != 0) return false;
++    *requested = requestedReceiveBufferBytes;
++    *actual = granted;
++    return true;
++}

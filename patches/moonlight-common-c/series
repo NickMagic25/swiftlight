@@ -5,3 +5,4 @@
 0005-support-pyrowave-transport.patch
 0006-trace-frame-transport-milestones.patch
 0007-steam-controller-2026-extensions.patch
+0008-report-video-receive-buffer.patch

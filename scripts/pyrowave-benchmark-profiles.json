@@ -1,0 +1,23 @@
+{
+  "t1-uw44410-165": {
+    "authority": "provisional slice05 workload budget; not human-agreed",
+    "width": 3440, "height": 1440, "chroma": "444", "bit_depth": 10,
+    "fixture_sha256": "6124aa67330b1e4f07a59f400b21ceacdd01b9ee5028c3e98242a290c8a7d068", "fixture_bytes": 1133976,
+    "requested_fps": 165, "measured_frames": 2400, "warmup_frames": 120,
+    "minimum_measured_frames": 2400, "admission_to_callback_p95_budget_ms": 3.0
+  },
+  "t2-uhd44410-120": {
+    "authority": "provisional slice05 workload budget; not human-agreed",
+    "width": 3840, "height": 2160, "chroma": "444", "bit_depth": 10,
+    "fixture_sha256": "7207f680b62f81ae0a9171ff73b477630094e823d004be7c4ae6cc3d71ddd0be", "fixture_bytes": 1249864,
+    "requested_fps": 120, "measured_frames": 2400, "warmup_frames": 120,
+    "minimum_measured_frames": 2400, "admission_to_callback_p95_budget_ms": 4.17
+  },
+  "t3-fhd4208-60": {
+    "authority": "provisional slice05 workload budget; not human-agreed",
+    "width": 1920, "height": 1080, "chroma": "420", "bit_depth": 8,
+    "fixture_sha256": "a021a9d2dbb4fb8177457303f3fb8054884bb378bbcec4d0d2873c8140e7e75a", "fixture_bytes": 414572,
+    "requested_fps": 60, "measured_frames": 2400, "warmup_frames": 120,
+    "minimum_measured_frames": 2400, "admission_to_callback_p95_budget_ms": 8.3
+  }
+}

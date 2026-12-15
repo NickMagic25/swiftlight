@@ -1,53 +1,61 @@
 #!/usr/bin/env python3
-"""Run already-built production decoder probes sequentially in A-B-B-A order."""
+"""Replay frozen production probes in repeated A-B-B-A order; no compilation."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
-import subprocess
+
+from pyrowave_benchmark import (add_workload_arguments, comparison_summary, digest,
+                                run_probe, verify_build_manifest, verify_fixture, workload_options)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wrapper", type=Path, required=True)
-    parser.add_argument("--direct", type=Path, required=True)
+    parser.add_argument("--baseline", "--wrapper", dest="baseline", type=Path, required=True)
+    parser.add_argument("--candidate", "--direct", dest="candidate", type=Path, required=True)
     parser.add_argument("--fixture", type=Path, required=True)
-    parser.add_argument("--fps", type=float, default=240)
-    parser.add_argument("--frames", type=int, default=480)
-    parser.add_argument("--warmup", type=int, default=120)
-    parser.add_argument("--depth", type=int, choices=[8, 10], default=10)
+    add_workload_arguments(parser)
+    parser.add_argument("--repetitions", type=int, default=1, help="number of ABBA cycles (four runs each)")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    runs = []
-    for index, (label, executable) in enumerate([("wrapper", args.wrapper), ("direct", args.direct),
-                                                ("direct", args.direct), ("wrapper", args.wrapper)], start=1):
-        output = args.output_dir / f"{index}-{label}-{args.fps:g}.json"
-        subprocess.run([str(executable.resolve()), str(args.fixture.resolve()), str(args.fps),
-                        str(args.frames), str(args.warmup), str(args.depth), str(output.resolve())],
-                       check=True, timeout=60)
-        report = json.loads(output.read_text())
-        report["variant"] = label
-        report["executable_sha256"] = hashlib.sha256(executable.read_bytes()).hexdigest()
-        output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-        runs.append(report)
-    for key in ["fixture_sha256", "rendered_rgba32float_sha256", "width", "height", "chroma",
-                "bit_depth", "requested_fps", "measured_frames", "warmup_frames", "capacity"]:
-        if len({str(report[key]) for report in runs}) != 1:
-            raise RuntimeError(f"Comparison mismatch: {key}")
-    summary = {"scope": runs[0]["scope"], "order": [run["variant"] for run in runs],
-               "fixture_sha256": runs[0]["fixture_sha256"],
-               "rendered_rgba32float_sha256": runs[0]["rendered_rgba32float_sha256"],
-               "fps": args.fps, "frames_per_run": args.frames, "capacity": 2,
-               "runs": [{"variant": run["variant"], "executable_sha256": run["executable_sha256"],
-                         "summaries_ms": run["summaries_ms"], "would_block": run["would_block"],
-                         "late_admissions_over_0_1_ms": run["late_admissions_over_0_1_ms"],
-                         "maximum_admission_lateness_ms": run["maximum_admission_lateness_ms"],
-                         "outstanding_high_water": run["outstanding_high_water"],
-                         "vt_timing_samples": run["vt_timing_samples"]} for run in runs]}
-    (args.output_dir / "comparison.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
-    print(args.output_dir / "comparison.json")
-    return 0
+    try:
+        profile = workload_options(args)
+        fixture = verify_fixture(args.fixture, profile)
+        if not 1 <= args.repetitions <= 20:
+            raise ValueError("repetitions must be in 1...20")
+        manifests = {}
+        for label in ("baseline", "candidate"):
+            executable = getattr(args, label).resolve()
+            manifests[label] = verify_build_manifest(executable, json.loads(executable.with_suffix(".build.json").read_text()))
+        # The same frozen harness is mandatory; differently instrumented tools
+        # must not be presented as a production source performance comparison.
+        if manifests["baseline"]["harness_sha256"] != manifests["candidate"]["harness_sha256"]:
+            raise ValueError("comparison requires the same frozen harness source")
+        if manifests["baseline"]["compiler_version"] != manifests["candidate"]["compiler_version"]:
+            raise ValueError("comparison compiler versions differ")
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        runs = []
+        for cycle in range(args.repetitions):
+            for label in ("baseline", "candidate", "candidate", "baseline"):
+                output = args.output_dir / f"{len(runs) + 1:02d}-{label}-{args.cadence}-{args.fps:g}.json"
+                report = run_probe(getattr(args, label), args.fixture, output, args, profile, manifests[label])
+                report["variant"] = label
+                report["cycle"] = cycle + 1
+                output.write_text(json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n")
+                runs.append(report)
+        summary = comparison_summary(runs)
+        summary.update(order=[run["variant"] for run in runs], fixture=fixture,
+                       run_reports=[{"variant": run["variant"], "cycle": run["cycle"],
+                                     "executable_sha256": run["executable_sha256"], "analysis": run["analysis"],
+                                     "decoder_statistics": run["decoder_statistics"], "frame_ownership": run["frame_ownership"]}
+                                    for run in runs],
+                       profile_id=args.profile, repetitions=args.repetitions,
+                       build_manifests_sha256={label: digest(getattr(args, label).resolve().with_suffix(".build.json")) for label in manifests})
+        path = args.output_dir / "comparison.json"
+        path.write_text(json.dumps(summary, indent=2, sort_keys=True, allow_nan=False) + "\n")
+        print(path)
+        return 0
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        parser.exit(1, f"{error}\n")
 
 
 if __name__ == "__main__":
