@@ -20,6 +20,9 @@ final class PyrowaveDecoderTests: XCTestCase {
                 defer { try? decoder.close() }
                 let frame = try decode(bytes, id: UInt64(depth), decoder: decoder)
                 XCTAssertNil(frame.pixelBuffer)
+                XCTAssertEqual(frame.pyrowavePartial, false)
+                XCTAssertNotNil(frame.decodeResources)
+                XCTAssertEqual(frame.decodeStages?.decodeResources, frame.decodeResources)
                 let gpu = try XCTUnwrap(frame.gpuFrame)
                 XCTAssertEqual(gpu.planes.count, 3)
                 XCTAssertEqual(frame.bitDepth, depth)
@@ -59,6 +62,8 @@ final class PyrowaveDecoderTests: XCTestCase {
                     XCTAssertLessThan(sqrt(squaredError / Double(samples.count)), 0.004)
                 }
                 let before = try renderedPixels(frame, renderer: renderer)
+                XCTAssertNil(renderer.statistics.pyrowavePartialPresentations,
+                    "offscreen GPU completion is not a confirmed drawable presentation")
                 try decoder.reset(); XCTAssertNil(decoder.takeLatestFrame())
                 try decoder.close()
                 XCTAssertEqual(try renderedPixels(frame, renderer: renderer), before,
@@ -86,9 +91,28 @@ final class PyrowaveDecoderTests: XCTestCase {
         let detail = CompressedFrame(bytes: bytes, id: 100, pyrowaveFragments: fragments, pyrowaveCriticalPackets: 13)
         XCTAssertEqual(decoder.submit(detail), .accepted); try decoder.drain()
         let retained = try XCTUnwrap(decoder.takeLatestFrame())
+        XCTAssertEqual(retained.pyrowavePartial, true)
+        let copies = try XCTUnwrap(retained.decodeResources)
+        XCTAssertTrue([UInt32(2),3].contains(copies.compressedCopyCountUpperBound))
+        XCTAssertEqual(copies.compressedCopyBytesUpperBound,
+            304 + (copies.compressedCopyCountUpperBound == 3 ? UInt64(bytes.count) : 0))
+        XCTAssertEqual(retained.decodeStages?.decodeResources, copies)
+        XCTAssertEqual(decoder.statistics.pyrowaveLoss?.partialOutputs, 1)
         for plane in try XCTUnwrap(retained.gpuFrame).planes {
             for sample in try planeSamples(plane) { XCTAssertEqual(sample, 128.0 / 255, accuracy: 0.00001) }
         }
+        var insufficient = fragments
+        XCTAssertEqual(fragments[18].kind, 1, "sequence-header prefix shifts original i==17 loss to fragment18")
+        for index in [16,19] {
+            XCTAssertEqual(fragments[index].kind, 2, "readiness case adds loss only to originally intact detail fragments")
+            insufficient[index] = .init(offset: insufficient[index].offset, size: insufficient[index].size, kind: 1)
+        }
+        let readiness = decoder.submit(CompressedFrame(bytes: bytes, id: 104,
+            pyrowaveFragments: insufficient, pyrowaveCriticalPackets: 13))
+        guard case .rejected(let readinessCode) = readiness else { return XCTFail("Three lost detail records remain below the unchanged90% readiness policy") }
+        XCTAssertTrue(decoder.canRecoverOnNextFrame(from: readinessCode))
+        XCTAssertEqual(decoder.statistics.pyrowaveLoss?.readinessRejected, 1)
+        XCTAssertFalse(decoder.statistics.terminalIDs.contains(104), "rejected readiness consumes no completion")
         fragments[3] = PyrowavePacketFragment(offset: fragments[3].offset, size: fragments[3].size, kind: 1)
         let before = decoder.statistics
         let critical = decoder.submit(CompressedFrame(bytes: bytes, id: 101, pyrowaveFragments: fragments, pyrowaveCriticalPackets: 13))
@@ -100,13 +124,20 @@ final class PyrowaveDecoderTests: XCTestCase {
         XCTAssertTrue(decoder.canRecoverOnNextFrame(from: malformedCode))
         XCTAssertEqual(decoder.statistics.accepted, before.accepted)
         XCTAssertEqual(decoder.statistics.completed, before.completed)
+        XCTAssertEqual(decoder.statistics.pyrowaveLoss?.criticalRejected, 1)
+        XCTAssertEqual(decoder.statistics.pyrowaveLoss?.malformedRejected, 1)
         var restored = detail; restored.id = 103
         XCTAssertEqual(decoder.submit(restored), .accepted); try decoder.drain()
         XCTAssertEqual(try XCTUnwrap(decoder.takeLatestFrame()).id, 103)
         XCTAssertEqual(decoder.statistics.accepted, decoder.statistics.completed)
         XCTAssertEqual(decoder.statistics.failed, 0)
         XCTAssertNil(decoder.statistics.failureDescription)
+        XCTAssertEqual(decoder.statistics.pyrowaveLoss?.partialOutputs, 2)
+        let lossBeforeReset = decoder.statistics.pyrowaveLoss
+        try decoder.reset()
+        XCTAssertEqual(decoder.statistics.pyrowaveLoss, lossBeforeReset, "loss counters span decoder generations")
         try decoder.close()
+        XCTAssertEqual(decoder.statistics.pyrowaveLoss, lossBeforeReset, "close retains final cumulative diagnostics")
         XCTAssertFalse(try planeSamples(try XCTUnwrap(retained.gpuFrame).planes[0]).isEmpty)
     }
 

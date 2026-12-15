@@ -184,7 +184,7 @@ sp_result sp_decoder_submit(sp_decoder decoder, const sp_access_unit *input) {
             // host's critical-packet sideband supplies its coarse-band guarantee;
             // without that sideband, use the decoder's pristine-band check.
             if (!pyrowave_decoder_decode_is_ready_with_sideband(decoder->pyro_decoder, decoder->input.partial,
-                    input->critical_packets ? 0 : 2, 0.9f, nullptr, 0)) return SP_MALFORMED;
+                    input->critical_packets ? 0 : 2, 0.9f, nullptr, 0)) return SP_NOT_READY;
             auto frame = decoder->state->acquire(decoder->device, decoder->config);
             if (!frame) return SP_BACKEND;
             id<MTLCommandBuffer> command = [decoder->queue commandBuffer];

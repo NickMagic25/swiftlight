@@ -60,6 +60,12 @@ report. No report is uploaded automatically.
   by newer queued units before decoder admission. It is local latency recovery,
   separate from network loss and decoded-frame mailbox replacement. Older reports
   omit this optional counter; its absence does not establish zero skips.
+  The optional `receiveBuffer` object reports the video socket's `SO_RCVBUF` as
+  `requestedBytes` (8,192 packets for PyroWave, 2,048 otherwise) and `grantedBytes`,
+  read back from the actual socket with `getsockopt`. macOS limits the grant to
+  `kern.ipc.maxsockbuf`. It is a socket configuration fact, not a measurement of
+  loss, stall tolerance or memory use; absent values mean unavailable. Mac exports
+  and mobile debug captures both carry it. Older reports omit it.
 
 The decoder's additive `pyrowaveAdmissionToCallbackMilliseconds` array contains
 at most 1,024 valid native admission → GPU completion callback durations from
@@ -73,6 +79,25 @@ show-existing events. `stream.decodeTime` and the shared panel row summarize the
 active measured population; these scopes differ by codec and are not combined.
 No valid samples means an unavailable summary, rather than measured zero. Older
 schema-5 exports may omit the PyroWave array; absence is unavailable, not zero.
+
+The optional `decoder.pyrowaveLoss` object separates PyroWave outcomes from
+network loss, queue replacement and presentation skips. Its unsigned counters
+are cumulative for that decoder owner, including across reset and close:
+
+| Field | Observation |
+| --- | --- |
+| `readinessRejected` | Access units rejected synchronously because the native decoder was not ready. The input was not accepted and owes no terminal completion. |
+| `criticalRejected` | Access units rejected synchronously for critical loss under the existing native readiness policy. |
+| `malformedRejected` | Malformed transport envelopes or native codec records rejected before acceptance; this does not itself imply readiness loss. |
+| `invalidRejected` | Invalid argument or framing-bound rejection, preserving the existing failure policy. |
+| `partialOutputs` | Successful native outputs whose accepted input had a valid nonempty lost-fragment sideband. Includes outputs later suppressed by reset/close or replaced before presentation. It does not count shown frames. |
+
+The object is absent for HEVC/AV1, an unavailable decoder, and older reports.
+When PyroWave state is available, reported zero counters are real observed zeros.
+Rejection counters do not estimate missing packets or concealed pixels. The
+rejection counters count submission attempts; retrying the same access unit can
+increment them again. The decoder's readiness/loss threshold and recovery behavior are unchanged by these
+diagnostics.
 
 The renderer exports two independent populations:
 
@@ -92,6 +117,37 @@ CAMetalLayer; zero is valid. Offscreen submissions omit it. Neither scalar is a
 media pointer or a verified match to an Instruments surface/frame identifier.
 An overlapping trace must establish that mapping before comparing endpoints.
 Older reports omit both fields.
+
+The optional `renderer.pyrowavePartialPresentations` counter becomes available
+when a PyroWave drawable is registered in the real presentation join. It starts
+at zero and counts only partial-input submissions that resolve with both a
+successful GPU completion and a positive Core Animation presentation time.
+Redraws can increment it more than once for one decoded frame; it is an event
+count, while `presentationTimings` retains distinct frames. Unconfirmed, failed,
+duplicate and evicted joins do not increment it. Work without a PyroWave drawable
+join leaves it unavailable. Simulator compilation does not exercise this join;
+even an executed simulator presentation would not establish device presentation.
+This is neither a count of damaged pixels nor proof
+of physical scanout. Its lifetime is the renderer's presentation-join owner,
+rather than the bounded timing-array window.
+
+Both timing populations carry optional `pyrowavePartial` and `decodeResources`
+values from the same decoded frame. `pyrowavePartial` records the accepted
+native input's valid nonempty lost-fragment classification; it is not inferred
+from `transportStages.partialFrame`. A present `false` means an observed complete
+PyroWave input, while absence means unavailable/non-Pyro/older data. It does not
+establish perceptual quality.
+
+`decodeResources` contains `compressedCopyBytesUpperBound` and
+`compressedCopyCountUpperBound`, supplied by that successful native PyroWave
+completion. It also appears in that frame's `decodeStages` when backend timing
+is valid. These account for compressed-record concatenation/upload and an
+exceptional alignment copy when needed. Duplicate records may be discarded, so
+the values are upper bounds, not measured memory traffic. They exclude copies
+elsewhere in transport/rendering, resident allocation, decoded textures, socket
+memory and total GPU/kernel memory. Absent native resource data stays omitted;
+a reported zero remains zero. Fields are additive within schema 5 and do not
+change the completion ABI.
 
 The join is bounded to 1,024 submissions; `presentationTimingJoinEvictions` reports
 discarded diagnostic entries, not dropped video frames. Independent completion
@@ -256,7 +312,8 @@ checkpoint index, supplied source revision/tree hash, elapsed and stable-state
 durations, warmup/exclusion counts, statistics preferences and visibility match,
 device model/class, low-power state, and declared Game Mode support. Actual Game
 Mode observation remains unavailable in the JSON and requires external evidence.
-Mobile capture omits interface names and audio route identifiers.
+Mobile capture omits interface names and audio route identifiers. It carries the
+same optional `receiveBuffer` requested/granted byte pair as the Mac export.
 
 Runtime fields without a supported mobile observation are optional and omitted,
 including `displaySyncEnabled`, `displayRefreshHz`, refresh intervals, and update
@@ -294,7 +351,12 @@ launches do not traverse the hierarchy, and older exports omit this field.
 The capture retains at most three checkpoints per session and 32 files locally.
 Ten seconds of warmup are excluded from the raw renderer arrays, including after
 an observed visibility/control/input change. Other decoder/renderer summary
-windows keep their independent populations. Details, opt-in flags, retrieval,
+windows keep their independent populations. Cumulative PyroWave loss/output and
+presentation-event counters are not recomputed from the warmup-filtered arrays;
+do not compare their totals as if they covered an identical sample window.
+Both Mac exports and mobile debug captures carry the same optional decoder,
+renderer and per-frame PyroWave fields. They freeze before native teardown;
+later callbacks cannot revise an already captured value. Details, opt-in flags, retrieval,
 and comparison rules are in [mobile debug captures](stream-latency-debugging.md#mobile-debug-captures).
 
 ## Validation
@@ -302,6 +364,19 @@ and comparison rules are in [mobile debug captures](stream-latency-debugging.md#
 Deterministic tests cover timeline bounds, terminal freezing, failures before the
 first frame, JSON encoding and invalid clocks. Timing tests cover same-frame stage
 accounting, callback order, unconfirmed presentation and bounded diagnostic storage.
+Run `python3 scripts/validate-diagnostic-exports.py` for the no-app export
+regression, also included in `scripts/validate-ci.sh`. It compiles source-extracted
+production transport mapping, encoders and finalizers, selecting only the mobile
+DEBUG bodies and compiling the Mac bodies without DEBUG temporary writes.
+Literal loss/resource/frame values pass through production Codable declarations;
+fake transport and pipeline owners plus a gated in-memory writer exercise exact
+fields, unavailable versus zero, privacy filtering, pre-teardown freezing,
+pending writes and repeated finalization. Artifacts under
+`.build/artifacts/diagnostic-exports-*` include extraction hashes and compile/run
+commands. This test does not execute native decode, sockets, UI frameworks, GPU
+callbacks, mobile filesystem writes or a live app; source seam drift fails rather
+than silently skipping a check. Full app Debug builds and device runs remain
+separate validation.
 Hardware/offscreen completion establishes rendering behavior; live presentation
 measurements and their limitations belong in the
 [latency investigation](stream-latency-debugging.md).

@@ -35,6 +35,23 @@ The [native decoder follow-up](dev/pyrowave-decoder-latency-2026-09-30.md)
 separates CPU preparation, Metal execution and confirmed presentation at explicit
 165 FPS, and records the scope of GPU utilization measurements.
 
+## Read diagnostic exports
+
+Mac stream diagnostics and explicit mobile Debug captures distinguish network
+loss, queued compressed-frame replacement, native decoder rejection, partial
+output and confirmed partial-presentation events. These are different
+populations: successful output does not establish presentation, and a redraw can
+produce another presentation event for the same decoded frame. Missing PyroWave
+fields mean unavailable, rather than zero loss or zero work.
+
+The receive-buffer requested/granted byte pair describes socket configuration.
+Per-frame compressed-copy fields are native upper bounds, not memory usage or
+measured traffic. Same-frame timing records preserve their submission identity;
+independent timing-window averages do not establish a stage duration or physical
+scanout. See the [export schema](dev/diagnostic-exports-schema.md) for field
+definitions, export/capture instructions, lifetime and warmup-window differences,
+and remaining app/device validation limits. No report is uploaded automatically.
+
 ## Settings design
 
 The shared Mac, iPhone and iPad settings use native SwiftUI menu pickers with typed selections and accessible labels. Chroma controls appear when PyroWave is selected, keeping the additional choice close to its codec. These choices follow Apple's [settings](https://developer.apple.com/design/human-interface-guidelines/settings), [pickers](https://developer.apple.com/design/human-interface-guidelines/pickers), [Picker API](https://developer.apple.com/documentation/swiftui/picker), [accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility), [macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos), [iOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-ios) and [iPadOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-ipados) guidance reviewed on September 30, 2026. Launched-app, keyboard, VoiceOver, large-text and physical-device checks remain separate acceptance gates.

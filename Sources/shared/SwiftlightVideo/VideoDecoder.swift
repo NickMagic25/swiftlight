@@ -192,6 +192,7 @@ public struct DecodedVideoFormat: Codable, Sendable, Equatable {
 /// share the native monotonic clock; mapped GPU times carry their own uncertainty.
 /// These scalars retain no compressed data, output storage, or native owner.
 public struct DecodeStageTiming: Codable, Sendable {
+    public let decodeResources: DecodeResourceUsage?
     public let preparationStartNanoseconds: UInt64?
     public let preparationEndNanoseconds: UInt64?
     public let backendStartNanoseconds: UInt64?
@@ -214,7 +215,8 @@ public struct DecodeStageTiming: Codable, Sendable {
     public let gpuEndToCallbackMilliseconds: Double?
     public let admissionToCallbackMilliseconds: Double?
 
-    init?(trace: mav_trace, backend: sva_decode_trace?, internalSamples: UInt32, showExisting: Bool) {
+    init?(trace: mav_trace, backend: sva_decode_trace?, internalSamples: UInt32, showExisting: Bool,
+          decodeResources: DecodeResourceUsage? = nil) {
         func interval(_ start: UInt64?, _ end: UInt64?) -> Double? {
             guard let start, let end, start != 0, end >= start else { return nil }
             return Double(end - start) / 1_000_000
@@ -237,6 +239,7 @@ public struct DecodeStageTiming: Codable, Sendable {
         let backend = internalSamples == 1 && !showExisting ? backend.flatMap {
             $0.version == UInt32(SVA_TRACE_VERSION) && $0.struct_size >= UInt32(MemoryLayout<sva_decode_trace>.size) ? $0 : nil
         } : nil
+        self.decodeResources = backend == nil ? nil : decodeResources
         func stage(_ flag: UInt32, _ value: UInt64?) -> UInt64? {
             guard let backend, backend.valid & flag != 0, let value else { return nil }
             return bounded(value)
@@ -298,6 +301,10 @@ public final class DecodedFrame: @unchecked Sendable {
     public let vtSubmitNanoseconds: UInt64
     public let decodeStages: DecodeStageTiming?
     public let transportStages: TransportStageTiming?
+    /// Whether this PyroWave output's accepted framing input contained lost
+    /// payload fragments. Nil for other codecs; not inferred from timing metadata.
+    public let pyrowavePartial: Bool?
+    public let decodeResources: DecodeResourceUsage?
     public let hostProcessingMilliseconds: Double?
     public let hardwareAccelerated: Bool
     /// Visible source pixels, with top-left origin to match input coordinates and Metal.
@@ -327,13 +334,15 @@ public final class DecodedFrame: @unchecked Sendable {
     init(pixelBuffer: CVPixelBuffer?, gpuFrame: PyrowaveGPUFrame?, id: UInt64, generation: UInt64, width: Int, height: Int,
          bitDepth: Int, color: VideoColor, callbackNanoseconds: UInt64, hardwareAccelerated: Bool,
          firstPacketNanoseconds: UInt64, admissionNanoseconds: UInt64, hostProcessingMilliseconds: Double?,
-         scheduledArrivalNanoseconds: UInt64, vtSubmitNanoseconds: UInt64, decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil) {
+         scheduledArrivalNanoseconds: UInt64, vtSubmitNanoseconds: UInt64, decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil,
+         pyrowavePartial: Bool? = nil, decodeResources: DecodeResourceUsage? = nil) {
         self.pixelBuffer = pixelBuffer; self.gpuFrame = gpuFrame
         self.id = id; self.generation = generation; self.width = width; self.height = height
         self.bitDepth = bitDepth; self.color = color; self.callbackNanoseconds = callbackNanoseconds; self.hardwareAccelerated = hardwareAccelerated
         self.firstPacketNanoseconds = firstPacketNanoseconds; self.admissionNanoseconds = admissionNanoseconds
         self.scheduledArrivalNanoseconds = scheduledArrivalNanoseconds; self.vtSubmitNanoseconds = vtSubmitNanoseconds
-        self.decodeStages = decodeStages; self.transportStages = transportStages
+        self.decodeStages = decodeStages; self.transportStages = transportStages; self.pyrowavePartial = pyrowavePartial
+        self.decodeResources = decodeResources
         self.hostProcessingMilliseconds = hostProcessingMilliseconds
         Self.ownership.acquire()
     }
@@ -370,6 +379,20 @@ public struct TimingSummary: Codable, Sendable, Equatable {
     }
 }
 
+/// Decoder-lifetime counters, including across reset and close. Rejected inputs
+/// were never accepted and owe no completion. Partial output is successful native
+/// output, including output suppressed by reset/close, not presentation evidence.
+public struct PyrowaveLossStatistics: Codable, Sendable, Equatable {
+    public var readinessRejected: UInt64 = 0
+    public var criticalRejected: UInt64 = 0
+    /// Malformed transport envelope or native codec records; no readiness loss.
+    public var malformedRejected: UInt64 = 0
+    /// Invalid argument or framing bound, retaining its existing failure policy.
+    public var invalidRejected: UInt64 = 0
+    public var partialOutputs: UInt64 = 0
+    public init() {}
+}
+
 public struct DecoderStatistics: Codable, Sendable {
     public var accepted: UInt64 = 0
     public var completed: UInt64 = 0
@@ -402,6 +425,9 @@ public struct DecoderStatistics: Codable, Sendable {
     /// GPU completion callback. Includes CPU preparation, upload and GPU queueing.
     /// Optional so older diagnostic exports without this additive field still decode.
     public var pyrowaveAdmissionToCallbackMilliseconds: [Double]?
+    /// Nil for HEVC/AV1 and older exports. Zero counters are observed PyroWave
+    /// decoder state, not substituted values for an unavailable codec.
+    public var pyrowaveLoss: PyrowaveLossStatistics?
     /// Codec-specific native decode intervals, excluding rendering/presentation.
     /// HEVC/AV1 use single-sample VT submit→callback; PyroWave includes preparation.
     public var decodeTime: TimingSummary {
@@ -414,34 +440,61 @@ public struct DecoderStatistics: Codable, Sendable {
         if pyrowaveAdmissionToCallbackMilliseconds?.count == 1024 { pyrowaveAdmissionToCallbackMilliseconds?.removeFirst() }
         pyrowaveAdmissionToCallbackMilliseconds?.append(Double(callbackNanoseconds - admissionNanoseconds) / 1_000_000)
     }
+    /// Called under the mailbox lock after the C call: an inline terminal may
+    /// already have incremented completed, so never infer a terminal from order.
+    mutating func recordPyrowaveSubmission(_ result: sp_result) -> SubmissionResult {
+        if pyrowaveLoss == nil { pyrowaveLoss = PyrowaveLossStatistics() }
+        if result == SP_OK { accepted += 1 }
+        else if result == SP_WOULD_BLOCK { wouldBlock += 1 }
+        else { rejected += 1 }
+        switch result {
+        case SP_NOT_READY: pyrowaveLoss?.readinessRejected += 1
+        case SP_CRITICAL_LOSS: pyrowaveLoss?.criticalRejected += 1
+        case SP_MALFORMED: pyrowaveLoss?.malformedRejected += 1
+        case SP_INVALID: pyrowaveLoss?.invalidRejected += 1
+        default: break
+        }
+        let pending = accepted >= completed ? accepted - completed : 0
+        outstandingHighWater = max(outstandingHighWater, pending)
+        switch result {
+        case SP_OK: return .accepted
+        case SP_WOULD_BLOCK: return .wouldBlock
+        default: return .rejected(nativeResult(result).rawValue)
+        }
+    }
 }
 
 /// One extra retain is transferred to the C terminal callback only for accepted AUs.
 /// Synchronous rejection releases it in submit. No buffer or compressed bytes live
 /// here, and the decoder's bounded admission limits pending instances.
-private final class SubmissionMetadata: Sendable {
+final class SubmissionMetadata: Sendable {
     let hostProcessingMilliseconds: Double?
     let color: VideoColor?
     let arrivalNanoseconds: UInt64
     let firstPacketNanoseconds: UInt64
     let transportTiming: TransportFrameTiming?
-    init(_ frame: CompressedFrame, fallbackColor: VideoColor? = nil) {
+    let pyrowavePartial: Bool?
+    init(_ frame: CompressedFrame, fallbackColor: VideoColor? = nil, pyrowave: Bool = false) {
         hostProcessingMilliseconds = frame.hostProcessingMilliseconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         color = frame.color ?? fallbackColor
         arrivalNanoseconds = frame.arrivalNanoseconds; firstPacketNanoseconds = frame.firstPacketNanoseconds
         transportTiming = frame.transportTiming
+        // Only accepted output uses this bit. Native prepare validates the table
+        // and rejects critical loss before setting its same has-loss predicate.
+        pyrowavePartial = pyrowave ? frame.pyrowaveFragments.contains { $0.kind == 1 && $0.size > 0 } : nil
     }
 }
 
 /// Callback state has a single lock, held only while manipulating fixed/bounded data.
 /// No decoder/control call or external closure executes under this lock.
-private final class CompletionMailbox: @unchecked Sendable {
+final class CompletionMailbox: @unchecked Sendable {
     let lock = NSLock()
     var latest: DecodedFrame?
     var statistics = DecoderStatistics()
     var suppressOutput = false
     var frameAvailableHandler: (@Sendable () -> Void)?
-    func complete(_ value: mav_completion, gpuFrame: PyrowaveGPUFrame? = nil, backendTrace: sva_decode_trace? = nil) {
+    func complete(_ value: mav_completion, gpuFrame: PyrowaveGPUFrame? = nil, backendTrace: sva_decode_trace? = nil,
+                  decodeResources: DecodeResourceUsage? = nil) {
         let metadata = value.caller_context.map { Unmanaged<SubmissionMetadata>.fromOpaque($0).takeRetainedValue() }
         // takeUnretainedValue does not consume decoder ownership. DecodedFrame's strong
         // property performs ARC retention before returning through the C callback.
@@ -459,11 +512,12 @@ private final class CompletionMailbox: @unchecked Sendable {
             scheduledArrivalNanoseconds: value.trace.valid & UInt32(MAV_TRACE_ARRIVAL) != 0 ? value.trace.scheduled_arrival_ns : 0,
             vtSubmitNanoseconds: value.trace.valid & UInt32(MAV_TRACE_VT_SUBMIT) != 0 && value.internal_samples == 1 && value.show_existing_frame == 0 ? value.trace.vt_submit_ns : 0,
             decodeStages: DecodeStageTiming(trace: value.trace, backend: backendTrace ?? (hasBackend ? backend : nil),
-                internalSamples: value.internal_samples, showExisting: value.show_existing_frame != 0),
+                internalSamples: value.internal_samples, showExisting: value.show_existing_frame != 0,
+                decodeResources: decodeResources),
             transportStages: metadata.flatMap { metadata in
                 metadata.transportTiming.map { TransportStageTiming($0, firstPacket: metadata.firstPacketNanoseconds,
                     enqueue: metadata.arrivalNanoseconds, admission: value.trace.admission_ns) }
-            }) : nil
+            }, pyrowavePartial: metadata?.pyrowavePartial, decodeResources: decodeResources) : nil
         var available: (@Sendable () -> Void)?
         lock.lock()
         statistics.completed += 1
@@ -489,6 +543,7 @@ private final class CompletionMailbox: @unchecked Sendable {
         switch value.status {
         case MAV_COMPLETION_OUTPUT:
             statistics.output += 1
+            if metadata?.pyrowavePartial == true { statistics.pyrowaveLoss?.partialOutputs += 1 }
             if gpuFrame != nil, value.trace.valid & UInt32(MAV_TRACE_CALLBACK) != 0 {
                 statistics.recordPyrowaveDecodeTime(admissionNanoseconds: value.trace.admission_ns,
                     callbackNanoseconds: value.trace.callback_ns)
@@ -530,7 +585,7 @@ private func nativeResult(_ result: sp_result) -> mav_result {
     switch result {
     case SP_OK: MAV_OK
     case SP_WOULD_BLOCK: MAV_WOULD_BLOCK
-    case SP_MALFORMED: MAV_MALFORMED_INPUT
+    case SP_MALFORMED, SP_NOT_READY, SP_CRITICAL_LOSS: MAV_MALFORMED_INPUT
     case SP_INVALID: MAV_INVALID_ARGUMENT
     case SP_CLOSED: MAV_CLOSED
     case SP_TIMEOUT: MAV_TIMEOUT
@@ -575,7 +630,10 @@ private func pyrowaveCompletion(_ context: UnsafeMutableRawPointer?, _ completio
         trace.gpu_clock_uncertainty_ns = source.gpu_clock_uncertainty_ns
     }
     Unmanaged<CompletionMailbox>.fromOpaque(context).takeUnretainedValue().complete(value,
-        gpuFrame: source.gpu_frame.flatMap { PyrowaveGPUFrame($0) }, backendTrace: trace)
+        gpuFrame: source.gpu_frame.flatMap { PyrowaveGPUFrame($0) }, backendTrace: trace,
+        decodeResources: source.status == SP_OUTPUT ? DecodeResourceUsage(
+            compressedCopyBytesUpperBound: source.compressed_copy_bytes,
+            compressedCopyCountUpperBound: source.compressed_copy_count) : nil)
 }
 
 /// Every C submit/control operation runs synchronously on worker; callers must not call
@@ -601,6 +659,7 @@ public final class VideoDecoder: @unchecked Sendable {
             let result = sp_decoder_create(&config, pyrowaveCompletion,
                 Unmanaged.passUnretained(mailbox).toOpaque(), &pyrowaveHandle)
             guard result == SP_OK else { throw VideoFailure("create PyroWave Metal decoder", nativeResult(result)) }
+            mailbox.statistics.pyrowaveLoss = PyrowaveLossStatistics()
             return
         }
         var config = mav_config(); mav_config_default(&config, codec.native)
@@ -670,7 +729,7 @@ public final class VideoDecoder: @unchecked Sendable {
     /// before return. Only immutable metadata and GPU leases survive admission.
     private func submitPyrowave(_ frame: CompressedFrame) -> SubmissionResult {
         guard let pyrowaveHandle else { return .rejected(MAV_CLOSED.rawValue) }
-        let metadata = Unmanaged.passRetained(SubmissionMetadata(frame, fallbackColor: fallbackColor))
+        let metadata = Unmanaged.passRetained(SubmissionMetadata(frame, fallbackColor: fallbackColor, pyrowave: true))
         let fragments = frame.pyrowaveFragments.map { sp_fragment(offset: $0.offset, size: $0.size, kind: $0.kind) }
         let result = frame.bytes.withUnsafeBytes { bytes in
             fragments.withUnsafeBufferPointer { packets in
@@ -682,16 +741,7 @@ public final class VideoDecoder: @unchecked Sendable {
         }
         if result != SP_OK { metadata.release() }
         mailbox.lock.lock(); defer { mailbox.lock.unlock() }
-        if result == SP_OK { mailbox.statistics.accepted += 1 }
-        else if result == SP_WOULD_BLOCK { mailbox.statistics.wouldBlock += 1 }
-        else { mailbox.statistics.rejected += 1 }
-        let outstanding = mailbox.statistics.accepted >= mailbox.statistics.completed ? mailbox.statistics.accepted - mailbox.statistics.completed : 0
-        mailbox.statistics.outstandingHighWater = max(mailbox.statistics.outstandingHighWater, outstanding)
-        switch result {
-        case SP_OK: return .accepted
-        case SP_WOULD_BLOCK: return .wouldBlock
-        default: return .rejected(nativeResult(result).rawValue)
-        }
+        return mailbox.statistics.recordPyrowaveSubmission(result)
     }
 
     /// Event-driven C condition wait; use a bounded timeout on the video worker.

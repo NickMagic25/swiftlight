@@ -74,8 +74,19 @@ void admission_and_partial() {
     assert(sp_decoder_create(&config, Outputs::callback, &outputs, &decoder) == SP_OK);
     auto input = unit(words.data(), words.size() * 4, 0);
     input.fragments = fragments.data(); input.fragment_count = fragments.size(); input.critical_packets = 13;
-    fragments[3].kind = SP_FRAGMENT_LOST; assert(sp_decoder_submit(decoder, &input) == SP_MALFORMED);
+    fragments[3].kind = SP_FRAGMENT_LOST; assert(sp_decoder_submit(decoder, &input) == SP_CRITICAL_LOSS);
+    assert(outputs.terminals.empty());
     fragments[3].kind = SP_FRAGMENT_RECORD_START;
+    // Three of twenty detail records are lost, with all critical packets intact:
+    // below the unchanged 90% policy. No context or completion is consumed.
+    // Fragment zero is the sequence header, so the original i==17 loss is at18.
+    assert(fragments[18].kind == SP_FRAGMENT_LOST);
+    assert(fragments[16].kind == SP_FRAGMENT_RECORD_START && fragments[19].kind == SP_FRAGMENT_RECORD_START);
+    fragments[16].kind = fragments[19].kind = SP_FRAGMENT_LOST;
+    assert(sp_decoder_submit(decoder, &input) == SP_NOT_READY);
+    assert(outputs.terminals.empty());
+    fragments[16].kind = fragments[19].kind = SP_FRAGMENT_RECORD_START;
+    assert(fragments[18].kind == SP_FRAGMENT_LOST);
     // Hold the callback after GPU completion so pending admission is deterministic.
     { std::lock_guard<std::mutex> lock(outputs.mutex); outputs.hold = true; }
     assert(sp_decoder_submit(decoder, &input) == SP_OK);

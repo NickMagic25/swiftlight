@@ -8,6 +8,10 @@ public struct RenderStatistics: Codable, Sendable {
     public var submitted = 0
     public var completed = 0
     public var presented = 0
+    /// Successful GPU-completion plus positive drawable-presentation joins for
+    /// partial PyroWave input, including redraws. Nil until a PyroWave drawable
+    /// is tracked; offscreen/simulator work is not confirmed presentation.
+    public var pyrowavePartialPresentations: UInt64?
     public var unconfirmedPresentation = 0
     public var skippedGPUCapacity = 0
     public var inFlight = 0
@@ -125,6 +129,8 @@ public struct FramePresentationTiming: Codable, Sendable {
     public let drawableID: UInt64?
     public let decodeStages: DecodeStageTiming?
     public let transportStages: TransportStageTiming?
+    public let pyrowavePartial: Bool?
+    public let decodeResources: DecodeResourceUsage?
     public let decodeGPUEndToRenderStartMilliseconds: Double?
     public let decodeGPUToRenderCalibrationUncertaintyNanoseconds: UInt64?
     public let actualPresentationNanoseconds: UInt64
@@ -188,6 +194,8 @@ public struct GPUFrameTiming: Codable, Sendable {
     public let drawableID: UInt64?
     public let decodeStages: DecodeStageTiming?
     public let transportStages: TransportStageTiming?
+    public let pyrowavePartial: Bool?
+    public let decodeResources: DecodeResourceUsage?
     public let decodeGPUEndToRenderStartMilliseconds: Double?
     public let decodeGPUToRenderCalibrationUncertaintyNanoseconds: UInt64?
     public let succeeded: Bool
@@ -229,6 +237,7 @@ public struct GPUFrameTiming: Codable, Sendable {
         frameID = frame.frameID; generation = frame.generation; callbackNanoseconds = frame.callbackNanoseconds
         renderSubmissionID = submission.renderSubmissionID; drawableID = submission.drawableID
         decodeStages = frame.decodeStages; transportStages = frame.transportStages
+        pyrowavePartial = frame.pyrowavePartial; decodeResources = frame.decodeResources
         self.succeeded = succeeded
         selectedAtSeconds = valid(submission.surface?.selectedAtSeconds)
         let renderStart = valid(submission.renderStartSeconds)
@@ -299,6 +308,8 @@ struct FramePresentationMetadata: Sendable {
     let vtSubmitNanoseconds: UInt64
     let decodeStages: DecodeStageTiming?
     let transportStages: TransportStageTiming?
+    let pyrowavePartial: Bool?
+    let decodeResources: DecodeResourceUsage?
     let hostProcessingMilliseconds: Double?
     init(_ frame: DecodedFrame) {
         frameID = frame.id; generation = frame.generation; callbackNanoseconds = frame.callbackNanoseconds
@@ -306,16 +317,19 @@ struct FramePresentationMetadata: Sendable {
         scheduledArrivalNanoseconds = frame.scheduledArrivalNanoseconds
         admissionNanoseconds = frame.admissionNanoseconds; vtSubmitNanoseconds = frame.vtSubmitNanoseconds
         decodeStages = frame.decodeStages; transportStages = frame.transportStages
+        pyrowavePartial = frame.pyrowavePartial; decodeResources = frame.decodeResources
     }
     init(frameID: UInt64, generation: UInt64 = 0, callbackNanoseconds: UInt64,
          firstPacketNanoseconds: UInt64, hostProcessingMilliseconds: Double? = nil,
          scheduledArrivalNanoseconds: UInt64 = 0, admissionNanoseconds: UInt64 = 0, vtSubmitNanoseconds: UInt64 = 0,
-         decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil) {
+         decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil,
+         pyrowavePartial: Bool? = nil, decodeResources: DecodeResourceUsage? = nil) {
         self.frameID = frameID; self.generation = generation; self.callbackNanoseconds = callbackNanoseconds
         self.firstPacketNanoseconds = firstPacketNanoseconds; self.hostProcessingMilliseconds = hostProcessingMilliseconds
         self.scheduledArrivalNanoseconds = scheduledArrivalNanoseconds
         self.admissionNanoseconds = admissionNanoseconds; self.vtSubmitNanoseconds = vtSubmitNanoseconds
         self.decodeStages = decodeStages; self.transportStages = transportStages
+        self.pyrowavePartial = pyrowavePartial; self.decodeResources = decodeResources
     }
 }
 
@@ -356,6 +370,7 @@ struct PresentationTimingJoiner {
         let frame: FramePresentationMetadata
         var submission: FrameRenderSubmissionMetadata
         var presentation: (seconds: Double, calibration: PresentationClockCalibration?)?
+        var completedSuccessfully: Bool?
     }
     private var entries: [UInt64: Entry] = [:]
     private var slots = [UInt64?](repeating: nil, count: 1024)
@@ -365,6 +380,7 @@ struct PresentationTimingJoiner {
     private(set) var evictions = 0
     private(set) var presented = 0
     private(set) var unconfirmedPresentation = 0
+    private(set) var pyrowavePartialPresentations: UInt64?
     var count: Int { entries.count }
     var completedAwaitingPresentation: Int {
         entries.values.filter { $0.presentation == nil && $0.submission.completedCallbackSeconds != nil }.count
@@ -377,6 +393,7 @@ struct PresentationTimingJoiner {
     }
 
     mutating func begin(_ frame: FramePresentationMetadata, submission: FrameRenderSubmissionMetadata) -> UInt64 {
+        if frame.pyrowavePartial != nil, pyrowavePartialPresentations == nil { pyrowavePartialPresentations = 0 }
         let id = reserveSubmissionID()
         var submission = submission
         submission.renderSubmissionID = id
@@ -398,13 +415,14 @@ struct PresentationTimingJoiner {
         entries[id]?.submission.scheduledCallbackSeconds = seconds
     }
     mutating func completed(_ id: UInt64, gpuStart: Double, gpuEnd: Double, at seconds: Double,
-                            kernelStart: Double = 0, kernelEnd: Double = 0) -> Resolved? {
+                            kernelStart: Double = 0, kernelEnd: Double = 0, succeeded: Bool = true) -> Resolved? {
         guard entries[id] != nil else { return nil }
         entries[id]?.submission.gpuStartSeconds = gpuStart
         entries[id]?.submission.gpuEndSeconds = gpuEnd
         entries[id]?.submission.completedCallbackSeconds = seconds
         entries[id]?.submission.kernelStartSeconds = kernelStart
         entries[id]?.submission.kernelEndSeconds = kernelEnd
+        entries[id]?.completedSuccessfully = succeeded
         return resolve(id)
     }
     mutating func presented(_ id: UInt64, at seconds: Double, callbackSeconds: Double,
@@ -425,6 +443,7 @@ struct PresentationTimingJoiner {
     private mutating func resolve(_ id: UInt64) -> Resolved? {
         guard let entry = entries[id], let presentation = entry.presentation,
               entry.submission.completedCallbackSeconds != nil else { return nil }
+        if entry.frame.pyrowavePartial == true, entry.completedSuccessfully == true { pyrowavePartialPresentations? += 1 }
         entries.removeValue(forKey: id)
         return Resolved(frame: entry.frame, presented: presentation.seconds,
             calibration: presentation.calibration, submission: entry.submission)
@@ -475,6 +494,7 @@ struct PresentationTimingWindow {
             callbackNanoseconds: frame.callbackNanoseconds,
             renderSubmissionID: submission?.renderSubmissionID, drawableID: submission?.drawableID,
             decodeStages: frame.decodeStages, transportStages: frame.transportStages,
+            pyrowavePartial: frame.pyrowavePartial, decodeResources: frame.decodeResources,
             decodeGPUEndToRenderStartMilliseconds: decodeGPUToRender,
             decodeGPUToRenderCalibrationUncertaintyNanoseconds: decodeGPUUncertainty,
             actualPresentationNanoseconds: actual,
@@ -626,6 +646,7 @@ public final class MetalVideoRenderer: @unchecked Sendable {
         result.presentationTimings = presentationWindow.samples
         result.completedFrameTimings = gpuTimingWindow.samples
         result.presented = presentationJoiner.presented
+        result.pyrowavePartialPresentations = presentationJoiner.pyrowavePartialPresentations
         result.unconfirmedPresentation = presentationJoiner.unconfirmedPresentation
         result.pendingPresentation = presentationJoiner.pendingPresentation
         result.pendingPresentationHighWater = presentationJoiner.pendingPresentationHighWater
@@ -932,7 +953,8 @@ public final class MetalVideoRenderer: @unchecked Sendable {
                 succeeded: succeeded, calibration: calibration))
             if let presentationID {
                 self.recordResolvedPresentation(self.presentationJoiner.completed(presentationID,
-                    gpuStart: gpuStart, gpuEnd: gpuEnd, at: callbackSeconds, kernelStart: kernelStart, kernelEnd: kernelEnd))
+                    gpuStart: gpuStart, gpuEnd: gpuEnd, at: callbackSeconds, kernelStart: kernelStart, kernelEnd: kernelEnd,
+                    succeeded: succeeded))
             }
             if let duration {
                 if self.counters.gpuMilliseconds.count == 1024 { self.counters.gpuMilliseconds.removeFirst() }

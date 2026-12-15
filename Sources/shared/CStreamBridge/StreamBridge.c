@@ -17,6 +17,7 @@ extern uint64_t PltGetMicroseconds(void);
 extern _Atomic bool ConnectionInterrupted;
 extern uint64_t sf_common_clock_epoch_ns(void);
 extern bool sf_common_video_local_address(struct sockaddr_storage*, socklen_t*);
+extern bool sf_common_video_receive_buffer(int*, int*);
 extern void sf_common_video_frame_counts(uint64_t*, uint64_t*);
 
 #define MAX_COMPRESSED_FRAME (32u * 1024u * 1024u)
@@ -733,6 +734,10 @@ bool sf_stream_diagnostics(SFStream *s, SFTransportDiagnostics *d) {
     sf_audio_stats(s->audio, &d->audio_queued_frames, &d->audio_underrun_frames, &d->audio_overrun_frames);
     d->video = video_telemetry_snapshot(s);
     sf_common_video_frame_counts(&d->video.received_frames, &d->video.network_lost_frames);
+    int requested = 0, granted = 0;
+    if (sf_common_video_receive_buffer(&requested, &granted) && requested > 0 && granted > 0) {
+        d->receive_buffer_requested_bytes = requested; d->receive_buffer_granted_bytes = granted;
+    }
     struct sockaddr_storage address; socklen_t length = sizeof(address);
     if (sf_common_video_local_address(&address, &length)) {
         getnameinfo((struct sockaddr *)&address, length, d->local_address, sizeof(d->local_address), NULL, 0, NI_NUMERICHOST);
