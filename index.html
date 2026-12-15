@@ -19,7 +19,7 @@
     <h1>Swiftlight <span class="light">developer read-along</span></h1>
     <p class="lede">Working notes on the engineering threads currently open in <a href="https://github.com/NickMagic25/swiftlight">Swiftlight</a>, a game-streaming client for Mac, iPhone and iPad: what each thread is doing, why, what comes next and what has not been established yet.</p>
     <p class="notice"><strong>Not user documentation</strong>These are development notes, not a release, an installation guide or a support statement. A feature described here is not considered working until it has been tested on physical hardware, and no feature below has an accepted physical test result yet.</p>
-    <p class="meta-line">Last updated <time datetime="2026-12-15">15 December 2026</time> &middot; six threads, listed in the order they started</p>
+    <p class="meta-line">Last updated <time datetime="2026-12-15">15 December 2026</time> &middot; seven threads, listed in the order they started</p>
   </div>
 </header>
 
@@ -28,13 +28,15 @@
     <h2 id="threadnav-heading">Threads, in order</h2>
     <ol>
       <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Draft PR open &middot; physical tests pending</span></a></li>
-      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Core in draft PR &middot; display tests pending</span></a></li>
+      <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Core and capture tools in draft PRs &middot; display tests pending</span></a></li>
       <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Host package in draft PR &middot; not released</span></a></li>
       <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">In draft PR &middot; not released</span></a></li>
-      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Diagnostics in draft PR &middot; no speedup</span></a></li>
+      <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Diagnostics and benchmark kit in draft PRs &middot; no speedup</span></a></li>
       <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Live on the Wiki</span></a></li>
+      <li><a href="#apple-tv"><span class="t-num" aria-hidden="true">07</span><span class="t-title">Apple TV</span><span class="t-status">Compiles &middot; no streaming on TV yet</span></a></li>
     </ol>
     <ul class="aux">
+      <li><a href="#status">Where things stand</a></li>
       <li><a href="#charts">Charts and measurements</a></li>
       <li><a href="#evidence">How to read the evidence labels</a></li>
       <li><a href="#updates">Update log</a></li>
@@ -52,6 +54,23 @@
         <div><dt><span class="evidence-tag measured">Measured</span></dt><dd>A number taken under a stated scenario and method, shown with its units and limits. <strong>One offscreen decode measurement from these threads is published below.</strong> Earlier project measurements are linked from their issues.</dd></div>
         <div><dt><span class="chip pending">Physical test pending</span></dt><dd>Software work may be done, but nothing has been confirmed on a real controller or display.</dd></div>
       </dl>
+    </section>
+
+    <section class="section" id="status" aria-labelledby="status-heading">
+      <h2 id="status-heading">Where things stand</h2>
+      <p>The code is in three stacks of pull requests. In each stack, a later pull request builds on the branch of the one before it, so they can be reviewed separately. Only <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a> has been merged, at the owner's request, and only into the branch of draft <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a>. Every other pull request listed here is an open draft, and <code>main</code> is unchanged. Nothing here is a release.</p>
+      <div class="table-wrap" role="region" aria-labelledby="status-caption" tabindex="0">
+        <table>
+          <caption id="status-caption">Pull request stacks and what each still needs<span class="cap-note">Each arrow points to the pull request that builds on the branch before it. "Accepted in software" means cleared by QA and independent review in software checks, not tested on a device.</span></caption>
+          <thead><tr><th scope="col">Work</th><th scope="col">Pull requests, in stack order</th><th scope="col">State</th><th scope="col">Still to test</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Controllers, reusable libraries and Apple TV (threads <a href="#controllers">01</a>, <a href="#package-audit">03</a>, <a href="#interfaces">04</a>, <a href="#apple-tv">07</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/22">#22</a> controller library &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a> host package and Swift and C interfaces &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a> Apple TV compile foundation</td><td>#22 and #24: drafts, accepted in software. #28: merged into #24's branch, so #24 now includes it.</td><td>Physical controllers, including DualSense effects and the Switch&nbsp;2 Pro Controller; a signed app with real hosts and saved pairings; older OS versions; Apple TV streaming and its controller-first interface, which do not exist yet.</td></tr>
+            <tr><th scope="row">PyroWave decoding (thread <a href="#pyrowave">05</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/21">#21</a> diagnostics &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/26">#26</a> portable benchmark kit</td><td>Both drafts, accepted in software. No speedup found.</td><td>Lost frames on a live stream with the larger receive buffer; benchmark runs with supplied test clips on real Macs.</td></tr>
+            <tr><th scope="row">Frame pacing (thread <a href="#vrr">02</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/23">#23</a> measurement core &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/27">#27</a> optimized capture and analyzer</td><td>Both drafts, accepted in software. No adaptive pacing is active.</td><td>The four physical display cases, what capture costs while streaming, and a reference calibration.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The user guides, including a new <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page for the draft measurement tools, are on the <a href="https://github.com/NickMagic25/swiftlight/wiki">GitHub Wiki</a> (thread <a href="#wiki-guides">06</a>).</p>
     </section>
 
     <!-- THREAD 1 ============================================== -->
@@ -77,6 +96,7 @@
         </dd></div>
         <div><dt>Next</dt><dd>
           <p>Physical tests on Mac and iPad, covering each controller, connection route and feature separately. Test builds and a hands-on test guide are prepared; neither has been installed or run on a device yet. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
+          <p>Draft #22 is also the base for the reusable libraries in #24 and for the Apple TV build work (<a href="#apple-tv">thread 07</a>); see <a href="#status">Where things stand</a>.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -84,7 +104,8 @@
             <li>The software tests use simulated controllers and test hooks. They do not show that a real controller is discovered, that effects actually play and stop, which output route a device uses, or how a real host behaves.</li>
             <li>An early hands-on check of an Xbox Series controller over Bluetooth on a Mac, using an earlier package-based build, found the controls responding and rumble not working. This is an observation, not an accepted result.</li>
             <li>Nonary's moonlight-qt source and Apple's public GameController APIs are used as <em>reference inputs</em>. They show what might be reachable; they are not hardware acceptance.</li>
-            <li>Exact Switch&nbsp;2 Pro support on Apple platforms is <strong>unverified</strong>. It is treated as its own controller, separate from the earlier Switch Pro Controller.</li>
+            <li>Exact Switch&nbsp;2 Pro support on Apple platforms is <strong>unverified</strong>. It is treated as its own controller, separate from the earlier Switch Pro Controller. Code that compiles against Apple's controller APIs does not show that this controller is supported.</li>
+            <li>The DualSense lights, touchpad click and trigger effects are offered only when the device and the OS expose them, so support for each stays conditional until it is tested on a physical controller.</li>
           </ul>
         </dd></div>
       </dl>
@@ -123,9 +144,9 @@
       </div>
       <h2 id="vrr-heading">Variable-refresh frame pacing</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Measurement core accepted in software</span></li>
-        <li><span class="chip scope">Off by default &middot; debug builds only</span></li>
-        <li><span class="chip pending">Display and capture-cost measurements pending</span></li>
+        <li><span class="chip progress">Measurement core and capture tools accepted in software</span></li>
+        <li><span class="chip scope">Draft PRs #23 and #27 &middot; capture off by default</span></li>
+        <li><span class="chip pending">Display, capture-cost and calibration checks pending</span></li>
       </ul>
 
       <dl class="notes">
@@ -141,7 +162,8 @@
           <ul>
             <li>The author's checks pass in software: unit tests, replay of synthetic frame schedules, the wider test suites, and debug builds for Mac, iPhone and iPad, which were built but not run.</li>
             <li>An independent check by someone other than the author found two issues. Both are in how the measurement records frames, not in how the existing pacing modes show them. Comparisons could combine runs recorded under different display conditions; that is fixed and closed after re-check. A frame held back for a later redraw could end up recorded as having no known outcome instead of as replaced by a newer frame. The original case of this was fixed first; a second repair covers the remaining case and passes the author's checks and new Mac, iPhone and iPad debug builds. The same independent checker has now confirmed that repair in software tests, so no finding from the check remains open. The measurement and experimental policy core is now accepted for its software scope; no adaptive pacing is active.</li>
-            <li>Next: measure the existing modes on each physical display case, and measure separately what capture itself costs. Any adaptive mode would follow only from those measurements.</li>
+            <li>A follow-up, draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/27">#27</a>, builds on #23 and is not merged. It prepares optimized builds for capture, adds a fixed benchmark profile that keeps one whole run (a 120-second warm-up and a 300-second measured window at 240&nbsp;fps), and adds a standalone analyzer that scores saved captures with the app's own scoring code. The <a href="#pyrowave">thread 05</a> benchmark kit can include that analyzer. Capture stays off in ordinary Release builds; it needs a specially prepared build and a switch at launch. QA and independent review have cleared #27 in software checks.</li>
+            <li>Next: measure the existing modes on each physical display case, and measure separately what capture itself costs. Any adaptive mode would follow only from those measurements. How to run these measurements is on the Wiki's <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page.</li>
           </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
@@ -151,6 +173,8 @@
             <li>The plan's pass and fail thresholds are proposals, not observed performance. Presentation times reported by Apple's APIs are not proof of what a physical display showed.</li>
             <li>A further independent check ran the real diagnostics and file-writing code outside the full app and passed, with no defect found. It covered frozen snapshots, keeping one session's data apart from the next, teardown order, cancellation, recovery after a failed write, and whether saved files stay readable and within their limit. Run on a Mac, the iPhone and iPad diagnostics code kept 32 readable files after 45 test captures, the most that code keeps. These checks used stand-ins for the app's native parts. They did not run a complete app session, the iPhone or iPad app's own storage, or the Mac save dialog, and they show specific orderings, not every possible timing.</li>
             <li>On the Mac, debug capture files are written immediately rather than in the background, and there is no overall limit on how many are kept; the 32-file limit applies only to iPhone and iPad. What capture costs while streaming is still unmeasured.</li>
+            <li>There is no independent reference calibration yet. Where reference data is unavailable it stays unavailable, and a comparison reports <em>Defer</em> rather than a pass or a fail. A Defer is not a result in either direction.</li>
+            <li>The experimental adaptive policy is still not available in the app. Synthetic build checks do not change that.</li>
           </ul>
         </dd></div>
       </dl>
@@ -226,6 +250,7 @@
             <li>Independent review found the decoder's lifecycle matches the design, and found no memory-safety, race or leak problem in the controller C layer under the tools it ran. It also found three small defects: a cancelled notification could be released too early in the controller C layer, the lifetime of one session-options context was not defined, and a very long wait timeout in the decoder could overflow. Some test cases the design requires were missing, and some checks did not really test anything.</li>
             <li>The repairs and the missing tests were completed on the same branch. The same reviewer re-checked each finding and confirmed all of them resolved, the timeout fix after a second round: very long timeouts are now capped instead of overflowing. The branch has been accepted for its software scope with no open finding. Debug builds of Swiftlight for Mac, iPhone and iPad compile with the repaired decoder; they were built, not launched.</li>
           </ul>
+          <p>#24's branch now also contains the Apple TV compile foundation from <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a>, merged into it at the owner's request: all seven public library products build for Apple TV. See <a href="#apple-tv">thread 07</a>. #24 itself is still a draft, and <code>main</code> is unchanged.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
@@ -248,8 +273,8 @@
       </div>
       <h2 id="pyrowave-heading">PyroWave decoding on Apple silicon</h2>
       <ul class="chips" aria-label="Status">
-        <li><span class="chip progress">Diagnostics implemented &middot; accepted in software</span></li>
-        <li><span class="chip scope">Draft PR #21 &middot; not merged</span></li>
+        <li><span class="chip progress">Diagnostics and benchmark kit accepted in software</span></li>
+        <li><span class="chip scope">Draft PRs #21 and #26 &middot; not merged</span></li>
         <li><span class="chip pending">Live and device tests pending</span></li>
       </ul>
 
@@ -260,6 +285,7 @@
           <p>The thread also produced a small software candidate for receive buffers, cleared by QA and independent review in software checks. PyroWave streams request a larger network receive buffer (8,192 packets instead of 2,048), and diagnostics record the buffer size requested and the size the system actually granted, on Mac and in debug captures on iPhone and iPad. The candidate also aligns one internal framing limit with the decoder's existing table size as a defensive measure; no valid stream has been shown to reach the old limit.</p>
           <p>At the owner's request, that candidate has now been carried into a bounded implementation on its own branch, open for review as draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/21">#21</a> and not merged. This continues the thread despite the negative speed result because the diagnostics are what will show whether the larger buffer helps on a live stream; it does not restart decoder optimization. The branch adds the buffer sizing and its reporting on Mac, iPhone and iPad; counts of frames rejected as not ready or after losing critical data, and of frames decoded with missing parts; a link between those partly decoded frames and confirmed presentation; and upper bounds on the resources one frame may use. After independent review it was accepted for its software scope. There is no change to the shaders, the pinned decoder version or the rule for incomplete frames.</p>
           <p>One short timing check is unresolved. In a debug build, offscreen, alternating runs of current code and the candidate, the candidate's average time from a frame being accepted to its decode finishing was higher: about 3.95&nbsp;ms against 3.27&nbsp;ms. Each run measured 480 frames, below the 2,400 the measurement plan requires, so the check gives no verdict. Much of the difference fell in decoding stages the candidate does not change, but that does not rule out the candidate, the build, the run order or the machine's state as the cause. It is reported as an open question: not as a slowdown, not as a measurement artifact, and not as an acceptable cost. No timing follow-up or optimization work has been started.</p>
+          <p>To make measurements like that repeatable on other Macs, a portable benchmark kit is now in draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/26">#26</a>, built on #21 and not merged. It is one directory of terminal tools, prepared once from the source and then copied to an Apple silicon Mac, where it runs with only Python&nbsp;3.9 or newer: no source checkout or Xcode is needed while measuring. It runs the offscreen PyroWave decode probe on test clips you supply with a note of where they came from, keeps every attempt (including failed ones) with the declared test conditions, and builds a report and a shareable result export. It can also include the frame-pacing analyzer from <a href="#vrr">thread 02</a>. QA and independent review have cleared it in software checks. How to use it is on the Wiki's <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
           <p>Decode time is a large share of each frame's budget at high refresh rates, so changes to the decoder should follow measured numbers rather than assumptions. A measured &ldquo;not worth it yet&rdquo; is a result too: it keeps Swiftlight on the shared fork instead of diverging for a gain the measurements do not support.</p>
@@ -270,6 +296,7 @@
             <li>Link speed, bitrate and pacing: design only. These need measurements against a real host first.</li>
             <li>Receive buffers: the candidate is in draft pull request #21 and is not merged, released or installed. Whether the larger buffer reduces lost frames needs a live stream, tested on Mac, iPhone and iPad with a signed build.</li>
             <li>Upstream 1.0: the source is expected to remain wire-compatible with it; the rebase is deferred.</li>
+            <li>Benchmark kit: ready to try from its draft source. Its only run so far is a short check of the tools with identical inputs on both sides.</li>
           </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
@@ -277,6 +304,7 @@
             <li><strong>No speedup and no live benefit are claimed.</strong> The effect of the larger receive buffer on lost frames has not been measured, and no fault in released Swiftlight is implied.</li>
             <li>The decode timings were taken offscreen on one Apple M3 Mac, with no network, display or input-to-photon time. The comparison in the <a href="#decode-ab-caption">charts section</a> is inconclusive: it shows neither a slowdown nor that there is none.</li>
             <li>The higher interval in the short debug timing check is unexplained. Neither an acceptable cost nor the absence of a slowdown is claimed.</li>
+            <li>The benchmark kit's check with identical inputs shows only that the tools behave correctly, not anything about speed. There is no downloadable release of the kit, and the named reference test clips are not published, so you supply your own. Share the filtered result export, not the prepared kit, which contains paths from the machine that built it.</li>
             <li>The same frames took longer per frame at a steady 165&nbsp;fps than when decoded back to back. The cause was not measured; GPU clock, power state and scheduling are possibilities, not findings.</li>
             <li>Provisional decode-time targets were not met for the two heaviest workloads tested (3440&times;1440 and 3840&times;2160, both 4:4:4); the 1080p60 target was met in its one run.</li>
             <li>Buffer sizes are what the system reports granting, not measured memory use or tolerance to stalls.</li>
@@ -315,13 +343,56 @@
             <li>Published: twelve guide pages, with a home page, a getting-started page for Mac and ten topic pages, plus a sidebar and a footer. They were generated from the repository's published documents, passed local checks and an independent review of content, links and privacy, and were published exactly as reviewed.</li>
             <li>The home page, every guide page, the sidebar, the footer and navigation load publicly and have been checked on the live Wiki.</li>
             <li>When a guide changes, its repository document is edited and the Wiki pages are generated again from it.</li>
+            <li>A <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page has been added, with a sidebar link. It explains how to prepare, run and export measurements with the draft tools from <a href="#pyrowave">thread 05</a> and <a href="#vrr">thread 02</a>, and links to the exact draft source revisions its commands follow.</li>
           </ul>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
             <li>Each page is generated from the repository documents at one fixed published revision, which the page names. Changes belong in those documents, not on the Wiki itself.</li>
-            <li>The guides describe only what published Swiftlight does. Work still in review, such as the controller library and the PyroWave candidate, is not presented as an available feature.</li>
+            <li>The guides describe only what published Swiftlight does. Work still in review, such as the controller library and the PyroWave candidate, is not presented as an available feature. The one exception is the Benchmark kit page, which is marked at the top as draft tools with no release, no download and no agreed performance target.</li>
             <li>This read-along is development notes, not the user guide; the guides are on the Wiki.</li>
+          </ul>
+        </dd></div>
+      </dl>
+    </article>
+
+    <!-- THREAD 7 ============================================== -->
+    <article class="thread" id="apple-tv" aria-labelledby="apple-tv-heading">
+      <div class="thread-head">
+        <span class="ord">Thread 07</span>
+        <a class="issue" href="https://github.com/NickMagic25/swiftlight/issues/25">Issue #25</a>
+      </div>
+      <h2 id="apple-tv-heading">Apple TV</h2>
+      <ul class="chips" aria-label="Status">
+        <li><span class="chip progress">Compile foundation merged into #24's branch</span></li>
+        <li><span class="chip scope">Compiles only &middot; no streaming on Apple TV</span></li>
+        <li><span class="chip pending">Physical Apple TV and older-OS tests pending</span></li>
+      </ul>
+
+      <dl class="notes">
+        <div><dt>What</dt><dd>
+          <p>Apple TV support in two phases. Phase&nbsp;1, now done in software, makes everything compile for Apple TV: the existing single Swiftlight app target gains Apple TV, and the real shared libraries build for it. Phase&nbsp;2 is a controller-first Apple TV interface, and it has not started.</p>
+          <p>The Phase&nbsp;1 work was <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a>. At the owner's request it has been merged into the branch of draft <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a>, which it builds on, and the merged result matches the version that was independently reviewed. It has not been merged into <code>main</code>, and #24 remains a draft.</p>
+          <p>Checked so far: unsigned debug app builds for the Apple TV simulator and for Apple TV devices link the real shared libraries; all seven public library products build for both; the production Metal shaders compile and link offline for Apple TV, Mac, iPhone and iPad, independently confirmed; and the Mac, iPhone and iPad debug builds still pass. The Apple TV app shows a screen saying that streaming is not available.</p>
+        </dd></div>
+        <div><dt>Why</dt><dd>
+          <p>Getting everything to build first, without forking the app or the libraries, means the later Apple TV interface can be built on the same code that Mac, iPhone and iPad use.</p>
+        </dd></div>
+        <div><dt>Next</dt><dd>
+          <ul>
+            <li>Phase&nbsp;2: discovery, pairing, streaming, focus navigation and a remote and controller interface for Apple TV, plus the TV app icon and Top Shelf images. It must also decide deliberately where saved hosts are kept on Apple TV.</li>
+            <li>Tests on older OS versions and on a physical Apple TV.</li>
+            <li>A separate, unpublished follow-up to the tests and notes is under independent review and was not part of the #28 merge. In the author's checks, its controller test checks and the iPad interface tests pass; one iPhone test helper for a number field still fails.</li>
+          </ul>
+        </dd></div>
+        <div class="limits"><dt>Limits</dt><dd>
+          <ul>
+            <li>This is compile-only work. Nothing streams on Apple TV, and there is no focus navigation or controller interface there yet.</li>
+            <li>Only simulators on the newest OS version were run. Nothing has run on a physical Apple TV or on an older OS version, and no Release build has been checked.</li>
+            <li>Compiling the shaders offline is not GPU decoding at run time. Simulator video tests that need hardware decoding have failing and skipped cases, which say nothing about decoding on a device.</li>
+            <li>This is not an all-tests-pass result. In the merged version's own runs, the controller test suites failed intermittently on the Apple TV and iOS simulators, and the first full iPhone interface run had one failure clearing a number field; a retry on the same simulator passed. The causes of those failures are not established.</li>
+            <li>The native Steam Controller routes are not available on Apple TV; Apple's general controller route still compiles there.</li>
+            <li>No performance gain is claimed, and the app is not ready to distribute on Apple TV.</li>
           </ul>
         </dd></div>
       </dl>
@@ -402,6 +473,7 @@
             <tr><th scope="row">PyroWave decode after optimization or rewrite</th><td><a href="#pyrowave">05</a></td><td>A decode change worth adopting; shader, batching and rewrite work is deferred</td><td><span class="unavailable">Not yet measured</span></td></tr>
             <tr><th scope="row">Lost frames on a live high-bitrate PyroWave stream, with and without the larger receive buffer</th><td><a href="#pyrowave">05</a></td><td>A live host and stream at the same bitrate for both builds</td><td><span class="unavailable">Not yet measured</span></td></tr>
             <tr><th scope="row">Frame-time variance, presentation cadence and added latency, per display case</th><td><a href="#vrr">02</a></td><td>Physical displays for cases A&ndash;D</td><td><span class="unavailable">Not yet measured</span></td></tr>
+            <tr><th scope="row">Cost of pacing capture while streaming, capture on versus off</th><td><a href="#vrr">02</a></td><td>Matched live sessions with a prepared capture build</td><td><span class="unavailable">Not yet measured</span></td></tr>
             <tr><th scope="row">Added input and feedback processing delay: library versus previous implementation</th><td><a href="#controllers">01</a></td><td>Matched traces on physical controllers</td><td><span class="unavailable">Not yet measured</span></td></tr>
           </tbody>
         </table>
@@ -415,6 +487,16 @@
       <h2 id="updates-heading">Update log</h2>
       <p>Dated notes, newest first. Each note describes the state when it was written; the threads above show the current state.</p>
       <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-15">15 Dec 2026</time>
+          <div>
+            <h3>Apple TV builds; benchmark tools in draft</h3>
+            <p>At the owner's request, the Apple TV compile foundation (<a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a>, new thread 07) has been merged into the branch of draft <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a>, not into <code>main</code>. The app and all seven public libraries now compile for Apple TV, but nothing streams there yet. A separate test follow-up is under review and was not part of the merge.</p>
+            <p>Two follow-up drafts are open: a portable benchmark kit (<a href="https://github.com/NickMagic25/swiftlight/pull/26">#26</a>, on #21) and optimized pacing capture with a standalone analyzer (<a href="https://github.com/NickMagic25/swiftlight/pull/27">#27</a>, on #23). QA and independent review have cleared both in software checks. They are tools for measuring; they measure nothing by themselves, and no speedup or display result is claimed. A <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page on the Wiki explains how to use them.</p>
+            <p>A new <a href="#status">Where things stand</a> section shows the three pull-request stacks and what each still needs. Apart from #28, every pull request here remains an open draft.</p>
+            <p class="tags">Threads: 02 04 05 06 07</p>
+          </div>
+        </li>
         <li class="update">
           <time datetime="2026-12-15">15 Dec 2026</time>
           <div>
