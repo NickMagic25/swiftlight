@@ -25,9 +25,11 @@ import os
     static func makeIfEnabled(settings: StreamSettings) -> MobileStreamDiagnostics? {
         #if DEBUG
         let environment = ProcessInfo.processInfo.environment
-        guard environment["SWIFTLIGHT_LATENCY_CAPTURE"] == "1",
-              let trial = environment["SWIFTLIGHT_LATENCY_TRIAL"],
-              ["baseline-off", "baseline-on", "candidate-off", "candidate-on"].contains(trial) else { return nil }
+        let pacingOnly = environment["SWIFTLIGHT_PACING_CAPTURE"] == "1"
+        let suppliedTrial = environment["SWIFTLIGHT_LATENCY_TRIAL"]
+        let validTrial = suppliedTrial.flatMap { ["baseline-off", "baseline-on", "candidate-off", "candidate-on"].contains($0) ? $0 : nil }
+        guard pacingOnly || (environment["SWIFTLIGHT_LATENCY_CAPTURE"] == "1" && validTrial != nil) else { return nil }
+        let trial = validTrial ?? "baseline-off"
         return MobileStreamDiagnostics(settings: settings, trial: trial, environment: environment)
         #else
         return nil
@@ -42,6 +44,7 @@ import os
     private let sourceTreeSHA256: String?
     private let nativePQOutput: Bool
     private let useFrameAutoreleasePool: Bool
+    private let pacingOnly: Bool
     private let startUptime = ProcessInfo.processInfo.systemUptime
     private var timeline = StreamDiagnosticTimeline()
     private var firstPresentationSeconds: Double?
@@ -63,6 +66,7 @@ import os
         self.settings = settings; self.trial = trial
         nativePQOutput = environment["SWIFTLIGHT_LATENCY_NATIVE_PQ"] == "1"
         useFrameAutoreleasePool = environment["SWIFTLIGHT_LATENCY_FRAME_POOL"] != "0"
+        pacingOnly = environment["SWIFTLIGHT_PACING_CAPTURE"] == "1"
         sourceRevision = Self.hexadecimal(environment["SWIFTLIGHT_LATENCY_SOURCE_REVISION"], lengths: [40, 64])
         sourceTreeSHA256 = Self.hexadecimal(environment["SWIFTLIGHT_LATENCY_SOURCE_TREE_SHA256"], lengths: [64])
     }
@@ -82,6 +86,15 @@ import os
         #if DEBUG
         guard !finished, sampleCount < Self.checkpoints.count else { return }
         let now = CACurrentMediaTime()
+        if pacingOnly {
+            // Whole-run capture does not concatenate or duplicate the old checkpoints.
+            if now >= nextInspectionSeconds {
+                nextInspectionSeconds = now + 1
+                pipeline?.recordPacingEnvironment()
+                pipeline?.refreshPresentationDiagnostics?()
+            }
+            return
+        }
         observePresentationState(statisticsVisible: statisticsOverlayVisible, controlsVisible: controlsVisible,
                                  inputEnabled: inputEnabled, now: now)
         guard now >= nextInspectionSeconds else { return }
@@ -116,7 +129,7 @@ import os
         #if DEBUG
         guard !finished else { return }
         finished = true
-        guard sampleCount < Self.checkpoints.count else { return }
+        guard pacingOnly || sampleCount < Self.checkpoints.count else { return }
         pipeline?.refreshPresentationDiagnostics?()
         let now = CACurrentMediaTime()
         observePresentationState(statisticsVisible: statisticsOverlayVisible, controlsVisible: controlsVisible,
@@ -208,7 +221,8 @@ import os
             audioQueuedFrames: network?.audioQueuedFrames, audioUnderrunFrames: network?.audioUnderrunFrames,
             audioOverrunFrames: network?.audioOverrunFrames, receivedFrames: network?.video.receivedFrames,
             acquiredFrames: network?.video.acquiredFrames, acquiredBytes: network?.video.acquiredBytes,
-            compressedStaleSkips: network?.video.compressedStaleSkips, capture: capture)
+            compressedStaleSkips: network?.video.compressedStaleSkips,
+            pacingCapture: terminal ? pipeline?.pacingCapture(finish: true) : nil, capture: capture)
         sampleCount += 1
         let previous = pendingWrite
         pendingWrite = Task.detached(priority: .utility) {
@@ -297,6 +311,7 @@ private struct MobileLatencySnapshot: Encodable, Sendable {
     let acquiredFrames: UInt64?
     let acquiredBytes: UInt64?
     let compressedStaleSkips: UInt64?
+    let pacingCapture: PacingCaptureSnapshot?
     let capture: MobileLatencyCaptureMetadata
     let timingCaveat = "At most 1024 recent records per renderer population, filtered after a 10-second presentation warmup and any observed overlay/control/input-state change; checkpoints can overlap. Same-frame confirmed drawable presentation is not physical scanout. Missing timing fields remain unavailable. Completion samples and decoder windows are independent populations. Captured before teardown; pending callbacks can remain. Timeline contains capture checkpoints only. Game Mode support in the plist does not establish actual activation; verify externally."
 }

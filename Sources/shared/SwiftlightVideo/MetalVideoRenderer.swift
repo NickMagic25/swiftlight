@@ -3,6 +3,7 @@ import Metal
 import QuartzCore
 import CoreVideo
 import simd
+import SwiftlightCore
 
 public struct RenderStatistics: Codable, Sendable {
     public var submitted = 0
@@ -80,6 +81,16 @@ public struct PresentationClockCalibration: Codable, Sendable {
             if best == nil || candidate.uncertaintyNanoseconds < best!.uncertaintyNanoseconds { best = candidate }
         }
         return best
+    }
+
+    /// Maps a Core Animation host timestamp into the decoder's local monotonic domain.
+    /// A missing/zero timestamp or uncertain calibration stays unavailable.
+    public func localSeconds(forCoreAnimationSeconds seconds: Double) -> Double? {
+        guard sampledAtDecoderNanoseconds != 0, uncertaintyNanoseconds <= 1_000_000,
+              coreAnimationSeconds.isFinite, coreAnimationSeconds > 0,
+              seconds.isFinite, seconds > 0 else { return nil }
+        let local = Double(sampledAtDecoderNanoseconds) / 1_000_000_000 + (seconds - coreAnimationSeconds)
+        return local.isFinite && local > 0 ? local : nil
     }
 
     func milliseconds(from decoderNanoseconds: UInt64, toPresentedSeconds presented: Double) -> Double? {
@@ -608,11 +619,14 @@ public final class MetalVideoRenderer: @unchecked Sendable {
     private var gpuTimingWindow = GPUFrameTimingWindow()
     private let maximumInFlight: Int
     private let captureScheduledCallback: Bool
+    private let pacingRecorder: PacingCaptureRecorder?
     private let idle = DispatchGroup()
 
-    public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), maximumInFlight: Int = 3, captureScheduledCallback: Bool = true) throws {
+    public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), maximumInFlight: Int = 3, captureScheduledCallback: Bool = true,
+                pacingRecorder: PacingCaptureRecorder? = nil) throws {
         guard let device, let queue = device.makeCommandQueue() else { throw RendererFailure.unavailable("Metal device/queue unavailable") }
         self.captureScheduledCallback = captureScheduledCallback
+        self.pacingRecorder = pacingRecorder
         self.device = device; self.queue = queue; self.maximumInFlight = max(1, min(maximumInFlight, 3))
         library = try device.makeLibrary(source: Self.shader, options: nil)
         var textureCache: CVMetalTextureCache?
@@ -727,12 +741,17 @@ public final class MetalVideoRenderer: @unchecked Sendable {
         #else
         let drawableID = drawable.map { UInt64($0.drawableID) }
         #endif
+        let pacingRecorder = self.pacingRecorder
+        let pacingCalibration = pacingRecorder != nil && frame.pacingToken != nil ? PresentationClockCalibration.measure() : nil
         encodingLock.lock()
         var encodingLocked = true
         defer { if encodingLocked { encodingLock.unlock() } }
         lock.lock()
         guard counters.inFlight < maximumInFlight else {
-            counters.skippedGPUCapacity += 1; lock.unlock(); return false
+            counters.skippedGPUCapacity += 1; lock.unlock()
+            encodingLock.unlock(); encodingLocked = false
+            if let token = frame.pacingToken { pacingRecorder?.terminate(token, reason: .gpuCapacity) }
+            return false
         }
         lock.unlock()
         switch outputColorSpace {
@@ -892,15 +911,33 @@ public final class MetalVideoRenderer: @unchecked Sendable {
         // serialization. No callback can need this lock, and metrics are unlocked.
         command.enqueue()
         encodingLock.unlock(); encodingLocked = false
+        // This collector sees every attempt, independently of the positive-only timing rings.
+        // Register it before drawable callbacks, which are allowed to run inline.
+        let pacingAttempt: PacingAttemptToken?
+        if let pacingRecorder, let token = frame.pacingToken, let submissionID = gpuStamp.timing.renderSubmissionID {
+            pacingAttempt = pacingRecorder.submitted(token, renderSubmissionID: submissionID, drawableID: drawableID,
+                selectedLocalSeconds: (submissionTiming?.selectedAtSeconds).flatMap {
+                    pacingCalibration?.localSeconds(forCoreAnimationSeconds: $0)
+                }, commitLocalSeconds: nil)
+        } else { pacingAttempt = nil }
         #if !targetEnvironment(simulator)
         if let drawable, let presentationID {
             drawable.addPresentedHandler { [weak self] presented in
-                guard let self else { return }
                 let callbackSeconds = CACurrentMediaTime()
                 let presentedTime = presented.presentedTime
                 // Core Animation owns callback invocation. Read all clocks and API
                 // properties before taking our metrics lock (the live lock-cycle fix).
                 let calibration = presentedTime.isFinite && presentedTime > 0 ? PresentationClockCalibration.measure() : nil
+                if let pacingRecorder, let pacingAttempt {
+                    let callbackLocal = Double(VideoDecoder.monotonicNanoseconds) / 1_000_000_000
+                    // Preserve an explicit zero before the legacy joiner removes its pending entry.
+                    // Capture remains valid even if the renderer's metrics owner has retired.
+                    pacingRecorder.presented(pacingAttempt, at: presentedTime,
+                        localSeconds: calibration?.localSeconds(forCoreAnimationSeconds: presentedTime),
+                        calibrationUncertaintySeconds: calibration.map { Double($0.uncertaintyNanoseconds) / 1_000_000_000 },
+                        callbackLocalSeconds: callbackLocal)
+                }
+                guard let self else { return }
                 self.lock.lock(); defer { self.lock.unlock() }
                 self.recordResolvedPresentation(self.presentationJoiner.presented(presentationID, at: presentedTime,
                     callbackSeconds: callbackSeconds, calibration: calibration))
@@ -923,6 +960,11 @@ public final class MetalVideoRenderer: @unchecked Sendable {
             let succeeded = command.status == .completed
             let duration = gpuStart.isFinite && gpuEnd.isFinite && gpuStart > 0 && gpuEnd >= gpuStart ? (gpuEnd - gpuStart) * 1000 : nil
             let calibration = PresentationClockCalibration.measure()
+            if let pacingRecorder, let pacingAttempt {
+                pacingRecorder.gpuCompleted(pacingAttempt,
+                    at: duration != nil && gpuEnd <= callbackSeconds ? calibration?.localSeconds(forCoreAnimationSeconds: gpuEnd) : nil,
+                    succeeded: succeeded)
+            }
             self.lock.lock()
             self.counters.completed += 1; self.counters.inFlight -= 1
             gpuStamp.timing.gpuStartSeconds = gpuStart; gpuStamp.timing.gpuEndSeconds = gpuEnd
@@ -948,6 +990,9 @@ public final class MetalVideoRenderer: @unchecked Sendable {
         gpuStamp.timing.commitSeconds = commitSeconds
         if let presentationID { presentationJoiner.committed(presentationID, at: commitSeconds) }
         lock.unlock()
+        if let pacingRecorder, let pacingAttempt {
+            pacingRecorder.committed(pacingAttempt, at: pacingCalibration?.localSeconds(forCoreAnimationSeconds: commitSeconds))
+        }
         command.commit()
         return true
     }

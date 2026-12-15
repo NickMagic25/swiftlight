@@ -101,6 +101,7 @@ The reusable decoder source is in [`Packages/moonlight-apple-decoder/`](../../Pa
 - [Shared Apple app refactor and validation](shared-client-validation-2026-09-14.md)
 - [Acceptance matrix](acceptance-matrix.md)
 - [Benchmarking](benchmarking.md)
+- [Pacing measurement, deterministic replay and four-display handoff](pacing-measurement.md)
 - [Implementation report](implementation-report.md)
 - [Manual validation](manual-validation.md)
 - [Steam Controller physical retest and rumble diagnostics](steam-controller-validation.md)

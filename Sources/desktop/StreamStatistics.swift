@@ -7,6 +7,7 @@ extension ClientModel {
     /// bounded counters; hidden statistics cause no additional SwiftUI publication.
     func refreshStreamStatistics() {
         guard let pipeline, let transport else { return }
+        pipeline.recordPacingEnvironment()
         let now = ProcessInfo.processInfo.systemUptime
         let snapshot = statisticsSampler.sample(request: statisticsRequest, selection: statisticsSelection,
             negotiated: pipeline.streamDescription, decodedFormat: pipeline.decodedFormat,

@@ -196,7 +196,8 @@ private final class FramePresentationSignal: @unchecked Sendable {
         wantsLayer = true; layer?.backgroundColor = NSColor.black.cgColor
         layer?.isOpaque = true
         do {
-            let renderer = try MetalVideoRenderer(captureScheduledCallback: pipeline.renderOptions.captureScheduledCallback); self.renderer = renderer; pipeline.attachRenderer(renderer)
+            let renderer = try MetalVideoRenderer(captureScheduledCallback: pipeline.renderOptions.captureScheduledCallback,
+                pacingRecorder: pipeline.pacingRecorder); self.renderer = renderer; pipeline.attachRenderer(renderer)
             metalLayer.device = renderer.device; metalLayer.pixelFormat = .rgba16Float
             metalLayer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
             metalLayer.wantsExtendedDynamicRangeContent = true
@@ -255,7 +256,7 @@ private final class FramePresentationSignal: @unchecked Sendable {
                 MainActor.assumeIsolated { self?.releaseCapture() }
             }
             frameObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.needsLayout = true }
+                MainActor.assumeIsolated { self?.pipeline.recordPacingDiscontinuity(.displayChange); self?.needsLayout = true }
             }
             ControllerHub.shared.start(transport: transport, profile: settings.macControllerProfile)
         } else { stop() }
@@ -365,7 +366,7 @@ private final class FramePresentationSignal: @unchecked Sendable {
             guard let frame = incoming ?? (needsRedraw ? lastFrame : nil) else { return }
             // EDR configuration belongs to the drawable being acquired, not the one
             // already acquired. Keep a single retained frame if acquisition fails.
-            lastFrame = frame; needsRedraw = true
+            retainFrameForPresentation(frame); needsRedraw = true
             _ = applyEDRMetadata(frame, force: !pipeline.renderOptions.cacheEDRMetadata)
             let acquireStart = CACurrentMediaTime()
             guard let drawable = metalLayer.nextDrawable() else { return }
@@ -373,7 +374,7 @@ private final class FramePresentationSignal: @unchecked Sendable {
             // Acquisition may block. Prefer the newest decoded frame, provided
             // this drawable was acquired with the matching HDR configuration.
             let newest = pipeline.takeLatestFrame() ?? frame
-            lastFrame = newest
+            retainFrameForPresentation(newest)
             if applyEDRMetadata(newest) { frameSignal?.signal(); return }
             renderAvailableFrame(into: drawable, timing: PresentationSubmissionTiming(selectedAtSeconds: CACurrentMediaTime(),
                 drawableAcquisitionMilliseconds: (acquired - acquireStart) * 1000), selectedFrame: newest)
@@ -386,6 +387,15 @@ private final class FramePresentationSignal: @unchecked Sendable {
         renderAvailableFrame(into: drawable, timing: PresentationSubmissionTiming(selectedAtSeconds: acquired,
             drawableAcquisitionMilliseconds: (acquired - acquireStart) * 1000))
     }
+    private func retainFrameForPresentation(_ next: DecodedFrame) {
+        // A failed acquisition or HDR transition can retain an unattempted frame
+        // across wakes. Classify its replacement before losing the exact token.
+        if let previous = lastFrame, let token = previous.pacingToken, token != next.pacingToken,
+           previous.id != next.id || previous.generation != next.generation || token.epoch != next.pacingToken?.epoch {
+            pipeline.pacingRecorder?.discardBeforeRender(token, generation: previous.generation)
+        }
+        lastFrame = next
+    }
     private func renderAvailableFrame(into drawable: any CAMetalDrawable, timing: PresentationSubmissionTiming,
                                       selectedFrame: DecodedFrame? = nil) {
         guard let renderer else { return }
@@ -395,7 +405,7 @@ private final class FramePresentationSignal: @unchecked Sendable {
             targetDeadlineSeconds: timing.targetDeadlineSeconds, targetPresentationSeconds: timing.targetPresentationSeconds,
             selectedAtSeconds: selected, drawableAcquisitionMilliseconds: timing.drawableAcquisitionMilliseconds)
         if let incoming {
-            lastFrame = incoming; pipeline.recordFrame(incoming, viewport: metalLayer.drawableSize)
+            retainFrameForPresentation(incoming); pipeline.recordFrame(incoming, viewport: metalLayer.drawableSize)
             if initialCapturePending {
                 initialCapturePending = false
                 if window?.isKeyWindow == true && NSApp.isActive { capture() }
@@ -421,6 +431,7 @@ private final class FramePresentationSignal: @unchecked Sendable {
                 outputColorSpace: outputColorSpace, submissionTiming: submission,
                 completion: { [pipeline] result in if !result.succeeded { pipeline.reportRendererFailure() } }) { needsRedraw = false }
         } catch {
+            if let token = frame.pacingToken { pipeline.pacingRecorder?.terminate(token, reason: .renderFailure) }
             onError?(String(describing: error)); displayLink?.isPaused = true
             frameSignal?.cancel(); frameSignal = nil; pipeline.setFrameAvailableHandler(nil)
         }

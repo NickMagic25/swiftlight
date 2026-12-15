@@ -297,6 +297,35 @@ an observed visibility/control/input change. Other decoder/renderer summary
 windows keep their independent populations. Details, opt-in flags, retrieval,
 and comparison rules are in [mobile debug captures](stream-latency-debugging.md#mobile-debug-captures).
 
+## Explicit whole-run pacing captures
+
+An explicit Debug trial with `SWIFTLIGHT_PACING_CAPTURE=1` adds an optional
+`pacingCapture` object to the Mac report or mobile terminal debug file. Its inner
+schema is1; the enclosing report stays at additive schema5. Release and ordinary
+launches omit it. Mobile's pacing trial writes one terminal capture rather than
+combining the independent20/30/40-second latency checkpoints.
+
+This object records declared case/reference/run/budgets, bounded source-frame and
+presentation-attempt scalars, runtime display/power/thermal events, exclusions,
+one-second aggregate counts and any stop/truncation condition. Native generation is
+optional until actual callback evidence binds it. Host RTP is distinct from media
+PTS and from unavailable capture-clock provenance. Positive API presentation, an
+explicit zero, a censored timeout and unresolved teardown remain separate. Stage
+totals overlap and never enter the exclusive terminal sum.
+`selectionReplaced` is the known pre-render terminal for a selected frame displaced
+during acquisition or after being retained for a later wake, separate from
+decoder-mailbox replacement. It is recorded
+only for the exact token/generation with no render attempt or previous terminal;
+an older outstanding attempt keeps its actual presentation/timeout outcome.
+
+The capture stops all stores at any declared cap; it does not overwrite its prefix.
+It retains no media, native owner, host address, saved-host identifier, application
+name, pairing material or input event. Same-frame local latency requires measured
+clock calibration; raw presentation remains in Core Animation host time. No schema
+field establishes physical VRR, scanout or photons. Detailed budgets, replay tooling,
+decision completeness and four-display human steps are in
+[pacing measurement](pacing-measurement.md).
+
 ## Validation
 
 Deterministic tests cover timeline bounds, terminal freezing, failures before the

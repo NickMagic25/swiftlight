@@ -108,7 +108,7 @@ import UIKit
             let response = try await route.client.launchOrResume(preparation.launchRequest)
             try ensureCurrent(generation)
             let options = (latencyCapture?.renderOptions ?? .init()).resolvingHDRPresentation(settings: settings)
-            let pipeline = StreamingPipeline(renderOptions: options)
+            let pipeline = StreamingPipeline(renderOptions: options, pacingMode: settings.videoPacing)
             let configuration = preparation.transportConfiguration(address: route.address.host,
                 sessionURL: response.sessionURL, displayRefreshHz: display.refreshHz)
             let transport = try StreamTransport(configuration: configuration, callbacks: .init(

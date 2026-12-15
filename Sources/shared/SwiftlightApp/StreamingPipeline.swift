@@ -149,12 +149,19 @@ struct PresentationRuntimeDiagnostics: Codable, Sendable {
 /// the AU; teardown closes admission, joins common-c, then destroys that owner.
 final class StreamingPipeline: @unchecked Sendable {
     let renderOptions: StreamRenderOptions
+    let pacingRecorder: PacingCaptureRecorder?
     #if DEBUG
     /// Explicit capture checkpoints refresh a weak native surface on MainActor.
     /// This is never invoked by media workers or normal streaming publication.
     @MainActor var refreshPresentationDiagnostics: (@MainActor () -> Void)?
     #endif
-    init(renderOptions: StreamRenderOptions = .init()) { self.renderOptions = renderOptions }
+    init(renderOptions: StreamRenderOptions = .init(), pacingMode: VideoPacing = .immediate) {
+        self.renderOptions = renderOptions
+        if var plan = StreamPacingDiagnostics.plan() {
+            plan.mode = pacingMode == .displayLink ? .displayLink : .immediate
+            pacingRecorder = PacingCaptureRecorder(plan: plan)
+        } else { pacingRecorder = nil }
+    }
     private let lock = NSLock()
     private var decoder: VideoDecoder?
     private var accepting = true
@@ -168,6 +175,7 @@ final class StreamingPipeline: @unchecked Sendable {
     private var edrMetadataUpdates = 0
     private var outputColorSpace = "linearSRGB"
     private var layerPixelFormat = "rgba16Float"
+    private var lastPacingEnvironmentSeconds = -Double.infinity
     private let signposter = OSSignposter(subsystem: "net.edrisil.swiftlight", category: "Video")
     func setup(_ description: VideoStreamDescription) -> Bool {
         let codec: VideoCodec
@@ -183,7 +191,8 @@ final class StreamingPipeline: @unchecked Sendable {
                 fullRange: false, chromaLocation: 1)
             let newDecoder = try VideoDecoder(codec: codec, maxFramesInFlight: 2,
                 width: description.width, height: description.height, bitDepth: description.bitDepth,
-                chromaFormat: description.isYUV444 ? 3 : 1, fallbackColor: codec == .pyrowave ? color : nil)
+                chromaFormat: description.isYUV444 ? 3 : 1, fallbackColor: codec == .pyrowave ? color : nil,
+                pacingRecorder: pacingRecorder)
             lock.lock()
             guard accepting else { lock.unlock(); try newDecoder.close(); return false }
             let old = decoder; decoder = newDecoder; negotiatedStream = description; latestDecodedFormat = nil
@@ -211,7 +220,8 @@ final class StreamingPipeline: @unchecked Sendable {
             hostProcessingMilliseconds: input.hostProcessingLatencyMilliseconds,
             pyrowaveFragments: input.pyrowaveFragments.map { .init(offset: $0.offset, size: $0.length, kind: $0.kind.rawValue) },
             pyrowaveCriticalPackets: UInt32(input.pyrowaveCriticalPackets),
-            color: Self.transportColor(codec: owner.codec, hdrActive: input.hdrActive, metadata: input.hdrMetadata))
+            color: Self.transportColor(codec: owner.codec, hdrActive: input.hdrActive, metadata: input.hdrMetadata),
+            rtpTimestamp: input.rtpTimestamp)
         var result = owner.submit(frame)
         if result == .wouldBlock {
             do {
@@ -291,7 +301,25 @@ final class StreamingPipeline: @unchecked Sendable {
         frameAvailableHandler = handler; decoder?.setFrameAvailableHandler(handler)
     }
     func recordPresentationRuntime(_ runtime: PresentationRuntimeDiagnostics) {
-        lock.lock(); presentationRuntime = runtime; lock.unlock()
+        lock.lock(); let previous = presentationRuntime; presentationRuntime = runtime; lock.unlock()
+        guard let pacingRecorder else { return }
+        let now = Double(VideoDecoder.monotonicNanoseconds) / 1_000_000_000
+        let minimum = runtime.minimumRefreshInterval.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let maximum = runtime.maximumRefreshInterval.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        // A missing screen's old zero fallback is not evidence of continuous updates.
+        let granularity = minimum != nil && maximum != nil ? runtime.displayUpdateGranularity : nil
+        pacingRecorder.configureMode(runtime.pacing == VideoPacing.displayLink.rawValue ? .displayLink : .immediate, at: now)
+        pacingRecorder.runtime(.init(seconds: now, kind: .display,
+            display: .init(minimumRefreshInterval: minimum, maximumRefreshInterval: maximum,
+                updateGranularity: granularity, maximumFramesPerSecond: runtime.displayMaximumFramesPerSecond,
+                maximumDrawableCount: runtime.maximumDrawableCount, fullScreen: runtime.nativeFullScreen)))
+        if let previous, previous.minimumRefreshInterval != runtime.minimumRefreshInterval ||
+            previous.maximumRefreshInterval != runtime.maximumRefreshInterval ||
+            previous.displayUpdateGranularity != runtime.displayUpdateGranularity ||
+            previous.nativeFullScreen != runtime.nativeFullScreen {
+            pacingRecorder.exclude(.init(startSeconds: now, endSeconds: now + 1, reason: .displayChange))
+        }
+        recordPacingEnvironment()
     }
     var presentationDiagnostics: PresentationRuntimeDiagnostics? {
         lock.lock(); defer { lock.unlock() }
@@ -299,11 +327,30 @@ final class StreamingPipeline: @unchecked Sendable {
         result?.outputColorSpace = outputColorSpace; result?.layerPixelFormat = layerPixelFormat; return result
     }
     func recordEDRMetadataUpdate(nativePQ: Bool, wantsEDR: Bool? = nil, metadataConfigured: Bool? = nil) {
-        lock.lock(); defer { lock.unlock() }; edrMetadataUpdates += 1
+        lock.lock(); edrMetadataUpdates += 1
         outputColorSpace = nativePQ ? "rec2020PQ" : "linearSRGB"
         layerPixelFormat = nativePQ ? "bgr10a2Unorm" : "rgba16Float"
         if let wantsEDR { presentationRuntime?.wantsExtendedDynamicRangeContent = wantsEDR }
         if let metadataConfigured { presentationRuntime?.edrMetadataConfigured = metadataConfigured }
+        lock.unlock()
+        recordPacingDiscontinuity(.hdrChange)
+    }
+    func recordPacingDiscontinuity(_ reason: PacingExclusionReason) {
+        guard let pacingRecorder else { return }
+        let now = Double(VideoDecoder.monotonicNanoseconds) / 1_000_000_000
+        pacingRecorder.exclude(.init(startSeconds: now, endSeconds: now + 1, reason: reason))
+    }
+    func recordPacingEnvironment() {
+        guard let pacingRecorder else { return }
+        let now = Double(VideoDecoder.monotonicNanoseconds) / 1_000_000_000
+        lock.lock()
+        guard now - lastPacingEnvironmentSeconds >= 1 else { lock.unlock(); return }
+        lastPacingEnvironmentSeconds = now; lock.unlock()
+        pacingRecorder.runtime(.init(seconds: now, kind: .power, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled))
+        pacingRecorder.runtime(.init(seconds: now, kind: .thermal, thermalState: ProcessInfo.processInfo.thermalState.rawValue))
+    }
+    func pacingCapture(finish: Bool = false) -> PacingCaptureSnapshot? {
+        pacingRecorder?.capture(at: Double(VideoDecoder.monotonicNanoseconds) / 1_000_000_000, finish: finish)
     }
     var statistics: DecoderStatistics? {
         lock.lock(); let owner = decoder; lock.unlock(); return owner?.statistics

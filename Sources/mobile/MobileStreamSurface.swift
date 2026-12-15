@@ -513,14 +513,16 @@ private final class MobileFrameSignal: @unchecked Sendable {
         pointerPan.allowedTouchTypes = pointerTap.allowedTouchTypes
         pointerPan.maximumNumberOfTouches = 1; addGestureRecognizer(pointerPan)
         do {
-            let renderer = try MetalVideoRenderer()
+            let renderer = try MetalVideoRenderer(pacingRecorder: pipeline.pacingRecorder)
             self.renderer = renderer; pipeline.attachRenderer(renderer)
             metalLayer.device = renderer.device; metalLayer.pixelFormat = .rgba16Float
             metalLayer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
             metalLayer.framebufferOnly = true; metalLayer.isOpaque = true
             metalLayer.maximumDrawableCount = settings.maximumDrawableCount
             metalLayer.presentsWithTransaction = false
-        } catch { pipeline.reportRendererFailure() }
+        } catch {
+            pipeline.reportRendererFailure()
+        }
         #if DEBUG
         pipeline.refreshPresentationDiagnostics = { [weak self] in self?.refreshPresentationDiagnostics() }
         #endif
@@ -630,7 +632,11 @@ private final class MobileFrameSignal: @unchecked Sendable {
     /// statistics stop UI publication, so checkpoints also refresh the snapshot.
     func refreshPresentationDiagnostics() {
         #if DEBUG
-        guard !stopped, let hierarchy = hierarchyCapture.capture(from: self),
+        guard !stopped else { return }
+        // Pacing trials need current display traits without enabling the separate
+        // latency hierarchy capture. Their caller already limits inspections.
+        if pipeline.pacingRecorder != nil { recordPresentationRuntime(); return }
+        guard let hierarchy = hierarchyCapture.capture(from: self),
               hierarchy.capturedAtMediaTimeSeconds != recordedHierarchyTime else { return }
         recordPresentationRuntime()
         #endif
@@ -699,7 +705,8 @@ private final class MobileFrameSignal: @unchecked Sendable {
         guard let frame = incoming ?? (redraw ? lastFrame : nil) else { return }
         // Metadata applies to the next drawable. Retain one frame for a later
         // wakeup if acquisition fails; never queue decoded frames on the UI actor.
-        lastFrame = frame; redraw = true
+        retainFrameForPresentation(frame); redraw = true
+        var selectedPacingToken = frame.pacingToken
         do {
             _ = try applyHDRMetadata(frame)
             let began = CACurrentMediaTime()
@@ -709,18 +716,31 @@ private final class MobileFrameSignal: @unchecked Sendable {
             // drawable if that output needs a different EDR configuration.
             let newest = pipeline.takeLatestFrame() ?? frame
             let selected = CACurrentMediaTime()
-            lastFrame = newest
+            retainFrameForPresentation(newest)
+            selectedPacingToken = newest.pacingToken
             if try applyHDRMetadata(newest) { signal?.signal(); return }
             render(into: drawable, timing: .init(selectedAtSeconds: selected,
                 drawableAcquisitionMilliseconds: (acquired - began) * 1000), selectedFrame: newest)
-        } catch { pipeline.reportRendererFailure() }
+        } catch {
+            if let token = selectedPacingToken { pipeline.pacingRecorder?.terminate(token, reason: .renderFailure) }
+            pipeline.reportRendererFailure()
+        }
+    }
+    private func retainFrameForPresentation(_ next: DecodedFrame) {
+        // A failed acquisition or HDR transition can retain an unattempted frame
+        // across wakes. Classify its replacement before losing the exact token.
+        if let previous = lastFrame, let token = previous.pacingToken, token != next.pacingToken,
+           previous.id != next.id || previous.generation != next.generation || token.epoch != next.pacingToken?.epoch {
+            pipeline.pacingRecorder?.discardBeforeRender(token, generation: previous.generation)
+        }
+        lastFrame = next
     }
     private func render(into drawable: any CAMetalDrawable, timing: PresentationSubmissionTiming,
                         selectedFrame: DecodedFrame? = nil) {
         guard !stopped, let renderer else { return }
         let incoming = selectedFrame ?? pipeline.takeLatestFrame()
         let selected = selectedFrame == nil ? CACurrentMediaTime() : (timing.selectedAtSeconds ?? CACurrentMediaTime())
-        if let incoming { lastFrame = incoming; pipeline.recordFrame(incoming, viewport: metalLayer.drawableSize) }
+        if let incoming { retainFrameForPresentation(incoming); pipeline.recordFrame(incoming, viewport: metalLayer.drawableSize) }
         guard incoming != nil || redraw, let frame = lastFrame else { return }
         redraw = true
         do {
@@ -738,7 +758,10 @@ private final class MobileFrameSignal: @unchecked Sendable {
                 submissionTiming: submission, completion: { [pipeline] result in
                     if !result.succeeded { pipeline.reportRendererFailure() }
                 }) { redraw = false }
-        } catch { pipeline.reportRendererFailure() }
+        } catch {
+            if let token = frame.pacingToken { pipeline.pacingRecorder?.terminate(token, reason: .renderFailure) }
+            pipeline.reportRendererFailure()
+        }
     }
     @discardableResult private func applyHDRMetadata(_ frame: DecodedFrame) throws -> Bool {
         guard try hdrLayerState.apply(color: frame.color, to: metalLayer,
