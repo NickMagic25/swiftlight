@@ -149,7 +149,8 @@
             <li>No adaptive pacing is active, and this branch has not yet measured anything on a physical display. The replay results come from synthetic schedules, not from the app on a device.</li>
             <li>No smoothness or latency improvement has been measured. Simulator and offscreen tests cannot establish pacing quality; a physical display is required.</li>
             <li>The plan's pass and fail thresholds are proposals, not observed performance. Presentation times reported by Apple's APIs are not proof of what a physical display showed.</li>
-            <li>How capture records and writes its data in the background, under real timing, has not been verified. A separate check of this is still underway and has no result yet.</li>
+            <li>A further independent check ran the real diagnostics and file-writing code outside the full app and passed, with no defect found. It covered frozen snapshots, keeping one session's data apart from the next, teardown order, cancellation, recovery after a failed write, and whether saved files stay readable and within their limit. Run on a Mac, the iPhone and iPad diagnostics code kept 32 readable files after 45 test captures, the most that code keeps. These checks used stand-ins for the app's native parts. They did not run a complete app session, the iPhone or iPad app's own storage, or the Mac save dialog, and they show specific orderings, not every possible timing.</li>
+            <li>On the Mac, debug capture files are written immediately rather than in the background, and there is no overall limit on how many are kept; the 32-file limit applies only to iPhone and iPad. What capture costs while streaming is still unmeasured.</li>
           </ul>
         </dd></div>
       </dl>
@@ -414,6 +415,14 @@
       <h2 id="updates-heading">Update log</h2>
       <p>Dated notes, newest first. Each note describes the state when it was written; the threads above show the current state.</p>
       <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-15">15 Dec 2026</time>
+          <div>
+            <h3>Pacing diagnostics writer checked</h3>
+            <p>The independent check of how frame-pacing capture finishes and saves its diagnostic files (thread 02, draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/23">#23</a>) has passed in software. It ran the real coordinator and file-writing code, with stand-ins for the app's native parts, through cancellation, a failed write and recovery, and file retention. It is not a full app run, a device test or a performance result, and #23 remains an unmerged draft.</p>
+            <p class="tags">Threads: 02</p>
+          </div>
+        </li>
         <li class="update">
           <time datetime="2026-12-15">15 Dec 2026</time>
           <div>
