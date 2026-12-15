@@ -1,0 +1,23 @@
+@runners both
+# Addendum A / review G1: the touch, motion, battery and attribute sink callbacks carry the
+# published values. The C runner overwrites every borrowed buffer (report, samples, attributes)
+# as soon as each publish returns; the sink must still see the original values.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+feedback s1 slot 0 motion 1 100
+feedback s1 slot 0 motion 2 100
+drain
+src s1 motion 1
+src s1 battery 1 2 80
+src s1 attributes 1
+src s1 input 1 lpad
+drain
+src s1 input 1 none
+drain
+end s1
+src s1 stop-complete
+drain

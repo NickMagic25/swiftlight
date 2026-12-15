@@ -1,0 +1,24 @@
+factory s1
+source s1 start
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A1
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+source s1 stop
+[c] stop-complete s1 inside stop -> OK
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+[c] publish s1 kind=2 -> ENDED
+[c] stop-complete s1 -> ALREADY_FIRED
+[c] source s1 dispose
+[c] sink s1 retire
+[c] options s1 dispose
+flow new display=notConnected
+link-event connected 7 transport=1 battery=0
+link-event input 7 buttons=0x0
+gatt feature n=63 870909000030180047000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+[c] link destroy inside feature write -> OK
+[c] flow destroy inside feature write -> OK
+[c] link tick -> INVALID_HANDLE
+[c] link destroy -> INVALID_HANDLE
+[c] flow ev connectTapped -> INVALID_HANDLE
+[c] flow destroy -> INVALID_HANDLE
+[c] gatt dispose

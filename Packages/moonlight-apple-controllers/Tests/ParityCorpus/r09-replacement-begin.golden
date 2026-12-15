@@ -1,0 +1,18 @@
+factory s1
+source s1 start
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A1
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+sink s1 state slot=0 slots=1 buttons=0x1000 -> accepted
+source s1 stop
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+query s1 active=0 quiescent=0
+query s2 active=1 quiescent=0
+s1 stop completed
+[c] source s1 dispose
+[c] sink s1 retire
+[c] options s1 dispose
+query s1 active=0 quiescent=1
+[c] sink s2 retire
+[c] options s2 dispose
+query s2 active=0 quiescent=1

@@ -152,13 +152,21 @@ HEADER
   cat "$prefix/$family-$first/.swiftlight-native-version" > "$destination/versions.txt"
 }
 
-if [[ "$platform" == macos || "$platform" == all ]]; then build_macos; fi
+# The host package's private CHostCrypto bridge reads libcrypto from its own staging
+# directory. Stage the same verified build there; never build a second OpenSSL copy.
+host_native="$repo_root/Packages/moonlight-apple-host/scripts/prepare-native.sh"
+if [[ "$platform" == macos || "$platform" == all ]]; then
+  build_macos
+  "$host_native" --macos-prefix "$prefix"
+fi
 if [[ "$platform" == ios || "$platform" == all ]]; then
   build_mobile_slice ios arm64 iphoneos ios64-xcrun -miphoneos-version-min=17.0
   publish_mobile ios arm64
+  "$host_native" --ios-include "$prefix/mobile/include"
 fi
 if [[ "$platform" == ios-simulator || "$platform" == all ]]; then
   build_mobile_slice ios-simulator arm64 iphonesimulator iossimulator-arm64-xcrun -mios-simulator-version-min=17.0
   build_mobile_slice ios-simulator x86_64 iphonesimulator iossimulator-x86_64-xcrun -mios-simulator-version-min=17.0
   publish_mobile ios-simulator arm64 x86_64
+  "$host_native" --ios-include "$prefix/mobile/include"
 fi

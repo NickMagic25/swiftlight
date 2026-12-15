@@ -1,6 +1,7 @@
 #if os(macOS)
 import SwiftUI
-import SwiftlightHost
+import MoonlightGameStreamDiscovery
+import MoonlightGameStreamHost
 import SwiftlightCore
 
 struct ContentView: View {

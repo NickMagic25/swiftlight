@@ -1,0 +1,29 @@
+@runners both
+# Core utility routes (Addendum A clause 4, review G1): BLE link operations and lifetime, and
+# the flow's command-buffer rule. Lines marked [c] are C-handle-only (destroy, stale handle,
+# a too-small command buffer); Swift drops its owner reference instead.
+link new 9
+link written 1 0
+link notify 1
+link written 1 1
+link motion 1 100
+link motion 2 100
+link notify 1.1
+link haptic 81020000000000a0 1.2
+link output 1 1.3
+link haptic 9900 1.4
+link settings 3 - 1.5
+link written 1 1.6
+link resume 5
+link restore
+link tick 1.7
+link destroy
+c: link tick 1.8
+c: link destroy
+flow new allowed
+c: flow small 0
+flow ev connectTapped
+flow destroy
+c: flow ev connectTapped
+c: flow destroy
+drain

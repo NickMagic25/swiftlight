@@ -1,0 +1,21 @@
+@runners both
+# Row 4: pause filters held input; resume asks the source for baselines with the new epoch.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+drain
+pause s1
+drain
+src s1 input 1 ab
+drain
+resume s1
+drain
+src s1 input 1 none
+drain
+end s1
+src s1 stop-complete
+drain

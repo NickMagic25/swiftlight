@@ -1,0 +1,12 @@
+@runners both
+# Row 3 (second half): end from inside a state call; final releases follow that call.
+manager
+begin s1
+sink s1 on-state end
+ready s1
+src s1 connected 1 puck
+src s1 input 1 a
+drain
+src s1 stop-complete
+drain
+query s1

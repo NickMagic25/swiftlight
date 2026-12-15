@@ -1,4 +1,4 @@
-import SwiftlightHost
+import MoonlightGameStreamHost
 
 /// Host-control decisions shared by platform coordinators. A quit refusal is an
 /// operation permission error; it must not make a changed certificate or host

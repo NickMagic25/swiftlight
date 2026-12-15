@@ -2,7 +2,7 @@ import Combine
 import CoreGraphics
 import Foundation
 import ImageIO
-import SwiftlightHost
+import MoonlightGameStreamHost
 
 /// Host-scoped, memory-only artwork. Call `load` for visible/near-visible apps first
 /// in large libraries; repeated batches reuse images and coalesce outstanding work.

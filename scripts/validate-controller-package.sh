@@ -21,7 +21,7 @@ if [[ "$dependencies" != 0 ]]; then
   echo "controller package declares $dependencies dependencies; expected none" >&2
   exit 1
 fi
-if grep -rnE '^\s*(@testable )?import (Swiftlight|CStreamBridge|CHostCrypto|CPyrowave|CNativeVideoABI|MoonlightAppleVideo)' \
+if grep -rnE '^\s*(@testable )?import (Swiftlight|CStreamBridge|CHostCrypto|CPyrowave|MoonlightAppleDecoder|MoonlightAppleVideo)' \
      "$package/Sources" "$package/Tests" "$package/examples"; then
   echo "controller package imports a Swiftlight module" >&2
   exit 1
@@ -36,4 +36,8 @@ fi
   --filter 'QARepair1DepartureOwnershipTests|QARepair2BoundedControls|R2Repair2BoundaryTests|FeedbackOwnershipTests|SessionOwnershipTests')
 (cd "$package/examples/StandaloneSwiftClient" &&
   swift run --disable-sandbox --scratch-path "$work/example-build" StandaloneSwiftClient)
-echo "Controller package: standalone tests and relocated example client passed"
+# The optional C interface: static library and shipped header (checked against the Swift-generated
+# prototypes), linked with plain clang into the independent C scenario client, which replays the
+# shared Swift/C parity corpus on its own main-thread run loop.
+"$package/scripts/build-c-library.sh" --scratch-path "$work/c-build"
+echo "Controller package: standalone tests, relocated example client and C client passed"

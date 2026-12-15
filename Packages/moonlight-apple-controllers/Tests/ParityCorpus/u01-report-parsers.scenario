@@ -1,0 +1,8 @@
+@runners both
+# Core parser routes: the existing Swift parsers through fixed-width values.
+report none
+report a
+report ab
+report short
+battery-report 2 80
+battery-report 4 150

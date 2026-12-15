@@ -1,0 +1,16 @@
+@runners both
+# Row 17 (Core flow route): no manager before an explicit connect; display sequence.
+flow new notDetermined
+flow ev becameActive
+flow ev connectTapped
+flow ev managerState on allowed
+flow ev retrieved
+flow ev discovered U1
+flow ev discovered U2
+flow ev choiceDue
+flow ev chose U2
+flow ev firstInput U2
+flow ev disconnected U2
+flow ev reconnectWindowEnded U2
+flow ev disconnectTapped
+flow ev managerState off allowed

@@ -64,8 +64,16 @@ the lease through command completion. There are no decoded CPU planes, readback
 or synchronous GPU waits in normal presentation. Reset advances generation,
 resolves accepted old work and then reopens admission.
 
-`CNativeVideoABI` only copies HEVC/AV1 completion metadata. The published MAV
-ABI-1 package has no optional backend trace tail, so those stages remain
-unavailable. It can also safely read the local ABI-2 development package for
-comparison without routing PyroWave through its decoder. Native fork symbols are
-prefixed to prevent collision with that development package's PyroWave symbols.
+HEVC/AV1 decode uses the decoder package's `MoonlightAppleDecoder` Swift facade
+([contract](../../Packages/moonlight-apple-decoder/docs/swift-facade.md)). The
+facade copies completion metadata with `mav_completion_copy` and reads the
+optional ABI-2 stage tail with `mav_completion_get_decode_trace`. When that tail
+is absent or partial, no backend/GPU stages are reported, while preparation timing
+from the completion prefix remains (pinned by `DecodeStageTimingTests`). It
+retains the output before its callback returns. `DecodedFrame` keeps Swiftlight's
+timing and statistics, and holds the output as a neutral `VideoFrame`:
+`.pixelBuffer` for VideoToolbox, `.gpuPlanes` for PyroWave. Swiftlight's
+`PyrowaveGPUFrame` adopts `GPUFrameLease` but stays the distinct owner of its
+`sp_gpu_frame`; PyroWave is never routed through the package decoder. Native fork
+symbols are prefixed to prevent collision with the decoder package's own PyroWave
+symbols.

@@ -3,7 +3,7 @@ import SwiftlightCore
 import SwiftlightTransport
 import Testing
 @testable import SwiftlightApp
-@testable import SwiftlightHost
+@testable import MoonlightGameStreamHost
 
 struct StreamConnectionPreparationTests {
     @Test func serverCodecBitsProduceOnlyTheSelectedTransportFormat() throws {

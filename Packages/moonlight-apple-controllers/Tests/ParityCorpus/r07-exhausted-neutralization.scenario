@@ -1,0 +1,17 @@
+@runners both
+# Row 7: a held input the sink never accepts back exhausts the bounded retry: one cleanup failure.
+manager retry
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+drain
+sink s1 state blocked
+pause s1
+drain
+wait 250
+end s1
+src s1 stop-complete
+drain

@@ -1,0 +1,10 @@
+@runners c
+# Row 15: a stale id is INVALID_HANDLE; an ended handle reports ENDED for operations.
+manager
+begin s1 nosource
+c: stale s1
+end s1
+end s1
+resume s1
+query s1
+drain

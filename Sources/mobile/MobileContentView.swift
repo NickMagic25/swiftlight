@@ -1,7 +1,8 @@
 #if os(iOS)
 import SwiftUI
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamDiscovery
+import MoonlightGameStreamHost
 
 struct MobileContentView: View {
     @Environment(\.scenePhase) private var scenePhase

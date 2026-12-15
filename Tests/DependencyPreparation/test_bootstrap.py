@@ -56,6 +56,8 @@ elif name == "make" and args == ["install_sw"]:
     for library in ["crypto", "ssl"]: write(prefix / f"lib/lib{library}.a", target + "\n")
     write(prefix / "include/openssl/configuration.h", target)
     write(prefix / "include/openssl/opensslconf.h", "#include <openssl/configuration.h>\n")
+    write(prefix / "include/openssl/evp.h", "Mock EVP header")
+    write(prefix / "include/openssl/opensslv.h", '# define OPENSSL_VERSION_TEXT "OpenSSL 3.6.4 25 Aug 2026"\n')
 elif name == "cmake":
     if "-S" in args:
         build = Path(args[args.index("-B") + 1])
@@ -77,6 +79,11 @@ class BootstrapTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / "scripts").mkdir()
         shutil.copyfile(SCRIPT, self.root / "scripts/bootstrap-dependencies.sh")
+        # Bootstrap stages its verified OpenSSL for the host package's private bridge.
+        host_scripts = self.root / "Packages/moonlight-apple-host/scripts"
+        host_scripts.mkdir(parents=True)
+        shutil.copy2(SCRIPT.parents[1] / "Packages/moonlight-apple-host/scripts/prepare-native.sh",
+                     host_scripts / "prepare-native.sh")
         patches = self.root / "patches/openssl"
         patches.mkdir(parents=True)
         shutil.copyfile(SCRIPT.parents[1] / "patches/openssl/mobile-no-file-store.patch", patches / "mobile-no-file-store.patch")
@@ -138,6 +145,13 @@ class BootstrapTests(unittest.TestCase):
         for family in ["ios-arm64", "ios-simulator-arm64", "ios-simulator-x86_64"]:
             self.assertTrue((output / f"mobile/include/openssl/configuration-{family}.h").is_file())
         self.assertIn("TARGET_OS_SIMULATOR", (output / "mobile/include/openssl/configuration.h").read_text())
+        # The host package receives the same mobile headers and no library of its own.
+        host = self.root / "Packages/moonlight-apple-host/.build/native"
+        self.assertEqual((host / "ios/include/openssl/configuration.h").read_text(),
+                         (output / "mobile/include/openssl/configuration.h").read_text())
+        self.assertTrue((host / "ios/include/openssl/configuration-ios-arm64.h").is_file())
+        self.assertFalse((host / "ios/lib").exists())
+        self.assertFalse((host / "macos").exists())
         self.assertEqual(len(self.calls("Configure")), 3)
         for args in self.calls("Configure"):
             for option in ["no-shared", "no-stdio", "no-posix-io", "no-ui-console", "no-autoload-config", "no-module", "--with-rand-seed=getrandom"]:
@@ -145,6 +159,11 @@ class BootstrapTests(unittest.TestCase):
 
     def test_mobile_patch_changes_cache_without_patching_macos_source(self):
         self.bootstrap()
+        # The host package links the same macOS build; bootstrap never builds a second OpenSSL.
+        host = self.root / "Packages/moonlight-apple-host/.build/native/macos"
+        self.assertEqual((host / "lib/libcrypto.a").read_bytes(),
+                         (self.root / ".build/dependencies/lib/libcrypto.a").read_bytes())
+        self.assertTrue((host / "include/openssl/evp.h").is_file())
         sources = self.root / ".build/dependency-sources"
         original = (self.root / "stores.inc").read_text()
         self.assertEqual((sources / "openssl-3.6.4/providers/stores.inc").read_text(), original)

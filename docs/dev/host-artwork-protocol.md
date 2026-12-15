@@ -21,7 +21,7 @@ The method checks cancellation before requesting data and before/after image val
 The complete integrated Swift suite passed 69 tests (44 XCTest and 25 host tests), and the macOS app built and signed successfully. The host suite includes six artwork tests covering the exact HTTPS query, IPv6 and custom HTTPS port, reuse of authenticated server metadata, rejection of unpaired/invalid requests, certificate/permission/404/timeout propagation without HTTP fallback, cancellation, pairing removal, PNG/JPEG decoding, and malformed, truncated, multi-frame, byte-limit, dimension-limit and pixel-limit failures. Existing PIN/OTP and memory-only loopback mutual-TLS tests also passed.
 
 ```sh
-swift test --disable-sandbox --manifest-cache none --filter SwiftlightHostTests
+(cd Packages/moonlight-apple-host && swift test --disable-sandbox --manifest-cache none --filter HostArtworkTests)
 ```
 
 These tests use synthetic covers and in-memory identity stores; only the pre-existing TLS fixture opens a loopback connection. They do not access a real host, user Keychain, remote app state or GUI. Real-host cover availability and the final library appearance are separate application checks; live visual validation of this artwork update is pending. See [appearance](../appearance.md) for the UI and cache behavior.

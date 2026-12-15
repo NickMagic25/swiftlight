@@ -1,0 +1,19 @@
+factory s1
+source s1 start
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A1
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+event removed slot=0 A1
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A2
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+feedback s1 att=A1 rumble -> detached
+source s1 rumble conn=2 1 1
+feedback s1 att=A2 rumble -> accepted native 2
+source s1 stop
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+s1 stop completed
+[c] source s1 dispose
+[c] sink s1 retire
+[c] options s1 dispose

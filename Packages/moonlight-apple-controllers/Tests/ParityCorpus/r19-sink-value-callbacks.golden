@@ -1,0 +1,22 @@
+factory s1
+source s1 start
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A1
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+source s1 motion-rate conn=1 sensor=1 hz=100
+feedback s1 slot=0 motion -> accepted native 1
+source s1 motion-rate conn=1 sensor=2 hz=100
+feedback s1 slot=0 motion -> accepted native 1
+sink s1 motion slot=0 sensor=1 x=1.5000 y=-2.2500 z=9.7500
+sink s1 motion slot=0 sensor=2 x=0.1250 y=0.2500 z=-0.5000
+sink s1 battery slot=0 state=2 pct=80
+sink s1 attributes slot=0 transport=2 present=0x41 fw=4660 build=abc
+sink s1 touch slot=0 phase=1 surface=0 finger=0 x=0.7500 y=0.3750 p=0.5000
+sink s1 touch slot=0 phase=2 surface=0 finger=0 x=0.0000 y=0.0000 p=0.0000
+source s1 stop
+sink s1 motion slot=0 sensor=2 x=0.0000 y=0.0000 z=0.0000
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+s1 stop completed
+[c] source s1 dispose
+[c] sink s1 retire
+[c] options s1 dispose

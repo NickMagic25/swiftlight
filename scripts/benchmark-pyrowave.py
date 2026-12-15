@@ -51,7 +51,7 @@ def main():
                 following = arguments[index + 1]
                 if following.startswith("-fmodule-map-file="):
                     modulemaps.append(Path(following.split("=", 1)[1]))
-        for name in ["CPyrowaveBridge", "CMetalPyrowave", "CNativeVideoABI"]:
+        for name in ["CPyrowaveBridge", "CMetalPyrowave"]:
             modulemap = build / f"{name}.build/module.modulemap"
             if modulemap.is_file():
                 modulemaps.append(modulemap)
@@ -69,7 +69,8 @@ def main():
         link_list = next((path for path in link_lists if path.is_file()), None)
         if link_list is None:
             parser.error("Build swiftlight-replay or run SwiftPM tests to create the production link list")
-        native_targets = {"MoonlightAppleVideo.build", "CPyrowaveBridge.build", "CMetalPyrowave.build", "CNativeVideoABI.build"}
+        # SwiftlightVideo adopts the decoder package's Swift facade over MoonlightAppleVideo.
+        native_targets = {"MoonlightAppleVideo.build", "MoonlightAppleDecoder.build", "CPyrowaveBridge.build", "CMetalPyrowave.build"}
         objects += [Path(line) for line in link_list.read_text().splitlines()
                     if any(part in native_targets for part in Path(line).parts)]
     command += [str(source), *map(str, objects)]

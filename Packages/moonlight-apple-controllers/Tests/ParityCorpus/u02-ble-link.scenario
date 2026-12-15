@@ -1,0 +1,16 @@
+@runners both
+# Core BLE link route: the existing link over a scripted GATT.
+link new 7
+link written 1 0
+link notify 1
+link written 1 1
+link written 1 1
+link read 83050409000000 1
+link written 1 1
+link read nil 1
+link written 0 1
+link written 1 1
+link read 01ae03004244 1
+link tick 1.5
+link tick 2.0
+link rumble 100 200 2.1

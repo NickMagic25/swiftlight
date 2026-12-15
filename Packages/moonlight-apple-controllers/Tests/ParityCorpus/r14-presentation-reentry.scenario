@@ -1,0 +1,12 @@
+@runners c
+# Row 14: any mcl_* call made from the presentation policy returns REENTRANT_CALL early.
+manager
+c: present-call s1
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+end s1
+src s1 stop-complete
+drain

@@ -1,5 +1,5 @@
 import SwiftUI
-import SwiftlightHost
+import MoonlightGameStreamHost
 
 /// Artwork is content; glass appears only on the active cover and its controls.
 /// Mobile titles remain visible because touch does not provide a hover state.

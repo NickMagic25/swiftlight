@@ -1,0 +1,4 @@
+query s1 active=1 quiescent=0
+[c] sink s1 retire
+[c] options s1 dispose
+query s1 active=0 quiescent=1

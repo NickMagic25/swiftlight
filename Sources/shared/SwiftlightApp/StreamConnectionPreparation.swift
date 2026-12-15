@@ -1,7 +1,7 @@
 import Foundation
 import Security
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamHost
 import SwiftlightTransport
 import SwiftlightVideo
 

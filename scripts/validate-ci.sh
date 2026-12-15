@@ -11,6 +11,9 @@ scripts/validate-decoder-native.sh
 SWIFTLIGHT_PYROWAVE_CPU_ONLY=1 scripts/validate-pyrowave-native.sh address
 swift test --build-system native --disable-sandbox --manifest-cache none
 scripts/validate-controller-package.sh
+# The relocated host copy reuses bootstrap's verified OpenSSL build here. Without the
+# prefix, the script builds the same pinned OpenSSL from source inside the copy.
+HOST_PACKAGE_NATIVE_PREFIX="$PWD/.build/dependencies" scripts/validate-host-package.sh
 python3 docs/dev/host-otp-vectors.py
 python3 -m unittest discover -s Tests/DependencyPreparation -v
 python3 -m unittest discover -s Tests/Release -v

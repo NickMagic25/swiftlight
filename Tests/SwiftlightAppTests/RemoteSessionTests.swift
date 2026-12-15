@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @testable import SwiftlightApp
-@testable import SwiftlightHost
+@testable import MoonlightGameStreamHost
 
 @Suite(.serialized) @MainActor struct RemoteSessionTests {
     @Test func idlePollingUpdatesAndClearsTheRunningBannerWithoutReloadingApps() async throws {

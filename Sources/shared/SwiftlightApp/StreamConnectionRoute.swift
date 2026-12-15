@@ -1,5 +1,5 @@
 import Foundation
-import SwiftlightHost
+import MoonlightGameStreamHost
 
 /// Per-attempt endpoint and authenticated information. Library/control clients
 /// and SavedHost persistence remain owned by their existing coordinators.

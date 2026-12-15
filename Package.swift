@@ -8,6 +8,11 @@ let decoder: Package.Dependency = .package(path: "Packages/moonlight-apple-decod
 let controllers: Package.Dependency = .package(path: "Packages/moonlight-apple-controllers")
 let controllerCore: Target.Dependency = .product(name: "MoonlightControllerCore", package: "moonlight-apple-controllers")
 let appleControllers: Target.Dependency = .product(name: "MoonlightAppleControllers", package: "moonlight-apple-controllers")
+// The reusable GameStream host library (pairing, host control, identity and pins).
+// Bootstrap stages its private libcrypto input; see the package README.
+let host: Package.Dependency = .package(path: "Packages/moonlight-apple-host")
+let gameStreamHost: Target.Dependency = .product(name: "MoonlightGameStreamHost", package: "moonlight-apple-host")
+let gameStreamDiscovery: Target.Dependency = .product(name: "MoonlightGameStreamDiscovery", package: "moonlight-apple-host")
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let nativeInclude = root + "/.build/dependencies/include"
 let nativeLibrary = root + "/.build/dependencies/lib"
@@ -36,7 +41,6 @@ let package = Package(
         .library(name: "SwiftlightCore", targets: ["SwiftlightCore"]),
         // The primary Xcode app project consumes these shared modules as local-package products.
         // Keep SwiftPM support for module tests, replay tooling, and the secondary app packager.
-        .library(name: "SwiftlightHost", targets: ["SwiftlightHost"]),
         .library(name: "SwiftlightTransport", targets: ["SwiftlightTransport"]),
         .library(name: "SwiftlightVideo", targets: ["SwiftlightVideo"]),
         // Keep the secondary packager's executable distinct from the Xcode app
@@ -44,13 +48,9 @@ let package = Package(
         .executable(name: "swiftlight-desktop", targets: ["SwiftlightApp"]),
         .executable(name: "swiftlight-replay", targets: ["SwiftlightReplay"])
     ],
-    dependencies: [decoder, controllers],
+    dependencies: [decoder, controllers, host],
     targets: [
         .target(name: "SwiftlightCore", dependencies: [controllerCore], path: "Sources/shared/SwiftlightCore"),
-        .target(name: "CHostCrypto", path: "Sources/shared/CHostCrypto", publicHeadersPath: "include",
-                cSettings: nativeIncludes,
-                linkerSettings: nativeLibrarySearch + [.linkedLibrary("crypto")]),
-        .target(name: "SwiftlightHost", dependencies: ["CHostCrypto"], path: "Sources/shared/SwiftlightHost"),
         // bootstrap-dependencies.sh prepares these sources from the pinned common-c submodule
         // and the explicit patch series. The upstream checkout remains pristine.
         .target(name: "CStreamBridge", path: "Sources/shared/CStreamBridge", sources: ["StreamBridge.c", "AudioOutput.c", "AudioRing.c", "AudioFormat.c", "AudioSpatialOutput.m", "vendor/common-c/src",
@@ -88,20 +88,18 @@ let package = Package(
             path: "Sources/shared/CPyrowaveBridge", publicHeadersPath: "include",
             cxxSettings: pyrowaveSettings,
             linkerSettings: [.linkedFramework("Metal"), .linkedFramework("Foundation"), .linkedFramework("QuartzCore")]),
-        .target(name: "CNativeVideoABI", dependencies: [.product(name: "MoonlightAppleVideo", package: "moonlight-apple-decoder")],
-            path: "Sources/shared/CNativeVideoABI", publicHeadersPath: "include"),
-        .target(name: "SwiftlightVideo", dependencies: ["CPyrowaveBridge", "CNativeVideoABI",
+        .target(name: "SwiftlightVideo", dependencies: ["CPyrowaveBridge",
+                .product(name: "MoonlightAppleDecoder", package: "moonlight-apple-decoder"),
                 .product(name: "MoonlightAppleVideo", package: "moonlight-apple-decoder")], path: "Sources/shared/SwiftlightVideo"),
-        .executableTarget(name: "SwiftlightApp", dependencies: ["SwiftlightCore", "SwiftlightVideo", "SwiftlightHost", "SwiftlightTransport",
-                                                           controllerCore, appleControllers],
+        .executableTarget(name: "SwiftlightApp", dependencies: ["SwiftlightCore", "SwiftlightVideo", "SwiftlightTransport",
+                                                           gameStreamHost, gameStreamDiscovery, controllerCore, appleControllers],
             path: "Sources",
-            exclude: ["mobile", "tv", "shared/SwiftlightCore", "shared/SwiftlightHost", "shared/CHostCrypto",
-                      "shared/SwiftlightTransport", "shared/CStreamBridge", "shared/CPyrowaveBridge", "shared/CNativeVideoABI",
+            exclude: ["mobile", "tv", "shared/SwiftlightCore",
+                      "shared/SwiftlightTransport", "shared/CStreamBridge", "shared/CPyrowaveBridge",
                       "shared/SwiftlightVideo", "shared/SwiftlightReplay"],
             sources: ["desktop", "shared/SwiftlightApp"]),
         .executableTarget(name: "SwiftlightReplay", dependencies: ["SwiftlightVideo", .product(name: "MoonlightAppleVideo", package: "moonlight-apple-decoder")], path: "Sources/shared/SwiftlightReplay"),
-        .testTarget(name: "SwiftlightHostTests", dependencies: ["SwiftlightHost"]),
-        .testTarget(name: "SwiftlightAppTests", dependencies: ["SwiftlightApp", controllerCore]),
+        .testTarget(name: "SwiftlightAppTests", dependencies: ["SwiftlightApp", gameStreamHost, controllerCore]),
         .testTarget(name: "SwiftlightTransportTests", dependencies: ["SwiftlightTransport", "CStreamBridge"]),
         .testTarget(name: "SwiftlightCoreTests", dependencies: ["SwiftlightCore", controllerCore]),
         .testTarget(name: "SwiftlightVideoTests", dependencies: ["SwiftlightVideo"])

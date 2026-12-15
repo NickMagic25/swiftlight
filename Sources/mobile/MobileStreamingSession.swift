@@ -3,7 +3,7 @@ import AVFoundation
 import Combine
 import Network
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamHost
 import SwiftlightTransport
 import SwiftlightVideo
 import UIKit

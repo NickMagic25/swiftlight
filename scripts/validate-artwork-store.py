@@ -17,13 +17,13 @@ def main():
     args = parser.parse_args()
     build = args.build_dir.resolve()
     source = root / 'Sources/shared/SwiftlightApp/AppArtworkStore.swift'
-    objects = sorted((build / 'SwiftlightHost.build').glob('*.swift.o'))
+    objects = sorted((build / 'MoonlightGameStreamHost.build').glob('*.swift.o'))
     objects += sorted((build / 'CHostCrypto.build').glob('*.c.o'))
     description = build / 'description.json'
     if not objects or not description.is_file():
         parser.error('Build Swiftlight first, or select its existing debug object directory')
     commands = json.loads(description.read_text())['swiftCommands']
-    arguments = next(value['otherArguments'] for key, value in commands.items() if key.startswith('C.SwiftlightHost-'))
+    arguments = next(value['otherArguments'] for key, value in commands.items() if key.startswith('C.MoonlightGameStreamHost-'))
     modulemap = Path(next(arg.split('=', 1)[1] for arg in arguments if arg.startswith('-fmodule-map-file=')))
     target = arguments[arguments.index('-target') + 1]
     swiftc = subprocess.check_output(['xcrun', '--find', 'swiftc'], text=True).strip()

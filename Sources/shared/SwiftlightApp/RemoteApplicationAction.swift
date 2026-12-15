@@ -1,5 +1,5 @@
 import Foundation
-import SwiftlightHost
+import MoonlightGameStreamHost
 
 /// Shared presentation of an explicitly confirmed remote mutation. The platform
 /// coordinator still validates its host/operation generation before performing it.

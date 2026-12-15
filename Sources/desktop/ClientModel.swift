@@ -2,7 +2,8 @@
 import AppKit
 import Combine
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamDiscovery
+import MoonlightGameStreamHost
 import SwiftlightTransport
 import SwiftlightVideo
 

@@ -1,0 +1,14 @@
+flow new display=permissionNotAsked
+flow ev becameActive -> [] display=permissionNotAsked
+flow ev connectTapped -> [createManager] display=looking
+flow ev managerState -> [retrieve(0)] display=looking
+flow ev retrieved -> [scan] display=looking
+flow ev discovered -> [scheduleChoice] display=looking
+flow ev discovered -> [] display=looking
+flow ev choiceDue -> [stopScan] display=choosing(2)
+flow ev chose -> [connect(U2) schedulePairingTimeout(U2)] display=connecting
+flow ev firstInput -> [remember(U2)] display=connected(stopped=0)
+flow ev disconnected -> [connect(U2) scheduleReconnectWindow(U2)] display=reconnecting
+flow ev reconnectWindowEnded -> [cancelConnection(U2)] display=notFound
+flow ev disconnectTapped -> [setUserDisconnected(1)] display=disconnectedByUser
+flow ev managerState -> [] display=bluetoothOff
