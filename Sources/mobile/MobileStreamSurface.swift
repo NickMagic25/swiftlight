@@ -523,7 +523,7 @@ private final class MobileFrameSignal: @unchecked Sendable {
         } catch {
             pipeline.reportRendererFailure()
         }
-        #if DEBUG
+        #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
         pipeline.refreshPresentationDiagnostics = { [weak self] in self?.refreshPresentationDiagnostics() }
         #endif
     }
@@ -631,7 +631,7 @@ private final class MobileFrameSignal: @unchecked Sendable {
     /// Reuse low-rate UI updates and explicit capture checkpoints. Hidden
     /// statistics stop UI publication, so checkpoints also refresh the snapshot.
     func refreshPresentationDiagnostics() {
-        #if DEBUG
+        #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
         guard !stopped else { return }
         // Pacing trials need current display traits without enabling the separate
         // latency hierarchy capture. Their caller already limits inspections.

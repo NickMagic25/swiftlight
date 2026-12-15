@@ -275,7 +275,7 @@ struct StreamPacingEvaluationTests {
         #expect(overDeclaredLimit.reasons.contains(.invalidPlan))
         #expect(overDeclaredLimit.reasons.contains(.truncatedCapture))
         #expect(overDeclaredLimit.epochs.isEmpty)
-        snapshot.plan.budgets.frameRecords = 65_537
+        snapshot.plan.budgets.frameRecords = PacingCaptureBudgets.maximumFrameRecords + 1
         #expect(PacingRunEvaluation.evaluate(snapshot).reasons.contains(.invalidPlan))
         snapshot.plan.budgets.frameRecords = 65_536
         snapshot.plan.budgets.metadataEntries = 1
@@ -285,6 +285,49 @@ struct StreamPacingEvaluationTests {
         let malformedTrait = PacingRunEvaluation.evaluate(snapshot)
         #expect(malformedTrait.reasons.contains(.unavailableReference))
         #expect(!malformedTrait.prescribedWindowComplete)
+    }
+
+    @Test func enlargedBenchmarkLimitsDoNotRelaxOtherStoresOrDeclaredBounds() {
+        let fields: [(WritableKeyPath<PacingCaptureBudgets, Int>, Int)] = [
+            (\.frameRecords, PacingCaptureBudgets.maximumFrameRecords),
+            (\.pendingJoins, PacingCaptureBudgets.maximumPendingJoins),
+            (\.dedupKeys, PacingCaptureBudgets.maximumDedupKeys),
+            (\.presentationAttempts, PacingCaptureBudgets.maximumPresentationAttempts),
+            (\.metadataEntries, PacingCaptureBudgets.maximumMetadataEntries),
+            (\.aggregateBins, PacingCaptureBudgets.maximumAggregateBins)
+        ]
+        for (field, maximum) in fields {
+            var snapshot = fixture()
+            snapshot.plan.budgets = .benchmark240V1
+            snapshot.plan.budgets[keyPath: field] = maximum + 1
+            let invalid = PacingRunEvaluation.evaluate(snapshot)
+            #expect(invalid.reasons.contains(.invalidPlan))
+            #expect(invalid.epochs.isEmpty)
+        }
+        var snapshot = fixture()
+        snapshot.plan.budgets = .benchmark240V1
+        snapshot.plan.budgets.presentationAttempts = 2
+        #expect(PacingRunEvaluation.evaluate(snapshot).reasons.contains(.invalidPlan))
+        snapshot.plan.budgets = .benchmark240V1
+        snapshot.plan.budgets.metadataEntries = 2
+        #expect(PacingRunEvaluation.evaluate(snapshot).reasons.contains(.invalidPlan))
+        snapshot.plan.budgets = .benchmark240V1
+        snapshot.plan.budgets.metadataEntries = 3
+        snapshot.exclusions = [.init(startSeconds: 10, endSeconds: 11, reason: .hdrChange)]
+        #expect(PacingRunEvaluation.evaluate(snapshot).reasons.contains(.invalidPlan))
+        snapshot.exclusions = []
+        snapshot.plan.budgets = .benchmark240V1
+        snapshot.plan.budgets.dedupKeys = 2
+        #expect(PacingRunEvaluation.evaluate(snapshot).reasons.contains(.invalidPlan))
+        snapshot.plan.budgets = .benchmark240V1
+        snapshot.plan.budgets.aggregateBins = 1
+        snapshot.aggregates = [.init(second: 0, observedFrames: 1), .init(second: 1, observedFrames: 1)]
+        #expect(PacingRunEvaluation.evaluate(snapshot).reasons.contains(.invalidPlan))
+        snapshot.aggregates = []
+        snapshot.plan.budgets = .benchmark240V1
+        snapshot.plan.budgets.pendingJoins = 1
+        snapshot.frames[0].terminal = nil; snapshot.frames[1].terminal = nil
+        #expect(PacingRunEvaluation.evaluate(snapshot).reasons.contains(.invalidPlan))
     }
 
     @Test func oneCensoredFrameWithoutNativeGenerationDoesNotCreateAZeroCensorRule() {

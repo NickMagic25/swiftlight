@@ -150,7 +150,7 @@ struct PresentationRuntimeDiagnostics: Codable, Sendable {
 final class StreamingPipeline: @unchecked Sendable {
     let renderOptions: StreamRenderOptions
     let pacingRecorder: PacingCaptureRecorder?
-    #if DEBUG
+    #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
     /// Explicit capture checkpoints refresh a weak native surface on MainActor.
     /// This is never invoked by media workers or normal streaming publication.
     @MainActor var refreshPresentationDiagnostics: (@MainActor () -> Void)?

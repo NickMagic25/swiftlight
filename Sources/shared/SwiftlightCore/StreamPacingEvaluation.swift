@@ -448,12 +448,15 @@ private struct PacingEvaluationEngine {
     /// Validate every input-store count before allocating any per-frame analysis arrays.
     private func validBounds() -> Bool {
         let plan = snapshot.plan, limits = plan.budgets
-        let capacities = [limits.frameRecords, limits.pendingJoins, limits.dedupKeys,
-                          limits.presentationAttempts, limits.metadataEntries]
-        guard capacities.allSatisfy({ $0 > 0 && $0 <= 65_536 }),
-              limits.aggregateBins > 0, limits.aggregateBins <= 65_537,
+        let capacities = [(limits.frameRecords, PacingCaptureBudgets.maximumFrameRecords),
+                          (limits.pendingJoins, PacingCaptureBudgets.maximumPendingJoins),
+                          (limits.dedupKeys, PacingCaptureBudgets.maximumDedupKeys),
+                          (limits.presentationAttempts, PacingCaptureBudgets.maximumPresentationAttempts),
+                          (limits.metadataEntries, PacingCaptureBudgets.maximumMetadataEntries)]
+        guard capacities.allSatisfy({ $0.0 > 0 && $0.0 <= $0.1 }),
+              limits.aggregateBins > 0, limits.aggregateBins <= PacingCaptureBudgets.maximumAggregateBins,
               limits.maximumDurationSeconds.isFinite, limits.maximumDurationSeconds > 0,
-              limits.maximumDurationSeconds <= 3_600,
+              limits.maximumDurationSeconds <= PacingCaptureBudgets.maximumDuration,
               plan.joinTimeoutSeconds.isFinite, plan.joinTimeoutSeconds > 0, plan.joinTimeoutSeconds <= 2,
               plan.warmupSeconds.isFinite, plan.warmupSeconds >= 0,
               plan.requiredEligibleSeconds.isFinite, plan.requiredEligibleSeconds > 0,

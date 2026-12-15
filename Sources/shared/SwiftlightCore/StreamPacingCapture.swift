@@ -40,7 +40,21 @@ public struct PacingDisplayTraits: Codable, Equatable, Sendable {
 }
 
 /// Each store has a separate declared finite bound. Hitting any bound stops the entire capture.
-public struct PacingCaptureBudgets: Codable, Sendable {
+public struct PacingCaptureBudgets: Codable, Equatable, Sendable {
+    static let maximumFrameRecords = 262_144
+    static let maximumPendingJoins = 262_144
+    static let maximumDedupKeys = 262_144
+    static let maximumPresentationAttempts = 524_288
+    static let maximumMetadataEntries = 65_536
+    static let maximumAggregateBins = 65_537
+    static let maximumDuration = 3_600.0
+
+    /// Explicit opt-in collection budget. This changes storage capacity, not
+    /// cadence scoring, required windows, clock provenance or presentation policy.
+    public static let benchmark240V1 = PacingCaptureBudgets(
+        frameRecords: 262_144, pendingJoins: 262_144, dedupKeys: 262_144,
+        presentationAttempts: 524_288, metadataEntries: 65_536,
+        aggregateBins: 901, maximumDurationSeconds: 900)
     public var frameRecords: Int
     public var pendingJoins: Int
     public var dedupKeys: Int
@@ -51,10 +65,13 @@ public struct PacingCaptureBudgets: Codable, Sendable {
     public init(frameRecords: Int = 65_536, pendingJoins: Int = 65_536, dedupKeys: Int = 65_536,
                 presentationAttempts: Int = 65_536, metadataEntries: Int = 65_536,
                 aggregateBins: Int = 65_537, maximumDurationSeconds: Double = 1_200) {
-        self.frameRecords = min(65_536, max(1, frameRecords)); self.pendingJoins = min(65_536, max(1, pendingJoins))
-        self.dedupKeys = min(65_536, max(1, dedupKeys)); self.presentationAttempts = min(65_536, max(1, presentationAttempts))
-        self.metadataEntries = min(65_536, max(1, metadataEntries)); self.aggregateBins = min(65_537, max(1, aggregateBins))
-        self.maximumDurationSeconds = maximumDurationSeconds.isFinite && maximumDurationSeconds > 0 ? min(3_600, maximumDurationSeconds) : 1_200
+        self.frameRecords = min(Self.maximumFrameRecords, max(1, frameRecords))
+        self.pendingJoins = min(Self.maximumPendingJoins, max(1, pendingJoins))
+        self.dedupKeys = min(Self.maximumDedupKeys, max(1, dedupKeys))
+        self.presentationAttempts = min(Self.maximumPresentationAttempts, max(1, presentationAttempts))
+        self.metadataEntries = min(Self.maximumMetadataEntries, max(1, metadataEntries))
+        self.aggregateBins = min(Self.maximumAggregateBins, max(1, aggregateBins))
+        self.maximumDurationSeconds = maximumDurationSeconds.isFinite && maximumDurationSeconds > 0 ? min(Self.maximumDuration, maximumDurationSeconds) : 1_200
     }
 }
 
@@ -241,6 +258,17 @@ public struct PacingCaptureState: Sendable {
             kind: plan.kind, evidenceKind: plan.evidenceKind, repetition: plan.repetition,
             warmupSeconds: plan.warmupSeconds, requiredEligibleSeconds: plan.requiredEligibleSeconds,
             joinTimeoutSeconds: plan.joinTimeoutSeconds, budgets: budgets))
+        if budgets == .benchmark240V1 {
+            // Reserve only for the explicitly larger profile. Ordinary capture
+            // keeps its existing allocation behavior; no resident-memory or
+            // collection-overhead claim follows from these finite reservations.
+            snapshot.frames.reserveCapacity(budgets.frameRecords)
+            snapshot.presentations.reserveCapacity(budgets.presentationAttempts)
+            snapshot.aggregates.reserveCapacity(budgets.aggregateBins)
+            dedup.reserveCapacity(budgets.dedupKeys)
+            submittedFrames.reserveCapacity(budgets.frameRecords)
+            bins.reserveCapacity(budgets.aggregateBins)
+        }
     }
     private var writable: Bool { !snapshot.finished && snapshot.stopReason == nil }
     private mutating func stop(_ reason: PacingCaptureStopReason, at seconds: Double) {

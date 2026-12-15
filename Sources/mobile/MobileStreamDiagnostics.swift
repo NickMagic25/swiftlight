@@ -8,7 +8,7 @@ import SwiftlightVideo
 import UIKit
 import os
 
-/// Explicit debug trials reuse the renderer's bounded scalar timing records.
+/// Explicit trials reuse the renderer's bounded scalar timing records.
 /// No media callback, UI publication, or normal-release polling is added.
 @MainActor final class MobileStreamDiagnostics {
     /// Explicit capture-only overrides. Ordinary launches resolve the shared
@@ -22,21 +22,27 @@ import os
         return options
     }
 
-    static func makeIfEnabled(settings: StreamSettings) -> MobileStreamDiagnostics? {
+    static func makeIfEnabled(settings: StreamSettings,
+                              environment: [String: String] = ProcessInfo.processInfo.environment) -> MobileStreamDiagnostics? {
+        #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
+        let pacingOnly = StreamPacingDiagnostics.plan(environment: environment) != nil
         #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        let pacingOnly = environment["SWIFTLIGHT_PACING_CAPTURE"] == "1"
         let suppliedTrial = environment["SWIFTLIGHT_LATENCY_TRIAL"]
         let validTrial = suppliedTrial.flatMap { ["baseline-off", "baseline-on", "candidate-off", "candidate-on"].contains($0) ? $0 : nil }
-        guard pacingOnly || (environment["SWIFTLIGHT_LATENCY_CAPTURE"] == "1" && validTrial != nil) else { return nil }
+        let legacyLatencyEnabled = environment["SWIFTLIGHT_LATENCY_CAPTURE"] == "1" && validTrial != nil
+        #else
+        let validTrial: String? = nil
+        let legacyLatencyEnabled = false
+        #endif
+        guard pacingOnly || legacyLatencyEnabled else { return nil }
         let trial = validTrial ?? "baseline-off"
-        return MobileStreamDiagnostics(settings: settings, trial: trial, environment: environment)
+        return MobileStreamDiagnostics(settings: settings, trial: trial, environment: environment, pacingOnly: pacingOnly)
         #else
         return nil
         #endif
     }
 
-    #if DEBUG
+    #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
     private let settings: StreamSettings
     private let trial: String
     private let runID = UUID().uuidString
@@ -62,11 +68,15 @@ import os
     private static let warmupSeconds = 10.0
     private static let checkpoints = [20.0, 30.0, 40.0]
 
-    private init(settings: StreamSettings, trial: String, environment: [String: String]) {
+    private init(settings: StreamSettings, trial: String, environment: [String: String], pacingOnly: Bool) {
         self.settings = settings; self.trial = trial
+        #if DEBUG
         nativePQOutput = environment["SWIFTLIGHT_LATENCY_NATIVE_PQ"] == "1"
         useFrameAutoreleasePool = environment["SWIFTLIGHT_LATENCY_FRAME_POOL"] != "0"
-        pacingOnly = environment["SWIFTLIGHT_PACING_CAPTURE"] == "1"
+        #else
+        nativePQOutput = false; useFrameAutoreleasePool = true
+        #endif
+        self.pacingOnly = pacingOnly
         sourceRevision = Self.hexadecimal(environment["SWIFTLIGHT_LATENCY_SOURCE_REVISION"], lengths: [40, 64])
         sourceTreeSHA256 = Self.hexadecimal(environment["SWIFTLIGHT_LATENCY_SOURCE_TREE_SHA256"], lengths: [64])
     }
@@ -83,7 +93,7 @@ import os
                      stream: StreamStatisticsSnapshot, statisticsOverlayVisible: Bool,
                      controlsVisible: Bool, inputEnabled: Bool,
                      statisticsPreferences: StreamStatisticsPreferences? = nil) {
-        #if DEBUG
+        #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
         guard !finished, sampleCount < Self.checkpoints.count else { return }
         let now = CACurrentMediaTime()
         if pacingOnly {
@@ -95,6 +105,7 @@ import os
             }
             return
         }
+        #if DEBUG
         observePresentationState(statisticsVisible: statisticsOverlayVisible, controlsVisible: controlsVisible,
                                  inputEnabled: inputEnabled, now: now)
         guard now >= nextInspectionSeconds else { return }
@@ -118,6 +129,7 @@ import os
                 inputEnabled: inputEnabled, statisticsPreferences: statisticsPreferences,
                 phase: "streaming", terminal: false, now: CACurrentMediaTime())
         #endif
+        #endif
     }
 
     /// Call before clearing visibility, session phase, or native owners. This
@@ -126,7 +138,7 @@ import os
                 stream: StreamStatisticsSnapshot, statisticsOverlayVisible: Bool,
                 controlsVisible: Bool, inputEnabled: Bool, phase: String,
                 statisticsPreferences: StreamStatisticsPreferences? = nil) {
-        #if DEBUG
+        #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
         guard !finished else { return }
         finished = true
         guard pacingOnly || sampleCount < Self.checkpoints.count else { return }
@@ -144,12 +156,12 @@ import os
 
     /// Optional after teardown when a caller needs the files ready for retrieval.
     func waitForWrites() async {
-        #if DEBUG
+        #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
         await pendingWrite?.value
         #endif
     }
 
-    #if DEBUG
+    #if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
     private func observePresentationState(statisticsVisible: Bool, controlsVisible: Bool, inputEnabled: Bool, now: Double) {
         let value = PresentationState(statisticsVisible: statisticsVisible, controlsVisible: controlsVisible, inputEnabled: inputEnabled)
         if observedPresentationState != value { observedPresentationState = value; presentationStateChangedSeconds = now }
@@ -253,7 +265,7 @@ import os
     #endif
 }
 
-#if DEBUG
+#if DEBUG || SWIFTLIGHT_BENCHMARK_CAPTURE
 private struct MobileLatencyCaptureMetadata: Encodable, Sendable {
     let trial: String
     let runID: String
@@ -281,7 +293,11 @@ private struct MobileLatencyCaptureMetadata: Encodable, Sendable {
 
 private struct MobileLatencySnapshot: Encodable, Sendable {
     let schemaVersion = 5
+    #if DEBUG
     let buildConfiguration = "debug"
+    #else
+    let buildConfiguration = "release"
+    #endif
     let timestamp: Date
     let phase: String
     let requested: String
