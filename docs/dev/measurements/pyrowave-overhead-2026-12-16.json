@@ -1,0 +1,4005 @@
+{
+  "baseline_source": {
+    "base": "d528f44b3d115a088b06162cb02ab8467a197474",
+    "files": 576,
+    "prerequisite_patch_sha256": "dbacc4e899e1eb266f5285a982efa63a62c94194c5ee865380fe3468e6a05e82",
+    "source_manifest_sha256": "dc7c43f8340be933be444a0996f73fa85913e0dbbb021eb454c93fdfc114e96f"
+  },
+  "candidate_source": {
+    "commit": "47ce8825529d9379e75bdd614dcfb64df074b9b3",
+    "tree": "d95db0cb45dffc4cab3c70694ce513a12590f594"
+  },
+  "digest_conventions": {
+    "raw_analyzed_invocation_sha256": "literal original campaign file bytes before filtering; use EXPORT-MANIFEST for each filtered counterpart",
+    "build_manifest_sha256": "canonical JSON digest as recorded by run_probe, not literal manifest-file bytes",
+    "filtered_export_sha256": "literal complete filtered ZIP bytes"
+  },
+  "collection": {
+    "declared_explicit_settle_seconds": 30,
+    "end_utc": "2026-12-16T14:18:55.577033+00:00",
+    "exit": 0,
+    "process_timeout_seconds": 330,
+    "scope": "START14:14:39; extra coordination/tool overhead before process launch; END before analysis; lead release14:31 after interrupted turn",
+    "start_utc": "2026-12-16T14:15:47.852808+00:00"
+  },
+  "common_stage_comparison": {
+    "accepted_admission_lateness_ms": {
+      "baseline": {
+        "median_run_mean_ms": 1.615990674375,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          1.5475280825,
+          1.6663220729166666
+        ],
+        "run_means_ms": [
+          1.5475280825,
+          1.66415958375,
+          1.5888211704166668,
+          1.6663220729166666,
+          1.5640408533333334,
+          1.6431601783333334
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 1.609471314375,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          1.51921224625,
+          1.6679169683333332
+        ],
+        "run_means_ms": [
+          1.559395925,
+          1.51921224625,
+          1.63096606375,
+          1.587976565,
+          1.6679169683333332,
+          1.6401559229166667
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": -0.006519360000000196
+    },
+    "admission_to_callback_ms": {
+      "baseline": {
+        "median_run_mean_ms": 4.216693560833334,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          4.096139202083333,
+          4.251185385833333
+        ],
+        "run_means_ms": [
+          4.243996240833334,
+          4.16997844875,
+          4.096139202083333,
+          4.222420149583334,
+          4.251185385833333,
+          4.210966972083334
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 4.204955674583333,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          4.165208855833334,
+          4.264751170833333
+        ],
+        "run_means_ms": [
+          4.165208855833334,
+          4.188134982916667,
+          4.264751170833333,
+          4.2086228383333335,
+          4.201288510833333,
+          4.25780575875
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": -0.011737886250000606
+    },
+    "backend_call_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.129694564375,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.11513932041666666,
+          0.13953204458333335
+        ],
+        "run_means_ms": [
+          0.13700420666666666,
+          0.11872192416666666,
+          0.11513932041666666,
+          0.13167256833333332,
+          0.13953204458333335,
+          0.12771656041666668
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.12909426875000002,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.12234528458333334,
+          0.1420131208333333
+        ],
+        "run_means_ms": [
+          0.12234528458333334,
+          0.12351611458333332,
+          0.1420131208333333,
+          0.13053373125,
+          0.12765480625,
+          0.13595090583333333
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": -0.0006002956249999691
+    },
+    "backend_preparation_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.14986246104166667,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.13006568208333336,
+          0.16604387458333333
+        ],
+        "run_means_ms": [
+          0.16370925458333335,
+          0.13805595416666666,
+          0.13006568208333336,
+          0.15035457375,
+          0.16604387458333333,
+          0.14937034833333332
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.14914983270833332,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.14619596916666666,
+          0.1655768875
+        ],
+        "run_means_ms": [
+          0.14619596916666666,
+          0.1470667325,
+          0.1655768875,
+          0.15666883916666668,
+          0.14964841583333335,
+          0.1486512495833333
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": -0.0007126283333333538
+    },
+    "capacity_wait_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.0,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.0,
+          0.0
+        ],
+        "run_means_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.0,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.0,
+          0.00244355875
+        ],
+        "run_means_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.00244355875,
+          0.0009824479166666666,
+          0.0
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": 0.0
+    },
+    "gpu_clock_uncertainty_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.00017867541666666666,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.0001565975,
+          0.00020580041666666668
+        ],
+        "run_means_ms": [
+          0.00016944916666666667,
+          0.0001565975,
+          0.00018391624999999998,
+          0.00017597916666666668,
+          0.00018137166666666666,
+          0.00020580041666666668
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.00017636854166666667,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.00015628166666666667,
+          0.00019687833333333331
+        ],
+        "run_means_ms": [
+          0.00017636,
+          0.00015628166666666667,
+          0.00019052791666666666,
+          0.00017637708333333334,
+          0.00016656374999999998,
+          0.00019687833333333331
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": -2.306874999999988e-06
+    },
+    "gpu_end_to_callback_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.16529175854166667,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.15991646,
+          0.1730917075
+        ],
+        "run_means_ms": [
+          0.1730917075,
+          0.16242817083333333,
+          0.15991646,
+          0.16563669958333332,
+          0.1702069425,
+          0.1649468175
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.16583312666666666,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.16471136916666665,
+          0.17208504625
+        ],
+        "run_means_ms": [
+          0.16577603875,
+          0.16655828416666668,
+          0.17208504625,
+          0.16471136916666665,
+          0.16589021458333333,
+          0.1657008475
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": 0.0005413681249999969
+    },
+    "gpu_execution_ms": {
+      "baseline": {
+        "median_run_mean_ms": 3.260409684375,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          3.2203396349999998,
+          3.268408384583333
+        ],
+        "run_means_ms": [
+          3.2640059716666667,
+          3.2593004279166666,
+          3.2203396349999998,
+          3.2537414308333332,
+          3.268408384583333,
+          3.261518940833333
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 3.254392328958333,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          3.2370761891666664,
+          3.2667606370833333
+        ],
+        "run_means_ms": [
+          3.2467083620833335,
+          3.2610344225,
+          3.2667606370833333,
+          3.2536786625,
+          3.2370761891666664,
+          3.2551059954166663
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": -0.006017355416666703
+    },
+    "gpu_queue_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.4173605170833333,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.3925694866666667,
+          0.4265900325
+        ],
+        "run_means_ms": [
+          0.42256848916666667,
+          0.40584651041666664,
+          0.3925694866666667,
+          0.42626433,
+          0.4265900325,
+          0.412152545
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.41822672541666667,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.4036656154166666,
+          0.42714628625
+        ],
+        "run_means_ms": [
+          0.4036656154166666,
+          0.40808009625,
+          0.42714628625,
+          0.42137731458333333,
+          0.42110008958333334,
+          0.41535336125
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": 0.0008662083333333404
+    },
+    "preparation_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.08316424958333332,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.07673501333333332,
+          0.093778835
+        ],
+        "run_means_ms": [
+          0.08215445249999999,
+          0.08417404666666667,
+          0.07673501333333332,
+          0.09336620166666666,
+          0.07904166375,
+          0.093778835
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.085064588125,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.079090855,
+          0.13536276791666665
+        ],
+        "run_means_ms": [
+          0.079090855,
+          0.08036434291666666,
+          0.08976483333333334,
+          0.08026607791666666,
+          0.09841776208333333,
+          0.13536276791666665
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": 0.0019003385416666851
+    },
+    "schedule_to_callback_ms": {
+      "baseline": {
+        "median_run_mean_ms": 5.824682135833333,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          5.6849603725,
+          5.8887422225
+        ],
+        "run_means_ms": [
+          5.791524323333333,
+          5.8341380325,
+          5.6849603725,
+          5.8887422225,
+          5.815226239166667,
+          5.854127150416667
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 5.83290244125,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          5.7073472291666665,
+          5.897961681666667
+        ],
+        "run_means_ms": [
+          5.724604780833333,
+          5.7073472291666665,
+          5.8957172345833335,
+          5.796599403333333,
+          5.869205479166667,
+          5.897961681666667
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": 0.00822030541666674
+    },
+    "submit_ms": {
+      "baseline": {
+        "median_run_mean_ms": 0.3985327083333333,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.34502438375,
+          0.4108809575
+        ],
+        "run_means_ms": [
+          0.4102530829166667,
+          0.363831415,
+          0.34502438375,
+          0.4012454283333333,
+          0.4108809575,
+          0.3958199883333334
+        ],
+        "status": "complete"
+      },
+      "candidate": {
+        "median_run_mean_ms": 0.3991070825,
+        "per_run_coverage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "run_mean_range_ms": [
+          0.37296188666666663,
+          0.44863210625000005
+        ],
+        "run_means_ms": [
+          0.37296188666666663,
+          0.3761604783333334,
+          0.42725016916666664,
+          0.39602953166666666,
+          0.4021846333333333,
+          0.44863210625000005
+        ],
+        "status": "complete"
+      },
+      "candidate_minus_baseline_ms": 0.0005743741666666691
+    }
+  },
+  "conditions_declared": {
+    "client_settings": "paced165 10bit capacity2 Release",
+    "display_mode": "offscreen no drawable",
+    "host_encoder": "not running; retained synthetic bytes",
+    "low_power_mode": "off",
+    "network": "none",
+    "notes": "predeclared for use only after root quiet GO; system background activity uncontrolled; named target Defer",
+    "power_source": "AC Power",
+    "quiet_window": "yes",
+    "scene": "fixed legacy synthetic UW444"
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "primary": {
+        "baseline": {
+          "median_run_mean_ms": 4.206987344791667,
+          "per_run_coverage": [
+            1.0,
+            1.0
+          ],
+          "run_mean_range_ms": [
+            4.16997844875,
+            4.243996240833334
+          ],
+          "run_means_ms": [
+            4.243996240833334,
+            4.16997844875
+          ],
+          "status": "complete"
+        },
+        "candidate": {
+          "median_run_mean_ms": 4.176671919375,
+          "per_run_coverage": [
+            1.0,
+            1.0
+          ],
+          "run_mean_range_ms": [
+            4.165208855833334,
+            4.188134982916667
+          ],
+          "run_means_ms": [
+            4.165208855833334,
+            4.188134982916667
+          ],
+          "status": "complete"
+        },
+        "candidate_minus_baseline_ms": -0.030315425416667097
+      }
+    },
+    {
+      "cycle": 2,
+      "primary": {
+        "baseline": {
+          "median_run_mean_ms": 4.159279675833334,
+          "per_run_coverage": [
+            1.0,
+            1.0
+          ],
+          "run_mean_range_ms": [
+            4.096139202083333,
+            4.222420149583334
+          ],
+          "run_means_ms": [
+            4.096139202083333,
+            4.222420149583334
+          ],
+          "status": "complete"
+        },
+        "candidate": {
+          "median_run_mean_ms": 4.236687004583333,
+          "per_run_coverage": [
+            1.0,
+            1.0
+          ],
+          "run_mean_range_ms": [
+            4.2086228383333335,
+            4.264751170833333
+          ],
+          "run_means_ms": [
+            4.264751170833333,
+            4.2086228383333335
+          ],
+          "status": "complete"
+        },
+        "candidate_minus_baseline_ms": 0.07740732874999878
+      }
+    },
+    {
+      "cycle": 3,
+      "primary": {
+        "baseline": {
+          "median_run_mean_ms": 4.231076178958333,
+          "per_run_coverage": [
+            1.0,
+            1.0
+          ],
+          "run_mean_range_ms": [
+            4.210966972083334,
+            4.251185385833333
+          ],
+          "run_means_ms": [
+            4.251185385833333,
+            4.210966972083334
+          ],
+          "status": "complete"
+        },
+        "candidate": {
+          "median_run_mean_ms": 4.229547134791666,
+          "per_run_coverage": [
+            1.0,
+            1.0
+          ],
+          "run_mean_range_ms": [
+            4.201288510833333,
+            4.25780575875
+          ],
+          "run_means_ms": [
+            4.201288510833333,
+            4.25780575875
+          ],
+          "status": "complete"
+        },
+        "candidate_minus_baseline_ms": -0.001529044166667326
+      }
+    }
+  ],
+  "environment_after": {
+    "architecture": "arm64",
+    "cpu": "Apple M3",
+    "hardware_model": "Mac15,3",
+    "load_average": "{ 2.01 3.65 10.98 }",
+    "logical_cpus": "8",
+    "low_power_mode": false,
+    "macos_build": "26C62",
+    "macos_version": "27.3",
+    "memory_bytes": "17179869184",
+    "observed_utc": "2026-12-16T14:18:55.248950+00:00",
+    "power_source": "AC Power",
+    "thermal": {}
+  },
+  "environment_before": {
+    "architecture": "arm64",
+    "cpu": "Apple M3",
+    "hardware_model": "Mac15,3",
+    "load_average": "{ 1.82 4.96 13.14 }",
+    "logical_cpus": "8",
+    "low_power_mode": false,
+    "macos_build": "26C62",
+    "macos_version": "27.3",
+    "memory_bytes": "17179869184",
+    "observed_utc": "2026-12-16T14:15:47.933579+00:00",
+    "power_source": "AC Power",
+    "thermal": {}
+  },
+  "environment_changed_fields": [
+    "load_average"
+  ],
+  "filtered_export_sha256": "478c57d7817c6b87564b6b6298abf0a5e414a52df51d27d781b7c1fc00939e71",
+  "fixture": {
+    "bytes": 1133976,
+    "chroma": "444",
+    "height": 1440,
+    "sha256": "6124aa67330b1e4f07a59f400b21ceacdd01b9ee5028c3e98242a290c8a7d068",
+    "width": 3440
+  },
+  "kit_SHA256SUMS": "77d64b336ea08747d09d7f60c21bf4241d5cbc83cb46fef0dd7e46553f20de29",
+  "limitations": [
+    "Author analysis assistance; this is not independent acceptance.",
+    "Descriptive run-level summaries only: no pooled-frame significance, causal, speedup, equivalence, no-regression or acceptable-overhead claim.",
+    "The original Debug 120-warmup/480-measured observation remains unresolved: this campaign uses optimized builds and a different compiler/OS context.",
+    "Both arms execute their declared production accounting and the same full-capture harness; this is not instrumentation-on versus instrumentation-off and establishes no direct instrumentation cost.",
+    "Native callback_ns is recorded before subsequent native calibration, Swift completion bookkeeping and harness capture; their direct same-frame CPU duration is outside admission-to-callback.",
+    "Each run repeats one immutable compressed input; the checksum covers only the final submitted output rendered once after timing, not every output or a varied corpus.",
+    "Fixture hash, byte count, geometry and chroma pass packaged T1 byte preflight. No profile was selected, so every engine target status is not_selected. Root's stricter named-reference provenance/calibration qualification remains Defer because the command-bearing original generator/compile receipt and fixture-specific calibration are missing; the engine did not reject these bytes.",
+    "Declared peer quiet time does not control unrelated system/background activity. Before/after load averages are observations, not proof of interference or causation.",
+    "Environment thermal limits are an empty object (unavailable), not observed zero limits. Per-run ProcessInfo thermalState values are reported separately.",
+    "Offscreen completion establishes no live loss benefit, display/scanout, HDR/VRR, mobile, physical or input-to-photon acceptance.",
+    "Timing distributions may overlap and include correlated frames; no uncertainty interval or causal inference is manufactured from overlap, sign or mean difference.",
+    "Resource figures are per-output native compressed-copy upper bounds; baseline absence stays unavailable and these figures are not allocations, RSS, all copies or bandwidth.",
+    "Deadline misses mean native callback after the next synthetic scheduled input interval; they are not rejected/dropped outputs, network loss or physical display misses.",
+    "Decoder wouldBlock counts cover warmup plus measurement. Submission rows retain only measured IDs 121-2520, so warmup count is derived by subtraction; no warmup event ID, warmup wait duration or whole-process wait duration is available."
+  ],
+  "per_run_thermal_state_values": [
+    0
+  ],
+  "reference_qualification": {
+    "engine_byte_preflight": "matches t1-uw44410-165",
+    "engine_profile_selection": null,
+    "engine_target_status": "not_selected",
+    "missing_prerequisites": [
+      "command-bearing original generator/compile receipt",
+      "fixture-specific calibration"
+    ],
+    "root_strict_named_reference_qualification": "Defer",
+    "scope": "root-authored provenance distinction; byte identity is verified here, original private generator/calibration evidence is not re-examined by this helper"
+  },
+  "runs": [
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "count": 0,
+          "missing_count": 2400,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": null,
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "6b59d25ed2b9b8cdc2dfd566af00932ecb39fb2c3d62022e8849aabf82c17881",
+      "build_manifest_sha256": "543144c22903ac5be55bd62f6aa3c7c4ddaf8605566451138fe206452e30a48c",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 870,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 1,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.112993,
+          "mean": 1.5475280825,
+          "median": 1.7493185,
+          "missing_count": 0,
+          "p95": 2.538712,
+          "p99": 2.843958
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 6.049583,
+          "mean": 4.243996240833334,
+          "median": 4.320792,
+          "missing_count": 0,
+          "p95": 4.683166,
+          "p99": 4.9725
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.787125,
+          "mean": 0.13700420666666666,
+          "median": 0.1560625,
+          "missing_count": 0,
+          "p95": 0.223625,
+          "p99": 0.312625
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.667,
+          "mean": 0.16370925458333335,
+          "median": 0.15091700000000002,
+          "missing_count": 0,
+          "p95": 0.277083,
+          "p99": 0.376542
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.002063,
+          "mean": 0.00016944916666666667,
+          "median": 0.000167,
+          "missing_count": 0,
+          "p95": 0.000313,
+          "p99": 0.000417
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.357084,
+          "mean": 0.1730917075,
+          "median": 0.176271,
+          "missing_count": 0,
+          "p95": 0.203833,
+          "p99": 0.229708
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.500208,
+          "mean": 3.2640059716666667,
+          "median": 3.2598130000000003,
+          "missing_count": 0,
+          "p95": 3.35775,
+          "p99": 3.392625
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.775416,
+          "mean": 0.42256848916666667,
+          "median": 0.45871850000000003,
+          "missing_count": 0,
+          "p95": 0.577478,
+          "p99": 0.617208
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.795333,
+          "mean": 0.08215445249999999,
+          "median": 0.07406199999999999,
+          "missing_count": 0,
+          "p95": 0.16125,
+          "p99": 0.370792
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 8.275993,
+          "mean": 5.791524323333333,
+          "median": 5.846235,
+          "missing_count": 0,
+          "p95": 6.839504,
+          "p99": 7.172512
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.70125,
+          "mean": 0.4102530829166667,
+          "median": 0.428021,
+          "missing_count": 0,
+          "p95": 0.693792,
+          "p99": 0.917833
+        }
+      },
+      "executable_sha256": "f07d6d016bc19008c7b90b968f06856369a57e743f5d07bf7e6ec83adea702cd",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:16:03.788589+00:00",
+      "invocation_sha256": "c9c1188f953edbc731494b52ad5e331d32123e65a9b9abb6ef45c09d48923b78",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14544964291,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.00556151141944,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "f2624bba9a6504ddbcc85d81c4c10d207f19a01470f07c31304274039774c719",
+      "run": "01-baseline-paced-165",
+      "sequence": 1,
+      "started_utc": "2026-12-16T14:15:48.298856+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "baseline"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": 2267936,
+            "sum": 5443046400
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": 2,
+            "sum": 4800
+          },
+          "count": 2400,
+          "missing_count": 0,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": {
+          "criticalRejected": 0,
+          "invalidRejected": 0,
+          "malformedRejected": 0,
+          "partialOutputs": 0,
+          "readinessRejected": 0
+        },
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "873791a24ed00fcc9c3a2b3a93fdd523bc9648d9cad7a81d45b34746e8b32a4a",
+      "build_manifest_sha256": "b796735cc7a5e5691a7b345c7d1297b4d058c7befe7ee70a6d75779d71a08318",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 799,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 1,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 5.458007,
+          "mean": 1.559395925,
+          "median": 1.7511745,
+          "missing_count": 0,
+          "p95": 2.547875,
+          "p99": 2.875227
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.817292,
+          "mean": 4.165208855833334,
+          "median": 4.194229,
+          "missing_count": 0,
+          "p95": 4.620666,
+          "p99": 4.872541
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.7845,
+          "mean": 0.12234528458333334,
+          "median": 0.132125,
+          "missing_count": 0,
+          "p95": 0.214042,
+          "p99": 0.28825
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.639333,
+          "mean": 0.14619596916666666,
+          "median": 0.123417,
+          "missing_count": 0,
+          "p95": 0.269875,
+          "p99": 0.353291
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.003375,
+          "mean": 0.00017636,
+          "median": 0.000167,
+          "missing_count": 0,
+          "p95": 0.000334,
+          "p99": 0.000459
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.339146,
+          "mean": 0.16577603875,
+          "median": 0.168699,
+          "missing_count": 0,
+          "p95": 0.198792,
+          "p99": 0.241271
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.435667,
+          "mean": 3.2467083620833335,
+          "median": 3.2481454999999997,
+          "missing_count": 0,
+          "p95": 3.3375,
+          "p99": 3.383375
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.451228,
+          "mean": 0.4036656154166666,
+          "median": 0.402385,
+          "missing_count": 0,
+          "p95": 0.565771,
+          "p99": 0.610583
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.164083,
+          "mean": 0.079090855,
+          "median": 0.069667,
+          "missing_count": 0,
+          "p95": 0.159208,
+          "p99": 0.35625
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 10.574382,
+          "mean": 5.724604780833333,
+          "median": 5.7924050000000005,
+          "missing_count": 0,
+          "p95": 6.799704,
+          "p99": 7.09972
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.751875,
+          "mean": 0.37296188666666663,
+          "median": 0.3669165,
+          "missing_count": 0,
+          "p95": 0.664041,
+          "p99": 0.891125
+        }
+      },
+      "executable_sha256": "a00a4e950a7edb033962f3db020da942fa85c3b6f6a2e8eb4baf5fc7185c7f9b",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:16:19.368964+00:00",
+      "invocation_sha256": "ad1535af5d691bc1f86fe38ab3592135c32f507b85908a37e5a304f1a4924560",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14545058667,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.00449086844512,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "1b339f5484cdc95d5b8f774974d4efa7780d91b0bba07541da0431fbe6f928da",
+      "run": "02-candidate-paced-165",
+      "sequence": 2,
+      "started_utc": "2026-12-16T14:16:03.859804+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "candidate"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": 2267936,
+            "sum": 5443046400
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": 2,
+            "sum": 4800
+          },
+          "count": 2400,
+          "missing_count": 0,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": {
+          "criticalRejected": 0,
+          "invalidRejected": 0,
+          "malformedRejected": 0,
+          "partialOutputs": 0,
+          "readinessRejected": 0
+        },
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "947cdd9bdcc57d219731816f4856d2e4275e19f56b2aed2d81b54aad2c0371a3",
+      "build_manifest_sha256": "b796735cc7a5e5691a7b345c7d1297b4d058c7befe7ee70a6d75779d71a08318",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 757,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 1,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 6.919833,
+          "mean": 1.51921224625,
+          "median": 1.7406005,
+          "missing_count": 0,
+          "p95": 2.639708,
+          "p99": 2.898148
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.345917,
+          "mean": 4.188134982916667,
+          "median": 4.184229,
+          "missing_count": 0,
+          "p95": 4.672125,
+          "p99": 4.957
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.682,
+          "mean": 0.12351611458333332,
+          "median": 0.12693749999999998,
+          "missing_count": 0,
+          "p95": 0.22,
+          "p99": 0.296375
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.555792,
+          "mean": 0.1470667325,
+          "median": 0.1232085,
+          "missing_count": 0,
+          "p95": 0.26775,
+          "p99": 0.332708
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.000625,
+          "mean": 0.00015628166666666667,
+          "median": 0.000146,
+          "missing_count": 0,
+          "p95": 0.000313,
+          "p99": 0.000438
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.347,
+          "mean": 0.16655828416666668,
+          "median": 0.16862500000000002,
+          "missing_count": 0,
+          "p95": 0.203479,
+          "p99": 0.230855
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.47,
+          "mean": 3.2610344225,
+          "median": 3.2590205,
+          "missing_count": 0,
+          "p95": 3.362125,
+          "p99": 3.40025
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.310354,
+          "mean": 0.40808009625,
+          "median": 0.4091665,
+          "missing_count": 0,
+          "p95": 0.577749,
+          "p99": 0.617583
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.772625,
+          "mean": 0.08036434291666666,
+          "median": 0.06972900000000001,
+          "missing_count": 0,
+          "p95": 0.174333,
+          "p99": 0.416292
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 11.910541,
+          "mean": 5.7073472291666665,
+          "median": 5.7867655,
+          "missing_count": 0,
+          "p95": 6.921307,
+          "p99": 7.314655
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.549042,
+          "mean": 0.3761604783333334,
+          "median": 0.3565415,
+          "missing_count": 0,
+          "p95": 0.690291,
+          "p99": 0.957584
+        }
+      },
+      "executable_sha256": "a00a4e950a7edb033962f3db020da942fa85c3b6f6a2e8eb4baf5fc7185c7f9b",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:16:34.950721+00:00",
+      "invocation_sha256": "b55e74dfb3af0a7945130406b4baa1f3513163934c6da5bb391f5c4f5bbc6fd1",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14544111666,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.0152346953247,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "293e51cd8ea5ed1ef9bf06c9c366d30afb9f8c95e8c2c32b0d268310f6aa242e",
+      "run": "03-candidate-paced-165",
+      "sequence": 3,
+      "started_utc": "2026-12-16T14:16:19.443971+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "candidate"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "count": 0,
+          "missing_count": 2400,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": null,
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "83874535109f63aa9f35837a5c1445f16b00f7ed0f9dd184ae64e80a19285311",
+      "build_manifest_sha256": "543144c22903ac5be55bd62f6aa3c7c4ddaf8605566451138fe206452e30a48c",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 943,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 1,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 2.987644,
+          "mean": 1.66415958375,
+          "median": 1.852322,
+          "missing_count": 0,
+          "p95": 2.601391,
+          "p99": 2.879417
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 5.988666,
+          "mean": 4.16997844875,
+          "median": 4.1624375,
+          "missing_count": 0,
+          "p95": 4.6415,
+          "p99": 4.880875
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.493083,
+          "mean": 0.11872192416666666,
+          "median": 0.10593749999999999,
+          "missing_count": 0,
+          "p95": 0.21275,
+          "p99": 0.244541
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.469458,
+          "mean": 0.13805595416666666,
+          "median": 0.1141665,
+          "missing_count": 0,
+          "p95": 0.253666,
+          "p99": 0.27
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.002334,
+          "mean": 0.0001565975,
+          "median": 0.000146,
+          "missing_count": 0,
+          "p95": 0.000313,
+          "p99": 0.000458
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.282918,
+          "mean": 0.16242817083333333,
+          "median": 0.1665415,
+          "missing_count": 0,
+          "p95": 0.194125,
+          "p99": 0.213791
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.439709,
+          "mean": 3.2593004279166666,
+          "median": 3.25675,
+          "missing_count": 0,
+          "p95": 3.356917,
+          "p99": 3.396709
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.963812,
+          "mean": 0.40584651041666664,
+          "median": 0.401552,
+          "missing_count": 0,
+          "p95": 0.574417,
+          "p99": 0.618749
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.327542,
+          "mean": 0.08417404666666667,
+          "median": 0.070021,
+          "missing_count": 0,
+          "p95": 0.199625,
+          "p99": 0.426667
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.530913,
+          "mean": 5.8341380325,
+          "median": 5.910201000000001,
+          "missing_count": 0,
+          "p95": 6.881334,
+          "p99": 7.193829
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.925042,
+          "mean": 0.363831415,
+          "median": 0.319229,
+          "missing_count": 0,
+          "p95": 0.648542,
+          "p99": 0.903834
+        }
+      },
+      "executable_sha256": "f07d6d016bc19008c7b90b968f06856369a57e743f5d07bf7e6ec83adea702cd",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:16:50.511894+00:00",
+      "invocation_sha256": "aea13372827bb8453c1b3bf6d5b5129c26c27b14a89ce955ce312d8d4ff747d9",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14544149791,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.01480213612302,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "fe285e794c4120a2b47cd9e336362a86115ccf3c3c598ada6a7f9853409d2ca9",
+      "run": "04-baseline-paced-165",
+      "sequence": 4,
+      "started_utc": "2026-12-16T14:16:35.024205+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "baseline"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "count": 0,
+          "missing_count": 2400,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": null,
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "0b7b66e7048a5e5b0987445338912461ed57f7c5c5a8a047009964d130815151",
+      "build_manifest_sha256": "543144c22903ac5be55bd62f6aa3c7c4ddaf8605566451138fe206452e30a48c",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 812,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 2,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 6.179174,
+          "mean": 1.5888211704166668,
+          "median": 1.819814,
+          "missing_count": 0,
+          "p95": 2.695254,
+          "p99": 2.896667
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.312875,
+          "mean": 4.096139202083333,
+          "median": 4.052188,
+          "missing_count": 0,
+          "p95": 4.653667,
+          "p99": 4.874333
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.981875,
+          "mean": 0.11513932041666666,
+          "median": 0.0780625,
+          "missing_count": 0,
+          "p95": 0.22475,
+          "p99": 0.263667
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.451125,
+          "mean": 0.13006568208333336,
+          "median": 0.108125,
+          "missing_count": 0,
+          "p95": 0.256125,
+          "p99": 0.284583
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.000792,
+          "mean": 0.00018391624999999998,
+          "median": 0.000188,
+          "missing_count": 0,
+          "p95": 0.000375,
+          "p99": 0.000479
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.837354,
+          "mean": 0.15991646,
+          "median": 0.1618645,
+          "missing_count": 0,
+          "p95": 0.198542,
+          "p99": 0.223563
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.4685,
+          "mean": 3.2203396349999998,
+          "median": 3.2445625,
+          "missing_count": 0,
+          "p95": 3.346583,
+          "p99": 3.390625
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.615646,
+          "mean": 0.3925694866666667,
+          "median": 0.3795005,
+          "missing_count": 0,
+          "p95": 0.573375,
+          "p99": 0.623854
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.758583,
+          "mean": 0.07673501333333332,
+          "median": 0.0670625,
+          "missing_count": 0,
+          "p95": 0.171833,
+          "p99": 0.400583
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 11.033841,
+          "mean": 5.6849603725,
+          "median": 5.776288,
+          "missing_count": 0,
+          "p95": 7.006713,
+          "p99": 7.333171
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.791333,
+          "mean": 0.34502438375,
+          "median": 0.262729,
+          "missing_count": 0,
+          "p95": 0.676459,
+          "p99": 0.885291
+        }
+      },
+      "executable_sha256": "f07d6d016bc19008c7b90b968f06856369a57e743f5d07bf7e6ec83adea702cd",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:17:06.055227+00:00",
+      "invocation_sha256": "b63f26aded5381a3c5b0f01a523b2c87fe3a42fcd191b705cbab733a048c2243",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14541885584,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.0404953426843,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "7fd7f13d1b6ee7cd9fb01534ad4ef7846796e70a3aae1cfb1ff727069bde0ee7",
+      "run": "05-baseline-paced-165",
+      "sequence": 5,
+      "started_utc": "2026-12-16T14:16:50.586211+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "baseline"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": 2267936,
+            "sum": 5443046400
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": 2,
+            "sum": 4800
+          },
+          "count": 2400,
+          "missing_count": 0,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": {
+          "criticalRejected": 0,
+          "invalidRejected": 0,
+          "malformedRejected": 0,
+          "partialOutputs": 0,
+          "readinessRejected": 0
+        },
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "be90bef4624b0a4b7e45455f3d4db9534774b9c70a1f54757d03d1148fab82b9",
+      "build_manifest_sha256": "b796735cc7a5e5691a7b345c7d1297b4d058c7befe7ee70a6d75779d71a08318",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 1133,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 2,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 4.035868,
+          "mean": 1.63096606375,
+          "median": 1.8066725,
+          "missing_count": 0,
+          "p95": 2.617311,
+          "p99": 2.897667
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.450292,
+          "mean": 4.264751170833333,
+          "median": 4.358646,
+          "missing_count": 0,
+          "p95": 4.713959,
+          "p99": 4.9935
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.9535,
+          "mean": 0.1420131208333333,
+          "median": 0.1598125,
+          "missing_count": 0,
+          "p95": 0.227125,
+          "p99": 0.341
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.878458,
+          "mean": 0.1655768875,
+          "median": 0.156125,
+          "missing_count": 0,
+          "p95": 0.27025,
+          "p99": 0.384042
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.002354,
+          "mean": 0.00019052791666666666,
+          "median": 0.000208,
+          "missing_count": 0,
+          "p95": 0.000334,
+          "p99": 0.000417
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.380854,
+          "mean": 0.17208504625,
+          "median": 0.17592750000000001,
+          "missing_count": 0,
+          "p95": 0.202687,
+          "p99": 0.252896
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.474917,
+          "mean": 3.2667606370833333,
+          "median": 3.262375,
+          "missing_count": 0,
+          "p95": 3.371625,
+          "p99": 3.415041
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.06277,
+          "mean": 0.42714628625,
+          "median": 0.465499,
+          "missing_count": 0,
+          "p95": 0.580229,
+          "p99": 0.625459
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.985583,
+          "mean": 0.08976483333333334,
+          "median": 0.08197950000000001,
+          "missing_count": 0,
+          "p95": 0.181709,
+          "p99": 0.378167
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 8.631202,
+          "mean": 5.8957172345833335,
+          "median": 6.0152754999999996,
+          "missing_count": 0,
+          "p95": 6.931092,
+          "p99": 7.322387
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.121084,
+          "mean": 0.42725016916666664,
+          "median": 0.457292,
+          "missing_count": 0,
+          "p95": 0.719541,
+          "p99": 0.991666
+        }
+      },
+      "executable_sha256": "a00a4e950a7edb033962f3db020da942fa85c3b6f6a2e8eb4baf5fc7185c7f9b",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:17:21.615192+00:00",
+      "invocation_sha256": "01ba159f75afad1b4e2d07a6a3596e15a9711811ca58be520e3bd3802445b23e",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14543706208,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.01983508714176,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "ef3a01216379407cae869bd3fdba80f93fd96f5e75121fd40f45341a34b4e749",
+      "run": "06-candidate-paced-165",
+      "sequence": 6,
+      "started_utc": "2026-12-16T14:17:06.126198+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "candidate"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": 2267936,
+            "sum": 5443046400
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": 2,
+            "sum": 4800
+          },
+          "count": 2400,
+          "missing_count": 0,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 2
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 5864541,
+        "measured_frames": 2400,
+        "measured_would_block_count": 2,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": {
+          "criticalRejected": 0,
+          "invalidRejected": 0,
+          "malformedRejected": 0,
+          "partialOutputs": 0,
+          "readinessRejected": 0
+        },
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 2,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "73f3db861d01c98758f9f7d9c39b095690447d30e84a37ad0d9c378d2882a2d2",
+      "build_manifest_sha256": "b796735cc7a5e5691a7b345c7d1297b4d058c7befe7ee70a6d75779d71a08318",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 961,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 2,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 12.211417,
+          "mean": 1.587976565,
+          "median": 1.8258015,
+          "missing_count": 0,
+          "p95": 2.668958,
+          "p99": 2.892383
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 8.033542,
+          "mean": 4.2086228383333335,
+          "median": 4.2835625,
+          "missing_count": 0,
+          "p95": 4.636291,
+          "p99": 4.842625
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.826208,
+          "mean": 0.13053373125,
+          "median": 0.149646,
+          "missing_count": 0,
+          "p95": 0.214833,
+          "p99": 0.244875
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.065166,
+          "mean": 0.15666883916666668,
+          "median": 0.14456249999999998,
+          "missing_count": 0,
+          "p95": 0.2595,
+          "p99": 0.308959
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.580833,
+          "mean": 0.00244355875,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.000583,
+          "mean": 0.00017637708333333334,
+          "median": 0.000167,
+          "missing_count": 0,
+          "p95": 0.000334,
+          "p99": 0.000417
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.294105,
+          "mean": 0.16471136916666665,
+          "median": 0.16975050000000003,
+          "missing_count": 0,
+          "p95": 0.19623,
+          "p99": 0.219833
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.4675,
+          "mean": 3.2536786625,
+          "median": 3.253875,
+          "missing_count": 0,
+          "p95": 3.360375,
+          "p99": 3.401375
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.303375,
+          "mean": 0.42137731458333333,
+          "median": 0.4432805,
+          "missing_count": 0,
+          "p95": 0.573605,
+          "p99": 0.618854
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.603875,
+          "mean": 0.08026607791666666,
+          "median": 0.072917,
+          "missing_count": 0,
+          "p95": 0.167792,
+          "p99": 0.344042
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 17.402709,
+          "mean": 5.796599403333333,
+          "median": 5.901391,
+          "missing_count": 0,
+          "p95": 7.025747,
+          "p99": 7.301345
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 4.241833,
+          "mean": 0.39602953166666666,
+          "median": 0.421104,
+          "missing_count": 0,
+          "p95": 0.647292,
+          "p99": 0.889125
+        }
+      },
+      "executable_sha256": "a00a4e950a7edb033962f3db020da942fa85c3b6f6a2e8eb4baf5fc7185c7f9b",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:17:37.196525+00:00",
+      "invocation_sha256": "aaec242f1f5d72233d252c5a875ad635154f77f93b6699bdc9ccf26cd2663aed",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14544055333,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.0158738432792,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "490591f94aaf5d9913e04663ce9d46756362690329f50bc48a10b5bea0c3038b",
+      "run": "07-candidate-paced-165",
+      "sequence": 7,
+      "started_utc": "2026-12-16T14:17:21.687539+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "candidate"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "count": 0,
+          "missing_count": 2400,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": null,
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "43fbb6c3261ef25941b8cac386f96a0f8c263217e0db88ce076c95cca3281f96",
+      "build_manifest_sha256": "543144c22903ac5be55bd62f6aa3c7c4ddaf8605566451138fe206452e30a48c",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 1093,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 2,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.777076,
+          "mean": 1.6663220729166666,
+          "median": 1.8487565,
+          "missing_count": 0,
+          "p95": 2.590898,
+          "p99": 2.887391
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.343125,
+          "mean": 4.222420149583334,
+          "median": 4.2890415,
+          "missing_count": 0,
+          "p95": 4.6835,
+          "p99": 4.983084
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.451792,
+          "mean": 0.13167256833333332,
+          "median": 0.1525,
+          "missing_count": 0,
+          "p95": 0.225,
+          "p99": 0.258709
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.104375,
+          "mean": 0.15035457375,
+          "median": 0.135542,
+          "missing_count": 0,
+          "p95": 0.255875,
+          "p99": 0.271084
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.002604,
+          "mean": 0.00017597916666666668,
+          "median": 0.000167,
+          "missing_count": 0,
+          "p95": 0.000334,
+          "p99": 0.000438
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.312167,
+          "mean": 0.16563669958333332,
+          "median": 0.169479,
+          "missing_count": 0,
+          "p95": 0.195375,
+          "p99": 0.219271
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.500875,
+          "mean": 3.2537414308333332,
+          "median": 3.252708,
+          "missing_count": 0,
+          "p95": 3.339625,
+          "p99": 3.380125
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.672104,
+          "mean": 0.42626433,
+          "median": 0.45276,
+          "missing_count": 0,
+          "p95": 0.574166,
+          "p99": 0.631
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.660208,
+          "mean": 0.09336620166666666,
+          "median": 0.079166,
+          "missing_count": 0,
+          "p95": 0.225167,
+          "p99": 0.414292
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 12.650785,
+          "mean": 5.8887422225,
+          "median": 5.9816055,
+          "missing_count": 0,
+          "p95": 6.898561,
+          "p99": 7.307728
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.683166,
+          "mean": 0.4012454283333333,
+          "median": 0.42381250000000004,
+          "missing_count": 0,
+          "p95": 0.687292,
+          "p99": 0.985917
+        }
+      },
+      "executable_sha256": "f07d6d016bc19008c7b90b968f06856369a57e743f5d07bf7e6ec83adea702cd",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:17:52.781025+00:00",
+      "invocation_sha256": "9657896b5198209aee6c2aae39e18572a0044232d088e6cc7d0effe3f39acaf1",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14543806833,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.01869335574392,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "6709d9f31c82754ff84a4239074f85677b4686cd6e24fcd1c8820de14459861a",
+      "run": "08-baseline-paced-165",
+      "sequence": 8,
+      "started_utc": "2026-12-16T14:17:37.286824+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "baseline"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "count": 0,
+          "missing_count": 2400,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": null,
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "1e956258b518bcf1da82cd49d733fcf3d9ce5b66eb2128c81cc257185dc19816",
+      "build_manifest_sha256": "543144c22903ac5be55bd62f6aa3c7c4ddaf8605566451138fe206452e30a48c",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 948,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 3,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.342698,
+          "mean": 1.5640408533333334,
+          "median": 1.7856839999999998,
+          "missing_count": 0,
+          "p95": 2.611459,
+          "p99": 2.862246
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 5.914667,
+          "mean": 4.251185385833333,
+          "median": 4.343916500000001,
+          "missing_count": 0,
+          "p95": 4.635583,
+          "p99": 4.84
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.497833,
+          "mean": 0.13953204458333335,
+          "median": 0.16339599999999999,
+          "missing_count": 0,
+          "p95": 0.216542,
+          "p99": 0.254833
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.631083,
+          "mean": 0.16604387458333333,
+          "median": 0.1704585,
+          "missing_count": 0,
+          "p95": 0.258083,
+          "p99": 0.299875
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.004209,
+          "mean": 0.00018137166666666666,
+          "median": 0.000167,
+          "missing_count": 0,
+          "p95": 0.000313,
+          "p99": 0.000417
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.413208,
+          "mean": 0.1702069425,
+          "median": 0.1725315,
+          "missing_count": 0,
+          "p95": 0.201417,
+          "p99": 0.237355
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.48575,
+          "mean": 3.268408384583333,
+          "median": 3.262375,
+          "missing_count": 0,
+          "p95": 3.365333,
+          "p99": 3.411083
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.938437,
+          "mean": 0.4265900325,
+          "median": 0.458948,
+          "missing_count": 0,
+          "p95": 0.573833,
+          "p99": 0.612937
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.830833,
+          "mean": 0.07904166375,
+          "median": 0.0710415,
+          "missing_count": 0,
+          "p95": 0.145958,
+          "p99": 0.358334
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 8.212315,
+          "mean": 5.815226239166667,
+          "median": 5.864184,
+          "missing_count": 0,
+          "p95": 6.996906,
+          "p99": 7.228433
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 2.470917,
+          "mean": 0.4108809575,
+          "median": 0.448458,
+          "missing_count": 0,
+          "p95": 0.631958,
+          "p99": 0.896708
+        }
+      },
+      "executable_sha256": "f07d6d016bc19008c7b90b968f06856369a57e743f5d07bf7e6ec83adea702cd",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:18:08.373406+00:00",
+      "invocation_sha256": "2c318cfe627771fa1562f488113f22a2ba95f993677a1c82579181b0a4f9efc8",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14545873250,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 164.99525045703254,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "5a90f4b03006b67fc126080eac385d326b2fa1dc5d013342818bb8eeada65ac4",
+      "run": "09-baseline-paced-165",
+      "sequence": 9,
+      "started_utc": "2026-12-16T14:17:52.855990+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "baseline"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": 2267936,
+            "sum": 5443046400
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": 2,
+            "sum": 4800
+          },
+          "count": 2400,
+          "missing_count": 0,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 1
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 2357875,
+        "measured_frames": 2400,
+        "measured_would_block_count": 1,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": {
+          "criticalRejected": 0,
+          "invalidRejected": 0,
+          "malformedRejected": 0,
+          "partialOutputs": 0,
+          "readinessRejected": 0
+        },
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 1,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "a19d6912b5b4edf9b13eb8342123add9ba77dbe29171a12920219a51a37da697",
+      "build_manifest_sha256": "b796735cc7a5e5691a7b345c7d1297b4d058c7befe7ee70a6d75779d71a08318",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 1026,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 3,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 9.479743,
+          "mean": 1.6679169683333332,
+          "median": 1.8491575,
+          "missing_count": 0,
+          "p95": 2.594455,
+          "p99": 2.874026
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 7.24525,
+          "mean": 4.201288510833333,
+          "median": 4.271208,
+          "missing_count": 0,
+          "p95": 4.760833,
+          "p99": 5.078333
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.597375,
+          "mean": 0.12765480625,
+          "median": 0.1434375,
+          "missing_count": 0,
+          "p95": 0.224542,
+          "p99": 0.267417
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.795833,
+          "mean": 0.14964841583333335,
+          "median": 0.1368955,
+          "missing_count": 0,
+          "p95": 0.260292,
+          "p99": 0.285375
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 2.357875,
+          "mean": 0.0009824479166666666,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.00075,
+          "mean": 0.00016656374999999998,
+          "median": 0.000167,
+          "missing_count": 0,
+          "p95": 0.000334,
+          "p99": 0.000438
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.348438,
+          "mean": 0.16589021458333333,
+          "median": 0.171448,
+          "missing_count": 0,
+          "p95": 0.199354,
+          "p99": 0.238625
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.463083,
+          "mean": 3.2370761891666664,
+          "median": 3.2591245,
+          "missing_count": 0,
+          "p95": 3.36225,
+          "p99": 3.398333
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.432416,
+          "mean": 0.42110008958333334,
+          "median": 0.444916,
+          "missing_count": 0,
+          "p95": 0.576603,
+          "p99": 0.632833
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.679708,
+          "mean": 0.09841776208333333,
+          "median": 0.075521,
+          "missing_count": 0,
+          "p95": 0.312541,
+          "p99": 0.582334
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 15.031159,
+          "mean": 5.869205479166667,
+          "median": 5.9636499999999995,
+          "missing_count": 0,
+          "p95": 6.926121,
+          "p99": 7.33428
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.025666,
+          "mean": 0.4021846333333333,
+          "median": 0.41466650000000005,
+          "missing_count": 0,
+          "p95": 0.793625,
+          "p99": 1.042458
+        }
+      },
+      "executable_sha256": "a00a4e950a7edb033962f3db020da942fa85c3b6f6a2e8eb4baf5fc7185c7f9b",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:18:23.958493+00:00",
+      "invocation_sha256": "91fa545e8f4f2f5aba584cbb3e8cbc117d1edaf954e42e78c937761faf5df6f5",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14544359083,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.01242758817824,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "18bb4e8e56f705339c572c02c09055697973f6d8ae75eabf22f90707af26a311",
+      "run": "10-candidate-paced-165",
+      "sequence": 10,
+      "started_utc": "2026-12-16T14:18:08.444836+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "candidate"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": 2267936,
+            "sum": 5443046400
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": 2,
+            "sum": 4800
+          },
+          "count": 2400,
+          "missing_count": 0,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 1
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": {
+          "criticalRejected": 0,
+          "invalidRejected": 0,
+          "malformedRejected": 0,
+          "partialOutputs": 0,
+          "readinessRejected": 0
+        },
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 1,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 1,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "8cbc3f1bf5c20289c8a41b586a60055578bf2757797f8c288a98d6860085b415",
+      "build_manifest_sha256": "b796735cc7a5e5691a7b345c7d1297b4d058c7befe7ee70a6d75779d71a08318",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 1037,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 3,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 2.999607,
+          "mean": 1.6401559229166667,
+          "median": 1.833226,
+          "missing_count": 0,
+          "p95": 2.53719,
+          "p99": 2.845504
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 5.596583,
+          "mean": 4.25780575875,
+          "median": 4.2596665,
+          "missing_count": 0,
+          "p95": 5.060084,
+          "p99": 5.42075
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.825875,
+          "mean": 0.13595090583333333,
+          "median": 0.14593699999999998,
+          "missing_count": 0,
+          "p95": 0.264834,
+          "p99": 0.309458
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.420792,
+          "mean": 0.1486512495833333,
+          "median": 0.13143749999999998,
+          "missing_count": 0,
+          "p95": 0.26675,
+          "p99": 0.288166
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.000729,
+          "mean": 0.00019687833333333331,
+          "median": 0.000188,
+          "missing_count": 0,
+          "p95": 0.000396,
+          "p99": 0.000583
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.369125,
+          "mean": 0.1657008475,
+          "median": 0.168657,
+          "missing_count": 0,
+          "p95": 0.206896,
+          "p99": 0.232938
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.531042,
+          "mean": 3.2551059954166663,
+          "median": 3.2572295,
+          "missing_count": 0,
+          "p95": 3.355125,
+          "p99": 3.394958
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.882333,
+          "mean": 0.41535336125,
+          "median": 0.429281,
+          "missing_count": 0,
+          "p95": 0.602542,
+          "p99": 0.661251
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.816541,
+          "mean": 0.13536276791666665,
+          "median": 0.0808335,
+          "missing_count": 0,
+          "p95": 0.51925,
+          "p99": 0.689791
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 8.057012,
+          "mean": 5.897961681666667,
+          "median": 5.938746500000001,
+          "missing_count": 0,
+          "p95": 7.042039,
+          "p99": 7.446144
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.779083,
+          "mean": 0.44863210625000005,
+          "median": 0.41941649999999997,
+          "missing_count": 0,
+          "p95": 1.054708,
+          "p99": 1.332417
+        }
+      },
+      "executable_sha256": "a00a4e950a7edb033962f3db020da942fa85c3b6f6a2e8eb4baf5fc7185c7f9b",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:18:39.543171+00:00",
+      "invocation_sha256": "00ded12df04e45681ad01f0c55c84b2b11f2da35e45c043ed6521506ae3c3c20",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14544108416,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.01527156932877,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "47bf5fafde0eb6f496fd1c28e1a2bd521a5c78de6d1b2be112749457d470ee80",
+      "run": "11-candidate-paced-165",
+      "sequence": 11,
+      "started_utc": "2026-12-16T14:18:24.039367+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "candidate"
+    },
+    {
+      "accounting": {
+        "backpressure_scope": "decoder wouldBlock covers warmup plus measurement; measured counts/waits cover IDs 121-2520 only; warmup count is total minus measured; warmup event IDs and wait duration were not retained",
+        "capacity": 2,
+        "decode_resources": {
+          "compressedCopyBytesUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "compressedCopyCountUpperBound": {
+            "maximum": null,
+            "sum": null
+          },
+          "count": 0,
+          "missing_count": 2400,
+          "scope": "native compressed-copy upper bounds per output; not allocation, RSS, GPU memory or all copies"
+        },
+        "decoder_generation": 1,
+        "decoder_statistics_scalar": {
+          "accepted": 2520,
+          "cancelled": 0,
+          "completed": 2520,
+          "dropped": 0,
+          "failed": 0,
+          "hardwareValidated": true,
+          "internalSamples": 2520,
+          "lastBackendStatus": 0,
+          "lastResult": 0,
+          "mailboxHighWater": 1,
+          "noDisplay": 0,
+          "output": 2520,
+          "outstanding": 0,
+          "outstandingHighWater": 2,
+          "rejected": 0,
+          "showExisting": 0,
+          "skippedForPresentation": 0,
+          "staleOutput": 0,
+          "takenForPresentation": 2520,
+          "wouldBlock": 0
+        },
+        "exact_output_and_submission_id_coverage": true,
+        "expected_total_frames": 2520,
+        "frame_ownership": {
+          "after_close": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 0,
+            "released": 2520
+          },
+          "after_timing": {
+            "acquired": 2520,
+            "highWater": 2,
+            "live": 1,
+            "released": 2519
+          },
+          "before": {
+            "acquired": 0,
+            "highWater": 0,
+            "live": 0,
+            "released": 0
+          }
+        },
+        "measured_capacity_wait_ns": 0,
+        "measured_frames": 2400,
+        "measured_would_block_count": 0,
+        "observed_outputs_including_warmup": 2520,
+        "output_id_range": [
+          121,
+          2520
+        ],
+        "output_unique_ids": 2400,
+        "pyrowave_loss": null,
+        "sample_generations": [
+          1
+        ],
+        "submission_id_range": [
+          121,
+          2520
+        ],
+        "submission_unique_ids": 2400,
+        "total_decoder_would_block_count": 0,
+        "warmup_capacity_wait_ns": null,
+        "warmup_frames": 120,
+        "warmup_would_block_count_by_difference": 0,
+        "whole_process_capacity_wait_ns": null
+      },
+      "analyzed_sha256": "bfb12871f6c78933e325a7d01d21397575dac79fc39341d6396af66cf225358a",
+      "build_manifest_sha256": "543144c22903ac5be55bd62f6aa3c7c4ddaf8605566451138fe206452e30a48c",
+      "checksum": {
+        "checksum_frame_id": 2520,
+        "checksum_frames": 1,
+        "checksum_scope": "last_output_frame_only",
+        "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e"
+      },
+      "completion_deadline_misses": 1021,
+      "conditions": {
+        "gpu_device": "Apple M3",
+        "low_power_mode": false,
+        "os": "Version 27.3 (Build 26C62)",
+        "thermal_state_after": 0,
+        "thermal_state_before": 0
+      },
+      "cycle": 3,
+      "distributions_ms": {
+        "accepted_admission_lateness_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.486433,
+          "mean": 1.6431601783333334,
+          "median": 1.836967,
+          "missing_count": 0,
+          "p95": 2.639072,
+          "p99": 2.840542
+        },
+        "admission_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 6.160791,
+          "mean": 4.210966972083334,
+          "median": 4.2582915,
+          "missing_count": 0,
+          "p95": 4.689792,
+          "p99": 5.039709
+        },
+        "backend_call_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.512083,
+          "mean": 0.12771656041666668,
+          "median": 0.1435835,
+          "missing_count": 0,
+          "p95": 0.221667,
+          "p99": 0.267917
+        },
+        "backend_preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.659583,
+          "mean": 0.14937034833333332,
+          "median": 0.1303125,
+          "missing_count": 0,
+          "p95": 0.258125,
+          "p99": 0.27925
+        },
+        "capacity_wait_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "missing_count": 0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "gpu_clock_uncertainty_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.002292,
+          "mean": 0.00020580041666666668,
+          "median": 0.000209,
+          "missing_count": 0,
+          "p95": 0.000375,
+          "p99": 0.000459
+        },
+        "gpu_end_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 0.312854,
+          "mean": 0.1649468175,
+          "median": 0.169521,
+          "missing_count": 0,
+          "p95": 0.198333,
+          "p99": 0.243729
+        },
+        "gpu_execution_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 3.468584,
+          "mean": 3.261518940833333,
+          "median": 3.2570835000000002,
+          "missing_count": 0,
+          "p95": 3.360875,
+          "p99": 3.404125
+        },
+        "gpu_queue_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.787833,
+          "mean": 0.412152545,
+          "median": 0.428875,
+          "missing_count": 0,
+          "p95": 0.574146,
+          "p99": 0.626958
+        },
+        "preparation_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 1.3565,
+          "mean": 0.093778835,
+          "median": 0.08052100000000001,
+          "missing_count": 0,
+          "p95": 0.220875,
+          "p99": 0.48575
+        },
+        "schedule_to_callback_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 9.122535,
+          "mean": 5.854127150416667,
+          "median": 5.9327945,
+          "missing_count": 0,
+          "p95": 6.935482,
+          "p99": 7.31933
+        },
+        "submit_ms": {
+          "count": 2400,
+          "coverage": 1.0,
+          "invalid_count": 0,
+          "maximum": 2.000125,
+          "mean": 0.3958199883333334,
+          "median": 0.4069585,
+          "missing_count": 0,
+          "p95": 0.693208,
+          "p99": 1.03525
+        }
+      },
+      "executable_sha256": "f07d6d016bc19008c7b90b968f06856369a57e743f5d07bf7e6ec83adea702cd",
+      "exit_code": 0,
+      "finished_utc": "2026-12-16T14:18:55.117830+00:00",
+      "invocation_sha256": "c78f1445a40f512f1a86b2bf61d55974ff253ca58093b4c84ac28c997fd0f6c9",
+      "measured_work": {
+        "first_attempt_to_last_callback_ns": 14544030583,
+        "outputs": 2400,
+        "outputs_per_second_including_submission_window": 165.01615465559283,
+        "scope": "measured inputs only; first attempted input to last callback, not requested FPS or display cadence"
+      },
+      "raw_sha256": "779126aa6a27d272406b45236ce6a345f9329f25cb3e0e1ac7f956f83df551fa",
+      "run": "12-baseline-paced-165",
+      "sequence": 12,
+      "started_utc": "2026-12-16T14:18:39.617856+00:00",
+      "target": {
+        "status": "not_selected"
+      },
+      "variant": "baseline"
+    }
+  ],
+  "schema": "swiftlight.pyrowave-source-study/1",
+  "scope": "author-held descriptive offscreen source comparison; no causal, equivalence, speedup or named-target verdict",
+  "variant_build_metadata": {
+    "baseline": {
+      "compiler_version": "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)\nTarget: arm64-apple-macosx27.3.0",
+      "executable_sha256": "f07d6d016bc19008c7b90b968f06856369a57e743f5d07bf7e6ec83adea702cd",
+      "harness_flags": [
+        "-O"
+      ],
+      "harness_sha256": "52c928e048cd21dd7d76910459bbf8b19ec5a7920fb8377ac79f425c7d808f08",
+      "lane_problems": [],
+      "production_optimization": [
+        "-O"
+      ],
+      "target": "arm64-apple-macosx14.0"
+    },
+    "candidate": {
+      "compiler_version": "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)\nTarget: arm64-apple-macosx27.3.0",
+      "executable_sha256": "a00a4e950a7edb033962f3db020da942fa85c3b6f6a2e8eb4baf5fc7185c7f9b",
+      "harness_flags": [
+        "-O"
+      ],
+      "harness_sha256": "52c928e048cd21dd7d76910459bbf8b19ec5a7920fb8377ac79f425c7d808f08",
+      "lane_problems": [],
+      "production_optimization": [
+        "-O"
+      ],
+      "target": "arm64-apple-macosx14.0"
+    }
+  },
+  "whole_campaign_accounting_totals": {
+    "accepted": 30240,
+    "attempted_runs": 12,
+    "completed": 30240,
+    "failed_runs": 0,
+    "measured_capacity_wait_ns": 8222416,
+    "measured_frames": 28800,
+    "measured_would_block_events": 3,
+    "missing_or_unattempted_runs": 0,
+    "output": 30240,
+    "total_decoder_would_block_events": 4,
+    "warmup_capacity_wait_ns": null,
+    "warmup_frames": 1440,
+    "warmup_would_block_events_by_difference": 1,
+    "whole_process_capacity_wait_ns": null
+  },
+  "whole_campaign_checksum": {
+    "checksum_frame_id": 2520,
+    "rendered_rgba32float_sha256": "2fda9a8e6a1ba656280e98beab9b6fb71538994a85d3792b30df17f43802910e",
+    "same_hash_all_runs": true,
+    "scope": "one final submitted output per run only"
+  },
+  "workload": {
+    "cadence": "paced",
+    "depth": 10,
+    "fps": 165.0,
+    "frames": 2400,
+    "warmup": 120
+  }
+}
