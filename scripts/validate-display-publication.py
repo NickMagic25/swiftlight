@@ -73,6 +73,10 @@ def main():
     commands = json.loads((build / "description.json").read_text())["swiftCommands"]
     arguments = next(value["otherArguments"] for key, value in commands.items() if key.startswith("C.SwiftlightCore-"))
     target = arguments[arguments.index("-target") + 1]
+    # Link the objects the build describes for SwiftlightCore's current sources and
+    # its controller-value dependency; a stale object from a moved file is ignored.
+    objects = [path for key, value in commands.items()
+               if key.startswith(("C.SwiftlightCore-", "C.MoonlightControllerCore-")) for path in value["objects"]]
     swiftc = subprocess.check_output(["xcrun", "--find", "swiftc"], text=True).strip()
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
     with tempfile.TemporaryDirectory(prefix="swiftlight-display-publication-") as temporary:
@@ -82,7 +86,7 @@ def main():
         executable = directory / "display-publication"
         subprocess.run([swiftc, "-swift-version", "6", "-parse-as-library", "-target", target, "-sdk", sdk,
                         "-module-cache-path", str(directory / "module-cache"), "-I", str(build / "Modules"),
-                        str(combined), *map(str, sorted((build / "SwiftlightCore.build").glob("*.swift.o"))),
+                        str(combined), *objects,
                         "-o", str(executable)], check=True, timeout=120)
         return subprocess.run([str(executable), hashlib.sha256(source.encode()).hexdigest()], timeout=10).returncode
 

@@ -10,6 +10,7 @@ scripts/bootstrap-dependencies.sh
 scripts/validate-decoder-native.sh
 SWIFTLIGHT_PYROWAVE_CPU_ONLY=1 scripts/validate-pyrowave-native.sh address
 swift test --build-system native --disable-sandbox --manifest-cache none
+scripts/validate-controller-package.sh
 python3 docs/dev/host-otp-vectors.py
 python3 -m unittest discover -s Tests/DependencyPreparation -v
 python3 -m unittest discover -s Tests/Release -v

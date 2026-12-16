@@ -4,6 +4,10 @@ import Foundation
 
 // The decoder is first-party source in this repository, shared by every app build.
 let decoder: Package.Dependency = .package(path: "Packages/moonlight-apple-decoder")
+// The reusable controller library, also first-party source in this repository.
+let controllers: Package.Dependency = .package(path: "Packages/moonlight-apple-controllers")
+let controllerCore: Target.Dependency = .product(name: "MoonlightControllerCore", package: "moonlight-apple-controllers")
+let appleControllers: Target.Dependency = .product(name: "MoonlightAppleControllers", package: "moonlight-apple-controllers")
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let nativeInclude = root + "/.build/dependencies/include"
 let nativeLibrary = root + "/.build/dependencies/lib"
@@ -40,9 +44,9 @@ let package = Package(
         .executable(name: "swiftlight-desktop", targets: ["SwiftlightApp"]),
         .executable(name: "swiftlight-replay", targets: ["SwiftlightReplay"])
     ],
-    dependencies: [decoder],
+    dependencies: [decoder, controllers],
     targets: [
-        .target(name: "SwiftlightCore", path: "Sources/shared/SwiftlightCore"),
+        .target(name: "SwiftlightCore", dependencies: [controllerCore], path: "Sources/shared/SwiftlightCore"),
         .target(name: "CHostCrypto", path: "Sources/shared/CHostCrypto", publicHeadersPath: "include",
                 cSettings: nativeIncludes,
                 linkerSettings: nativeLibrarySearch + [.linkedLibrary("crypto")]),
@@ -69,7 +73,7 @@ let package = Package(
                 ], linkerSettings: nativeLibrarySearch + [.linkedLibrary("crypto"), .linkedLibrary("opus"),
                     .linkedFramework("AudioToolbox"), .linkedFramework("CoreAudio"), .linkedFramework("CoreMedia"),
                     .linkedFramework("AVFoundation")]),
-        .target(name: "SwiftlightTransport", dependencies: ["CStreamBridge", "SwiftlightCore"], path: "Sources/shared/SwiftlightTransport"),
+        .target(name: "SwiftlightTransport", dependencies: ["CStreamBridge", "SwiftlightCore", controllerCore], path: "Sources/shared/SwiftlightTransport"),
         // Compile only the production decoder. Shader strings are committed
         // headers; raw Metal sources and CLI experiments are not app resources.
         .target(name: "CMetalPyrowave", path: "Dependencies/pyrowave/metal",
@@ -88,7 +92,8 @@ let package = Package(
             path: "Sources/shared/CNativeVideoABI", publicHeadersPath: "include"),
         .target(name: "SwiftlightVideo", dependencies: ["CPyrowaveBridge", "CNativeVideoABI",
                 .product(name: "MoonlightAppleVideo", package: "moonlight-apple-decoder")], path: "Sources/shared/SwiftlightVideo"),
-        .executableTarget(name: "SwiftlightApp", dependencies: ["SwiftlightCore", "SwiftlightVideo", "SwiftlightHost", "SwiftlightTransport"],
+        .executableTarget(name: "SwiftlightApp", dependencies: ["SwiftlightCore", "SwiftlightVideo", "SwiftlightHost", "SwiftlightTransport",
+                                                           controllerCore, appleControllers],
             path: "Sources",
             exclude: ["mobile", "tv", "shared/SwiftlightCore", "shared/SwiftlightHost", "shared/CHostCrypto",
                       "shared/SwiftlightTransport", "shared/CStreamBridge", "shared/CPyrowaveBridge", "shared/CNativeVideoABI",
@@ -96,9 +101,9 @@ let package = Package(
             sources: ["desktop", "shared/SwiftlightApp"]),
         .executableTarget(name: "SwiftlightReplay", dependencies: ["SwiftlightVideo", .product(name: "MoonlightAppleVideo", package: "moonlight-apple-decoder")], path: "Sources/shared/SwiftlightReplay"),
         .testTarget(name: "SwiftlightHostTests", dependencies: ["SwiftlightHost"]),
-        .testTarget(name: "SwiftlightAppTests", dependencies: ["SwiftlightApp"]),
+        .testTarget(name: "SwiftlightAppTests", dependencies: ["SwiftlightApp", controllerCore]),
         .testTarget(name: "SwiftlightTransportTests", dependencies: ["SwiftlightTransport", "CStreamBridge"]),
-        .testTarget(name: "SwiftlightCoreTests", dependencies: ["SwiftlightCore"]),
+        .testTarget(name: "SwiftlightCoreTests", dependencies: ["SwiftlightCore", controllerCore]),
         .testTarget(name: "SwiftlightVideoTests", dependencies: ["SwiftlightVideo"])
     ],
     swiftLanguageModes: [.v6],

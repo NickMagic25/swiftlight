@@ -11,6 +11,8 @@
 		A10000000000000000000021 /* SwiftlightHost in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000002 /* SwiftlightHost */; };
 		A10000000000000000000022 /* SwiftlightTransport in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000003 /* SwiftlightTransport */; };
 		A10000000000000000000023 /* SwiftlightVideo in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000004 /* SwiftlightVideo */; };
+		A10000000000000000000024 /* MoonlightControllerCore in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000005 /* MoonlightControllerCore */; };
+		A10000000000000000000025 /* MoonlightAppleControllers in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000006 /* MoonlightAppleControllers */; };
 		B1000000000000000000003D /* App/MobileAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000015 /* App/MobileAssets.xcassets */; platformFilter = ios; };
 		B1000000000000000000003E /* App/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000016 /* App/PrivacyInfo.xcprivacy */; };
 		C10000000000000000000001 /* Tests/SwiftlightMobileUITests/MobileNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000001 /* Tests/SwiftlightMobileUITests/MobileNavigationTests.swift */; };
@@ -61,6 +63,8 @@
 				A10000000000000000000021 /* SwiftlightHost in Frameworks */,
 				A10000000000000000000022 /* SwiftlightTransport in Frameworks */,
 				A10000000000000000000023 /* SwiftlightVideo in Frameworks */,
+				A10000000000000000000024 /* MoonlightControllerCore in Frameworks */,
+				A10000000000000000000025 /* MoonlightAppleControllers in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -143,6 +147,8 @@
 				A60000000000000000000002 /* SwiftlightHost */,
 				A60000000000000000000003 /* SwiftlightTransport */,
 				A60000000000000000000004 /* SwiftlightVideo */,
+				A60000000000000000000005 /* MoonlightControllerCore */,
+				A60000000000000000000006 /* MoonlightAppleControllers */,
 			);
 			productName = Swiftlight;
 			productReference = A20000000000000000000020 /* Swiftlight.app */;
@@ -195,6 +201,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				AB00000000000000000000001 /* XCLocalSwiftPackageReference "." */,
+				AB00000000000000000000002 /* XCLocalSwiftPackageReference "Packages/moonlight-apple-controllers" */,
 			);
 			productRefGroup = A40000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -503,6 +510,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = .;
 		};
+		AB00000000000000000000002 /* XCLocalSwiftPackageReference "Packages/moonlight-apple-controllers" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/moonlight-apple-controllers";
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -525,6 +536,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AB00000000000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = SwiftlightVideo;
+		};
+		A60000000000000000000005 /* MoonlightControllerCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AB00000000000000000000002 /* XCLocalSwiftPackageReference "Packages/moonlight-apple-controllers" */;
+			productName = MoonlightControllerCore;
+		};
+		A60000000000000000000006 /* MoonlightAppleControllers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AB00000000000000000000002 /* XCLocalSwiftPackageReference "Packages/moonlight-apple-controllers" */;
+			productName = MoonlightAppleControllers;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

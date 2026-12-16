@@ -17,7 +17,7 @@ Record results for one exact Swiftlight build. A direct Puck pulse, a successful
 | Queue hop to the HID link | `MacSteamControllerReader.rumble`, on the HID queue | `hid delivered` (link found), `dropped` (link gone or capture stopped) |
 | Output report written | `SteamControllerRumble` → `IOHIDDeviceSetReport` 0x80, refreshed every 40 ms while held (500 ms hold) | `writes nonzero` and `stop`, their `failed` counts and the last IOReturn code |
 
-Only common-c's standard `rumble` callback is wired. Trigger rumble, motion, LED and adaptive-trigger callbacks are not, so they never appear in these counts.
+These counts cover only common-c's standard `rumble` callback. Trigger rumble (`SF_RUMBLE_TRIGGERS`, played on GameController trigger actuators), motion-rate requests, LED updates and adaptive-trigger callbacks are separate events and never appear in these standard-rumble counts.
 
 Missing client lines do not show that the host sent nothing. Without diagnostics enabled, Swiftlight logs successful feedback nowhere. With them enabled, a missing `callbacks` line means no standard rumble callback reached this stream only when three conditions hold: the log capture is known to work (for example, the attachment line or an earlier summary appeared), at least one summary window (about a second) has passed since the event, and the 600-line limit notice has not been logged. Even then, confirm on the host whether feedback was emitted.
 

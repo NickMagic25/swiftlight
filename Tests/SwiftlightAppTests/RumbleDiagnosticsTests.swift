@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import SwiftlightApp
+import MoonlightAppleControllers
 #if os(macOS)
 import IOKit.hid
 #endif
@@ -14,6 +15,21 @@ struct RumbleDiagnosticsTests {
         diagnostics.hidWrite(connection: 1, nonzero: true, status: 0)
         diagnostics.flush()
         #expect(lines.values.isEmpty)
+    }
+
+    /// GameController haptics outcomes are rare and bounded per attachment, so each is logged
+    /// as it happens: slot, route number and CoreHaptics error code only.
+    @Test func hapticsRouteOutcomesAreLoggedOnlyWhenEnabled() {
+        let off = Lines()
+        RumbleDiagnostics(enabled: false, emit: off.append).haptics(slot: 0, route: 1, failureCode: -4810)
+        #expect(off.values.isEmpty)
+
+        let lines = Lines()
+        let diagnostics = RumbleDiagnostics(enabled: true, emit: lines.append)
+        diagnostics.haptics(slot: 0, route: 1, failureCode: -4810)
+        diagnostics.haptics(slot: 0, route: 2, failureCode: nil)
+        #expect(lines.values == ["slot 0 GameController haptics route 1 failed: CoreHaptics code -4810",
+                                 "slot 0 GameController haptics now play through route 2"])
     }
 
     @Test func oneSummaryCorrelatesCallbackRouteQueueHopAndWritesForASlot() {
@@ -63,7 +79,8 @@ struct RumbleDiagnosticsTests {
         let lines = Lines()
         let diagnostics = RumbleDiagnostics(enabled: true, interval: .seconds(3600), emit: lines.append)
         let output = Output()
-        let reader = MacSteamControllerReader(diagnostics: diagnostics) { _ in }
+        // The package reports structured facts; the app maps them into its own counters.
+        let reader = MacSteamControllerReader(diagnostics: { ControllerHub.record($0, diagnostics) }) { _ in }
         var state = [UInt8](repeating: 0, count: 54)
         state[0] = 0x42
         MacSteamControllerReader.queue.sync {

@@ -1,6 +1,7 @@
 import Foundation
 import CStreamBridge
 import SwiftlightCore
+import MoonlightControllerCore
 
 public struct TransportConfiguration: Sendable {
     public let address: String
@@ -127,12 +128,19 @@ public enum TransportEvent: Sendable {
     case hdr(Bool)
     case audioFailure(Int32)
     case rumble(controller: UInt16, low: UInt16, high: UInt16)
+    /// Trigger motors for one controller; zero for both stops them.
+    case triggerRumble(controller: UInt16, left: UInt16, right: UInt16)
     /// The host's requested sensor rate for one controller; zero stops that sensor.
     case motionState(controller: UInt16, type: MotionSensor, rateHz: UInt16)
     /// Vibepollo extension: a Steam Controller output report (id first), 2...12 bytes.
     case steamHaptic(controller: UInt16, report: [UInt8])
     /// Vibepollo extension: a settings write, 0x87 with (id, lo, hi) triples or 0x8E with none.
     case steamSettings(controller: UInt16, command: UInt8, triples: [UInt8])
+    /// The host's light color for one controller.
+    case controllerLight(controller: UInt16, red: UInt8, green: UInt8, blue: UInt8)
+    /// DualSense adaptive trigger effects for one controller: the host's validity flags
+    /// (0x08 left, 0x04 right) and each trigger's effect type and 10-byte payload, as relayed.
+    case adaptiveTriggers(controller: UInt16, flags: UInt8, leftType: UInt8, left: [UInt8], rightType: UInt8, right: [UInt8])
 }
 
 extension SteamControllerAttributes {
@@ -296,30 +304,16 @@ public final class StreamTransport: @unchecked Sendable {
         cCallbacks.event = { context, kind, a, b, c, message in
             guard let context else { return }
             let callback = Unmanaged<CallbackOwner>.fromOpaque(context).takeUnretainedValue().callbacks.event
-            switch kind {
-            case Int32(SF_STAGE): callback(.stage(message.map(String.init(cString:)) ?? "Connecting"))
-            case Int32(SF_STARTED): callback(.started)
-            case Int32(SF_TERMINATED): callback(.terminated(a))
-            case Int32(SF_FAILED): callback(.failed(stage: message.map(String.init(cString:)) ?? "Connection", code: b))
-            case Int32(SF_QUALITY): callback(.qualityPoor(a != 0))
-            case Int32(SF_HDR): callback(.hdr(a != 0))
-            case Int32(SF_AUDIO_ERROR): callback(.audioFailure(a))
-            case Int32(SF_RUMBLE): callback(.rumble(controller: UInt16(clamping: a), low: UInt16(clamping: b), high: UInt16(clamping: c)))
-            case Int32(SF_MOTION_STATE):
-                guard let sensor = MotionSensor(rawValue: UInt8(truncatingIfNeeded: b)), (0...0xFFFF).contains(c) else { break }
-                callback(.motionState(controller: UInt16(clamping: a), type: sensor, rateHz: UInt16(c)))
-            default: break
+            if let event = StreamTransport.event(kind: kind, a: a, b: b, c: c, message: message.map(String.init(cString:))) {
+                callback(event)
             }
         }
         cCallbacks.payload = { context, kind, controller, command, bytes, length in
             guard let context, let bytes, length <= 27 else { return }
             let callback = Unmanaged<CallbackOwner>.fromOpaque(context).takeUnretainedValue().callbacks.event
             let copy = Array(UnsafeBufferPointer(start: bytes, count: length))
-            switch kind {
-            case Int32(SF_STEAM_HAPTIC): callback(.steamHaptic(controller: UInt16(clamping: controller), report: copy))
-            case Int32(SF_STEAM_SETTINGS):
-                callback(.steamSettings(controller: UInt16(clamping: controller), command: UInt8(truncatingIfNeeded: command), triples: copy))
-            default: break
+            if let event = StreamTransport.payloadEvent(kind: kind, controller: controller, command: command, bytes: copy) {
+                callback(event)
             }
         }
         guard let stream = sf_stream_create(&c, cCallbacks, Unmanaged.passUnretained(owner).toOpaque())
@@ -411,35 +405,49 @@ public final class StreamTransport: @unchecked Sendable {
     public func scroll(vertical: Int16, horizontal: Int16 = 0) { _ = sf_stream_scroll(pointer, vertical, horizontal) }
     public var controllerInputAvailable: Bool { sf_stream_controller_available(pointer) }
 
-    public func controllerArrival(index: UInt8, activeMask: UInt16, type: UInt8, buttons: UInt32, capabilities: UInt16) -> Bool {
-        sf_stream_controller_arrival(pointer, index, activeMask, type, buttons, capabilities) == 0
+    /// A controller call's queue admission. 0 is accepted; 2 is common-c's full input queue
+    /// (`LBQ_BOUND_EXCEEDED`), worth retrying; -2 (no input permission) and -5501
+    /// (`LI_ERR_UNSUPPORTED`, the host lacks the extension) will not succeed later; anything
+    /// else (no stream, invalid arguments) failed.
+    public static func controllerDelivery(_ status: Int32) -> ControllerDelivery {
+        switch status {
+        case 0: .accepted
+        case 2: .blocked
+        case -2, -5501: .unsupported
+        default: .failed
+        }
     }
 
-    public func controllerTouch(index: UInt8, phase: UInt8, pad: UInt8, finger: UInt32, x: Float, y: Float, pressure: Float) -> Bool {
-        sf_stream_controller_touch(pointer, index, phase, pad, finger, x, y, pressure) == 0
+    public func controllerArrival(index: UInt8, activeMask: UInt16, type: UInt8, buttons: UInt32, capabilities: UInt16) -> ControllerDelivery {
+        Self.controllerDelivery(sf_stream_controller_arrival(pointer, index, activeMask, type, buttons, capabilities))
     }
 
+    public func controllerTouch(index: UInt8, phase: UInt8, pad: UInt8, finger: UInt32, x: Float, y: Float, pressure: Float) -> ControllerDelivery {
+        Self.controllerDelivery(sf_stream_controller_touch(pointer, index, phase, pad, finger, x, y, pressure))
+    }
+
+    @discardableResult
     public func controller(index: UInt8, activeMask: UInt16, buttons: UInt32, leftTrigger: UInt8, rightTrigger: UInt8,
-                           leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) {
-        _ = sf_stream_controller(pointer, index, activeMask, buttons, leftTrigger, rightTrigger, leftX, leftY, rightX, rightY)
+                           leftX: Int16, leftY: Int16, rightX: Int16, rightY: Int16) -> ControllerDelivery {
+        Self.controllerDelivery(sf_stream_controller(pointer, index, activeMask, buttons, leftTrigger, rightTrigger, leftX, leftY, rightX, rightY))
     }
 
     /// Accelerometer in m/s² including gravity; gyroscope in degrees per second.
     @discardableResult
-    public func controllerMotion(index: UInt8, sensor: MotionSensor, x: Float, y: Float, z: Float) -> Bool {
-        sf_stream_controller_motion(pointer, index, sensor.rawValue, x, y, z) == 0
+    public func controllerMotion(index: UInt8, sensor: MotionSensor, x: Float, y: Float, z: Float) -> ControllerDelivery {
+        Self.controllerDelivery(sf_stream_controller_motion(pointer, index, sensor.rawValue, x, y, z))
     }
 
     /// `percent` is 0...100, or nil when unknown.
     @discardableResult
-    public func controllerBattery(index: UInt8, state: ControllerBatteryState, percent: UInt8?) -> Bool {
-        sf_stream_controller_battery(pointer, index, state.rawValue, percent.map { min($0, 100) } ?? 0xFF) == 0
+    public func controllerBattery(index: UInt8, state: ControllerBatteryState, percent: UInt8?) -> ControllerDelivery {
+        Self.controllerDelivery(sf_stream_controller_battery(pointer, index, state.rawValue, percent.map { min($0, 100) } ?? 0xFF))
     }
 
     @discardableResult
-    public func steamControllerAttributes(index: UInt8, _ attributes: SteamControllerAttributes) -> Bool {
+    public func steamControllerAttributes(index: UInt8, _ attributes: SteamControllerAttributes) -> ControllerDelivery {
         var native = attributes.native
-        return sf_stream_controller_steam_attributes(pointer, index, &native) == 0
+        return Self.controllerDelivery(sf_stream_controller_steam_attributes(pointer, index, &native))
     }
 }
 
@@ -500,5 +508,46 @@ public struct VideoTransportStatistics: Sendable {
         reassemblyTime = TimingSummary(raw.reassembly_time)
         frameArrivalSampleCount = raw.frame_arrival_sample_count
         frameArrivalJitterMilliseconds = raw.frame_arrival_sample_count == 0 ? nil : raw.frame_arrival_jitter_us / 1000
+    }
+}
+
+extension StreamTransport {
+    /// Decodes one bridge event (`SF_*` with its three integer arguments and optional message).
+    /// Unknown kinds and out-of-range values decode to nil.
+    static func event(kind: Int32, a: Int32, b: Int32, c: Int32, message: String?) -> TransportEvent? {
+        switch kind {
+        case Int32(SF_STAGE): return .stage(message ?? "Connecting")
+        case Int32(SF_STARTED): return .started
+        case Int32(SF_TERMINATED): return .terminated(a)
+        case Int32(SF_FAILED): return .failed(stage: message ?? "Connection", code: b)
+        case Int32(SF_QUALITY): return .qualityPoor(a != 0)
+        case Int32(SF_HDR): return .hdr(a != 0)
+        case Int32(SF_AUDIO_ERROR): return .audioFailure(a)
+        case Int32(SF_RUMBLE): return .rumble(controller: UInt16(clamping: a), low: UInt16(clamping: b), high: UInt16(clamping: c))
+        case Int32(SF_RUMBLE_TRIGGERS):
+            return .triggerRumble(controller: UInt16(clamping: a), left: UInt16(clamping: b), right: UInt16(clamping: c))
+        case Int32(SF_MOTION_STATE):
+            guard let sensor = MotionSensor(rawValue: UInt8(truncatingIfNeeded: b)), (0...0xFFFF).contains(c) else { return nil }
+            return .motionState(controller: UInt16(clamping: a), type: sensor, rateHz: UInt16(c))
+        case Int32(SF_CONTROLLER_LED):
+            guard (0...0xFFFFFF).contains(b) else { return nil }
+            return .controllerLight(controller: UInt16(clamping: a), red: UInt8(b >> 16), green: UInt8((b >> 8) & 0xFF), blue: UInt8(b & 0xFF))
+        default: return nil
+        }
+    }
+
+    /// Decodes one bridge payload event (a borrowed byte copy). Unknown kinds and lengths
+    /// other than the event's own decode to nil.
+    static func payloadEvent(kind: Int32, controller: Int32, command: Int32, bytes: [UInt8]) -> TransportEvent? {
+        let index = UInt16(clamping: controller), command = UInt8(truncatingIfNeeded: command)
+        switch kind {
+        case Int32(SF_STEAM_HAPTIC): return .steamHaptic(controller: index, report: bytes)
+        case Int32(SF_STEAM_SETTINGS): return .steamSettings(controller: index, command: command, triples: bytes)
+        case Int32(SF_ADAPTIVE_TRIGGERS):
+            guard bytes.count == 22 else { return nil }
+            return .adaptiveTriggers(controller: index, flags: command, leftType: bytes[0], left: Array(bytes[1...10]),
+                                     rightType: bytes[11], right: Array(bytes[12...21]))
+        default: return nil
+        }
     }
 }

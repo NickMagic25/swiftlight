@@ -2,8 +2,55 @@ import XCTest
 import CStreamBridge
 import SwiftlightCore
 @testable import SwiftlightTransport
+import MoonlightControllerCore
 
 final class TransportTests: XCTestCase {
+    // The bridge's controller statuses as the controller library's typed delivery: a full input
+    // queue (LBQ_BOUND_EXCEEDED) is temporary, a denied or unsupported request is not retried,
+    // and anything else (no stream, invalid input) fails.
+    func testBridgeRumbleEventsDecodeWithTheirControllerAndMotors() throws {
+        guard case .rumble(let controller, let low, let high)? = StreamTransport.event(kind: Int32(SF_RUMBLE), a: 2, b: 0x1234, c: 0xFFFF, message: nil)
+        else { return XCTFail("SF_RUMBLE") }
+        XCTAssertEqual([controller, low, high], [2, 0x1234, 0xFFFF])
+        guard case .triggerRumble(let trigger, let left, let right)? = StreamTransport.event(kind: Int32(SF_RUMBLE_TRIGGERS), a: 3, b: 0, c: 0x8000, message: nil)
+        else { return XCTFail("SF_RUMBLE_TRIGGERS") }
+        XCTAssertEqual([trigger, left, right], [3, 0, 0x8000])
+        XCTAssertNil(StreamTransport.event(kind: 9999, a: 0, b: 0, c: 0, message: nil))
+        XCTAssertNil(StreamTransport.event(kind: Int32(SF_MOTION_STATE), a: 0, b: 9, c: 1, message: nil), "unknown sensor")
+    }
+
+    func testBridgeLightAndTriggerEffectsDecodeExactly() throws {
+        guard case .controllerLight(let controller, let red, let green, let blue)? =
+                StreamTransport.event(kind: Int32(SF_CONTROLLER_LED), a: 1, b: 0x1234FE, c: 0, message: nil)
+        else { return XCTFail("SF_CONTROLLER_LED") }
+        XCTAssertEqual(controller, 1); XCTAssertEqual([red, green, blue], [0x12, 0x34, 0xFE])
+        XCTAssertNil(StreamTransport.event(kind: Int32(SF_CONTROLLER_LED), a: 1, b: 0x1000000, c: 0, message: nil))
+        let bytes: [UInt8] = [0x25] + Array(1...10) + [0x21] + Array(11...20)
+        guard case .adaptiveTriggers(let index, let flags, let leftType, let left, let rightType, let right)? =
+                StreamTransport.payloadEvent(kind: Int32(SF_ADAPTIVE_TRIGGERS), controller: 2, command: 0x0C, bytes: bytes)
+        else { return XCTFail("SF_ADAPTIVE_TRIGGERS") }
+        XCTAssertEqual([index], [2]); XCTAssertEqual([flags, leftType, rightType], [0x0C, 0x25, 0x21])
+        XCTAssertEqual(left, Array(1...10)); XCTAssertEqual(right, Array(11...20))
+        XCTAssertNil(StreamTransport.payloadEvent(kind: Int32(SF_ADAPTIVE_TRIGGERS), controller: 2, command: 0x0C, bytes: Array(bytes.dropLast())))
+        XCTAssertNil(StreamTransport.payloadEvent(kind: 9999, controller: 0, command: 0, bytes: []))
+    }
+
+    func testControllerStatusesMapToTypedDelivery() throws {
+        XCTAssertEqual(StreamTransport.controllerDelivery(0), .accepted)
+        XCTAssertEqual(StreamTransport.controllerDelivery(2), .blocked)
+        XCTAssertEqual(StreamTransport.controllerDelivery(-2), .unsupported)
+        XCTAssertEqual(StreamTransport.controllerDelivery(-5501), .unsupported)
+        XCTAssertEqual(StreamTransport.controllerDelivery(-1), .failed)
+        XCTAssertEqual(StreamTransport.controllerDelivery(1), .failed)
+        let transport = try StreamTransport(configuration: TransportConfiguration(address: "localhost", appVersion: "7.1.431.0",
+            rtspURL: nil, serverCodecSupport: 0x100, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000,
+            supportedVideoFormats: 0x100, inputKey: Data(repeating: 1, count: 16), inputKeyID: 1),
+            callbacks: .init(setup: { _ in true }, video: { _ in true }, event: { _ in }))
+        XCTAssertFalse(transport.controller(index: 0, activeMask: 1, buttons: 0, leftTrigger: 0, rightTrigger: 0,
+                                            leftX: 0, leftY: 0, rightX: 0, rightY: 0).isAccepted,
+                       "a transport that is not streaming accepts no controller state")
+    }
+
     func testHEVCAndAV1ProfilesCreateNativeTransportAndRetainDescription() throws {
         let callbacks = TransportCallbacks(setup: { _ in true }, video: { _ in true }, event: { _ in })
         for (format, av1, depth, chroma444): (UInt32, Bool, Int, Bool) in [
