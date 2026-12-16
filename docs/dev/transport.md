@@ -126,6 +126,10 @@ to stderr; inspect its last marker to locate an incomplete child. A marker only
 identifies the stage entered, not a deadlock or its cause. Receipts do not collect
 the process environment. These local logs/receipts are developer artifacts and
 can include checkout paths; they are not sanitized diagnostic exports.
+On failure, the console also receives the last40lines from each owned stdout and
+stderr log, reading at most16KiB per stream. Full side logs remain available;
+successful stages do not echo them. Existing logs refused during setup are never
+included in this failure tail.
 
 Timeout, interruption, setup failure, nonzero child exit, remaining descendants
 or unacknowledged cleanup all return nonzero. The runner first sends TERM, then
@@ -137,6 +141,14 @@ is incomplete, never PASS. If the environment denies group queries or signals,
 the runner attempts bounded direct-child termination/reaping and still reports
 group cleanup as unverified (`cleanup_incomplete`). Prior compatibility result files are preserved inside
 the new run directory; fresh results publish only after the selected run finishes.
+Cleanup receipts distinguish `group_term_sent`/`group_kill_sent` from
+`leader_term_sent`/`leader_kill_sent`; `term_sent`/`kill_sent` mean either scope.
+An accepted group signal remains recorded if a later group query is denied.
+Interrupt handlers record a pending request without raising through child creation
+or receipt writes. Once waiting on an owned child, the loop uses waits of at most
+50ms between request checks, then performs bounded cleanup.
+Receipt replacement uses a unique temporary file and removes only that write's
+temporary; a stale fixed-name temporary cannot prevent the terminal receipt.
 
 For a narrower ordinary diagnostic, use:
 

@@ -87,6 +87,31 @@ class NativeStageRunnerTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.killpg(record["pid"], 0)
 
+    def imported_runner(self):
+        spec = importlib.util.spec_from_file_location("native_stage_boundary_test", RUNNER)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        return runner
+
+    def inert_arguments(self):
+        return argparse.Namespace(
+            record=str(self.record), stage="inert-boundary-test", timeout=5,
+            grace=0.5, source=[], artifact=[],
+            command=[sys.executable, "-c", "import time; time.sleep(30)"],
+        )
+
+    def invoke_with_outer_term_guard(self, runner, args):
+        # If the runner regresses to installing its handler too late, this
+        # sentinel makes that regression fail an assertion rather than kill unittest.
+        escaped = []
+        previous = signal.signal(signal.SIGTERM, lambda signum, _frame: escaped.append(signum))
+        try:
+            code = runner.run(args)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        self.assertEqual(escaped, [], "runner did not own the injected signal")
+        return code
+
     def test_success_keeps_streams_and_content_identities(self):
         artifact = self.work / "artifact.txt"
         child = self.script(
@@ -238,6 +263,228 @@ class NativeStageRunnerTests(unittest.TestCase):
         # while the receipt still refuses to infer descendant cleanup.
         with self.assertRaises(ProcessLookupError):
             os.kill(record["pid"], 0)
+
+    def test_signal_between_real_spawn_and_popen_return_keeps_exact_child_owner(self):
+        runner, spawned = self.imported_runner(), []
+        real_popen = subprocess.Popen
+
+        def spawn_then_interrupt(*args, **kwargs):
+            child = real_popen(*args, **kwargs)
+            spawned.append(child)
+            self.runners.append(child)
+            self.stage_groups.add(child.pid)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return child
+
+        with mock.patch.object(runner.subprocess, "Popen", side_effect=spawn_then_interrupt):
+            code = self.invoke_with_outer_term_guard(runner, self.inert_arguments())
+        record = json.loads(self.record.read_text())
+        self.assertEqual(len(spawned), 1)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "interrupted", record)
+        self.assertEqual(record["signal"], signal.SIGTERM)
+        self.assertEqual(record["pid"], spawned[0].pid)
+        self.assertEqual(record["child_exit"], -signal.SIGTERM)
+        self.assertEqual(spawned[0].poll(), record["child_exit"])
+        self.assert_clean_leader(record)
+
+    def test_signal_during_initial_receipt_write_survives_stale_temporary(self):
+        runner = self.imported_runner()
+        stale = self.record.with_suffix(".tmp")
+        stale.write_bytes(b"preserved interrupted-write evidence\n")
+        real_open = Path.open
+        injected = []
+
+        class InterruptingWrite:
+            def __init__(self, file):
+                self.file = file
+
+            def __enter__(self):
+                self.file.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self.file.__exit__(*args)
+
+            def write(self, text):
+                split = len(text) // 2
+                first = self.file.write(text[:split])
+                injected.append(signal.SIGTERM)
+                os.kill(os.getpid(), signal.SIGTERM)
+                return first + self.file.write(text[split:])
+
+        def open_with_write_signal(path, *args, **kwargs):
+            file = real_open(path, *args, **kwargs)
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if path == self.record and mode == "x":
+                return InterruptingWrite(file)
+            return file
+
+        with mock.patch.object(Path, "open", new=open_with_write_signal), \
+                mock.patch.object(runner.subprocess, "Popen") as spawn:
+            code = self.invoke_with_outer_term_guard(runner, self.inert_arguments())
+            spawn.assert_not_called()
+        record = json.loads(self.record.read_text())
+        self.assertEqual(injected, [signal.SIGTERM])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "interrupted", record)
+        self.assertEqual(record["signal"], signal.SIGTERM)
+        self.assertIsNone(record["child_exit"])
+        self.assertIsNone(record["cleanup"]["leader_reaped"])
+        self.assertIsNone(record["cleanup"]["process_group_gone"])
+        self.assertIn("finished_at", record)
+        self.assertEqual(stale.read_bytes(), b"preserved interrupted-write evidence\n")
+        self.assertEqual(list(self.work.glob(".stage.json.*.tmp")), [])
+
+    def test_signal_during_active_pid_receipt_write_keeps_owner_and_terminal_record(self):
+        runner = self.imported_runner()
+        stale = self.record.with_suffix(".tmp")
+        stale.write_bytes(b"unrelated stale temporary evidence\n")
+        real_temporary = tempfile.NamedTemporaryFile
+        injected_pids, temporary_paths, escaped = [], [], []
+
+        class InterruptingTemporaryWrite:
+            def __init__(self, file):
+                self.file = file
+                temporary_paths.append(Path(file.name))
+
+            def __getattr__(self, name):
+                return getattr(self.file, name)
+
+            def __enter__(self):
+                self.file.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self.file.__exit__(*args)
+
+            def write(self, text):
+                payload = json.loads(text)
+                if payload["outcome"] == "running" and payload.get("pid") and not injected_pids:
+                    injected_pids.append(payload["pid"])
+                    owner.stage_groups.add(payload["pid"])
+                    split = len(text) // 2
+                    first = self.file.write(text[:split])
+                    self.file.flush()
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    return first + self.file.write(text[split:])
+                return self.file.write(text)
+
+        def temporary_with_signal(*args, **kwargs):
+            return InterruptingTemporaryWrite(real_temporary(*args, **kwargs))
+
+        owner = self
+        saved_handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        signal.signal(signal.SIGTERM, lambda signum, _frame: escaped.append(signum))
+        expected_handlers = {sig: signal.getsignal(sig) for sig in saved_handlers}
+        try:
+            with mock.patch.object(runner.tempfile, "NamedTemporaryFile", side_effect=temporary_with_signal):
+                code = runner.run(self.inert_arguments())
+            restored_handlers = {sig: signal.getsignal(sig) for sig in saved_handlers}
+        finally:
+            for sig, handler in saved_handlers.items():
+                signal.signal(sig, handler)
+        record = json.loads(self.record.read_text())
+        self.assertEqual(escaped, [], "runner did not own the active-write signal")
+        self.assertEqual(restored_handlers, expected_handlers)
+        self.assertEqual(injected_pids, [record["pid"]])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "interrupted", record)
+        self.assertEqual(record["signal"], signal.SIGTERM)
+        self.assertEqual(record["child_exit"], -signal.SIGTERM)
+        self.assertIn("finished_at", record)
+        self.assert_clean_leader(record)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(record["pid"], 0)
+        self.assertGreaterEqual(len(temporary_paths), 2)
+        self.assertTrue(all(not path.exists() for path in temporary_paths))
+        self.assertEqual(stale.read_bytes(), b"unrelated stale temporary evidence\n")
+        self.assertEqual(set(self.work.glob("*.tmp")), {stale})
+
+    def test_group_signal_evidence_survives_later_group_query_denial(self):
+        runner, delivered = self.imported_runner(), []
+        real_group_exists, real_killpg = runner.group_exists, os.killpg
+
+        def signal_group(pgid, signum):
+            result = real_killpg(pgid, signum)
+            if signum in (signal.SIGTERM, signal.SIGKILL):
+                delivered.append(signum)
+            return result
+
+        def query_until_signal(pgid):
+            if delivered:
+                raise PermissionError(errno.EPERM, "test-only denial after accepted group signal")
+            return real_group_exists(pgid)
+
+        args = self.inert_arguments()
+        args.timeout = 0.2
+        with mock.patch.object(runner, "group_exists", side_effect=query_until_signal), \
+                mock.patch.object(runner.os, "killpg", side_effect=signal_group):
+            code = runner.run(args)
+        record = json.loads(self.record.read_text())
+        self.stage_groups.add(record["pid"])
+        self.assertEqual(delivered, [signal.SIGTERM])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "cleanup_incomplete", record)
+        self.assertEqual(record["outcome_before_cleanup_failure"], "timeout")
+        self.assertTrue(record["cleanup"]["term_sent"], record)
+        self.assertTrue(record["cleanup"]["group_term_sent"], record)
+        self.assertFalse(record["cleanup"]["group_kill_sent"], record)
+        self.assertTrue(record["cleanup"]["leader_reaped"], record)
+        self.assertFalse(record["cleanup"]["process_group_gone"], record)
+        self.assertEqual(record["cleanup"]["error_type"], "PermissionError")
+        self.assertEqual(record["cleanup"]["error_errno"], errno.EPERM)
+        self.assertEqual(record["child_exit"], -signal.SIGTERM)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(record["pid"], 0)
+
+    def test_failure_console_keeps_last_lines_from_both_complete_side_logs(self):
+        child = self.script(
+            "import sys\n"
+            "print('OMITTED-STDOUT-HEAD')\n"
+            "print('OMITTED-STDERR-HEAD', file=sys.stderr)\n"
+            "for index in range(160):\n"
+            "    print(f'OUT-LINE-{index:03d}-' + 'x' * 200)\n"
+            "    print(f'ERR-LINE-{index:03d}-' + 'y' * 200, file=sys.stderr)\n"
+            "print('STDOUT-FINAL-LINE')\n"
+            "print('STDERR-FINAL-LINE', file=sys.stderr)\n"
+            "raise SystemExit(7)\n")
+        code, record, stdout, stderr = self.finish(self.start([sys.executable, child]))
+        console = stdout + stderr
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "failed")
+        for prefix, ending, omitted in (("OUT-LINE-", "STDOUT-FINAL-LINE", "OMITTED-STDOUT-HEAD"),
+                                         ("ERR-LINE-", "STDERR-FINAL-LINE", "OMITTED-STDERR-HEAD")):
+            self.assertIn(prefix + "159-", console)
+            self.assertIn(ending, console)
+            self.assertNotIn(prefix + "000-", console)
+            self.assertNotIn(omitted, console)
+            self.assertLessEqual(sum(line.startswith(prefix) for line in console.splitlines()), 40)
+        self.assertLessEqual(len(console.encode()), 2 * 16384 + 4096)
+        for suffix, field in ((".stdout.log", "stdout_sha256"), (".stderr.log", "stderr_sha256")):
+            contents = self.record.with_suffix(suffix).read_bytes()
+            self.assertGreater(len(contents), 16384)
+            self.assertEqual(record[field], hashlib.sha256(contents).hexdigest())
+
+    def test_failure_console_bounds_even_single_oversized_lines(self):
+        child = self.script(
+            "import sys\n"
+            "print('OMITTED-OUT-START-' + 'O' * 200000 + '-OUT-END')\n"
+            "print('OMITTED-ERR-START-' + 'E' * 200000 + '-ERR-END', file=sys.stderr)\n"
+            "raise SystemExit(8)\n")
+        code, record, stdout, stderr = self.finish(self.start([sys.executable, child]))
+        console = stdout + stderr
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "failed")
+        self.assertIn("-OUT-END", console)
+        self.assertIn("-ERR-END", console)
+        self.assertNotIn("OMITTED-OUT-START-", console)
+        self.assertNotIn("OMITTED-ERR-START-", console)
+        self.assertLessEqual(len(console.encode()), 2 * 16384 + 4096)
+        for suffix, field in ((".stdout.log", "stdout_sha256"), (".stderr.log", "stderr_sha256")):
+            contents = self.record.with_suffix(suffix).read_bytes()
+            self.assertGreater(len(contents), 200000)
+            self.assertEqual(record[field], hashlib.sha256(contents).hexdigest())
 
     def test_existing_receipt_is_not_overwritten_or_executed(self):
         original = b'{"preserved": "prior result"}\n'

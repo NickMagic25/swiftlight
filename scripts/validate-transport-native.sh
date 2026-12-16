@@ -2,11 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scope=full
-main_args=()
 result_name=results.json
 if [[ "${1:-}" == --local-only && $# == 1 ]]; then
  scope=local-only
- main_args=(--local-only)
  result_name=local-only-results.json
  if [[ "${SWIFTLIGHT_AUDIO_SMOKE:-0}" != 0 ]]; then
   echo '--local-only excludes audio-device smoke; unset SWIFTLIGHT_AUDIO_SMOKE.' >&2
@@ -55,7 +53,11 @@ stage main-compile "$run_dir/validate" xcrun clang -std=gnu11 -fblocks -g -O1 -f
  "${files[@]}" Tests/NativeTransport/main.c .build/dependencies/lib/libcrypto.a \
  .build/dependencies/lib/libopus.a -framework AudioToolbox -framework CoreAudio -framework CoreMedia -framework AVFoundation -framework Foundation \
  -o "$run_dir/validate"
-stage main-run "$run_dir/validate" "$run_dir/validate" "${main_args[@]}"
+if [[ "$scope" == local-only ]]; then
+ stage main-run "$run_dir/validate" "$run_dir/validate" --local-only
+else
+ stage main-run "$run_dir/validate" "$run_dir/validate"
+fi
 if [[ "$scope" == local-only ]]; then
  cp "$run_dir/main-run.stdout.log" ".build/native-transport-tests/$result_name"
  printf '{"status":"PASS","scope":"local-only","connection_route_probe_network_audio_suites":"not_run"}\n' > "$run_dir/complete.json"

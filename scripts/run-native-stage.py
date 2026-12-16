@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -55,9 +56,14 @@ def wait_for_group(process, seconds):
         time.sleep(0.02)
 
 
-def cleanup(process, grace):
-    result = {"term_sent": False, "kill_sent": False,
-              "leader_reaped": False, "process_group_gone": False}
+def cleanup_state():
+    return {"term_sent": False, "kill_sent": False,
+            "group_term_sent": False, "group_kill_sent": False,
+            "leader_term_sent": False, "leader_kill_sent": False,
+            "leader_reaped": False, "process_group_gone": False}
+
+
+def cleanup(process, grace, result):
     for signum, key in ((signal.SIGTERM, "term_sent"), (signal.SIGKILL, "kill_sent")):
         process.poll()
         if not group_exists(process.pid):
@@ -65,6 +71,7 @@ def cleanup(process, grace):
         try:
             os.killpg(process.pid, signum)
             result[key] = True
+            result["group_" + key] = True
         except ProcessLookupError:
             break
         if wait_for_group(process, grace):
@@ -75,19 +82,19 @@ def cleanup(process, grace):
     return result
 
 
-def cleanup_leader_after_error(process, grace, error):
+def cleanup_leader_after_error(process, grace, error, result):
     # A sandbox may deny group queries/signals. Still bound/reap the direct child
     # where permitted, but never claim this establishes descendant cleanup.
-    result = {"error_type": type(error).__name__, "error_errno": error.errno,
-              "term_sent": False, "kill_sent": False,
-              "leader_reaped": False, "process_group_gone": False}
+    result.update(error_type=type(error).__name__, error_errno=error.errno,
+                  process_group_gone=False)
     for signum, key in ((signal.SIGTERM, "leader_term_sent"), (signal.SIGKILL, "leader_kill_sent")):
         try:
             process.poll()
             if process.returncode is not None:
                 break
-            process.send_signal(signum)
+            os.kill(process.pid, signum)
             result[key] = True
+            result[key.removeprefix("leader_")] = True
             process.wait(timeout=grace)
             break
         except subprocess.TimeoutExpired:
@@ -100,20 +107,35 @@ def cleanup_leader_after_error(process, grace, error):
     return result
 
 
-class Interrupted(Exception):
-    def __init__(self, signum):
-        self.signum = signum
-
-
-def interrupted(signum, _frame):
-    raise Interrupted(signum)
-
-
 def update_record(path, record):
-    temporary = path.with_suffix(".tmp")
-    with temporary.open("x") as output:
-        output.write(json.dumps(record, indent=2) + "\n")
-    temporary.replace(path)
+    # A prior interrupted write cannot reserve this invocation's temporary name.
+    # Only this write's temporary is removed, including on a partial-write error.
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent,
+                                         prefix="." + path.name + ".", suffix=".tmp",
+                                         delete=False) as output:
+            temporary = Path(output.name)
+            output.write(json.dumps(record, indent=2) + "\n")
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def failure_tail(path, stream):
+    # Keep assertion/compiler diagnostics in CI without dumping the environment
+    # or unbounded child output. Side logs retain the complete owned stream.
+    try:
+        with path.open("rb") as source:
+            source.seek(0, os.SEEK_END)
+            source.seek(max(0, source.tell() - 16384))
+            lines = source.read(16384).decode("utf-8", errors="replace").splitlines()[-40:]
+        if lines:
+            print(f"native stage failure {stream} tail (max16384 bytes/40lines):", file=sys.stderr)
+            print("\n".join(lines), file=sys.stderr, flush=True)
+    except OSError:
+        print(f"native stage failure {stream} log unavailable", file=sys.stderr)
 
 
 def run(args):
@@ -132,29 +154,51 @@ def run(args):
         "executable_sha256": digest(executable) if executable else None,
         "source_sha256": {path: digest(path) for path in args.source},
     }
-    # Refuse overwrite, including logs; an old PASS must not become this run's result.
-    with record_path.open("x") as initial:
-        initial.write(json.dumps(record, indent=2) + "\n")
     started = time.monotonic()
     process = None
-    print(f"native stage {args.stage}: started; receipt {record_path}", file=sys.stderr, flush=True)
-    previous_handlers = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGINT, signal.SIGTERM)}
+    record_owned = False
+    owned_logs = set()
+    pending_signal = None
+
+    def note_interruption(signum, _frame):
+        # Never raise between Popen's fork and assignment of its returned owner,
+        # or in the middle of an atomic receipt write. The wait loop observes it.
+        nonlocal pending_signal
+        if pending_signal is None:
+            pending_signal = signum
+
+    previous_handlers = {sig: signal.signal(sig, note_interruption) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        with stdout_path.open("xb") as output, stderr_path.open("xb") as errors:
-            process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
-                                       stdout=output, stderr=errors, start_new_session=True)
-            record["pid"] = process.pid
-            update_record(record_path, record)
-            try:
-                process.wait(timeout=args.timeout)
-                record["outcome"] = "passed" if process.returncode == 0 else "failed"
-                if group_exists(process.pid):
-                    record["outcome"] = "descendants_remaining"
-            except subprocess.TimeoutExpired:
-                record["outcome"] = "timeout"
-    except Interrupted as error:
-        record["outcome"] = "interrupted"
-        record["signal"] = error.signum
+        # Refuse overwrite, including logs; an old PASS must not become this run's result.
+        with record_path.open("x") as initial:
+            record_owned = True
+            initial.write(json.dumps(record, indent=2) + "\n")
+        print(f"native stage {args.stage}: started; receipt {record_path}", file=sys.stderr, flush=True)
+        if pending_signal is None:
+            with stdout_path.open("xb") as output:
+                owned_logs.add(stdout_path)
+                with stderr_path.open("xb") as errors:
+                    owned_logs.add(stderr_path)
+                    process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                                               stdout=output, stderr=errors, start_new_session=True)
+                    record["pid"] = process.pid
+                    update_record(record_path, record)
+                    while True:
+                        if pending_signal is not None:
+                            record["outcome"] = "interrupted"
+                            break
+                        remaining = args.timeout - (time.monotonic() - started)
+                        if remaining <= 0:
+                            record["outcome"] = "timeout"
+                            break
+                        try:
+                            process.wait(timeout=min(0.05, remaining))
+                        except subprocess.TimeoutExpired:
+                            continue
+                        record["outcome"] = "passed" if process.returncode == 0 else "failed"
+                        if group_exists(process.pid):
+                            record["outcome"] = "descendants_remaining"
+                        break
     except OSError as error:
         record["outcome"] = "setup_failed" if process is None else "runner_failed"
         record["error_type"] = type(error).__name__
@@ -163,30 +207,41 @@ def run(args):
         for sig in previous_handlers:
             signal.signal(sig, signal.SIG_IGN)
         try:
-            record["cleanup"] = cleanup(process, args.grace) if process else {
-                "term_sent": False, "kill_sent": False,
-                "leader_reaped": None, "process_group_gone": None,
-            }
-        except OSError as error:
-            record["cleanup"] = cleanup_leader_after_error(process, args.grace, error)
-        if process:
-            record["child_exit"] = process.returncode
-        cleanup_ok = process is None or (record["cleanup"].get("leader_reaped") and
-                                         record["cleanup"].get("process_group_gone"))
-        if not cleanup_ok:
-            record["outcome_before_cleanup_failure"] = record["outcome"]
-            record["outcome"] = "cleanup_incomplete"
-        record["runner_exit"] = 0 if record["outcome"] == "passed" and cleanup_ok else 1
-        record["finished_at"] = utc_now()
-        record["elapsed_seconds"] = time.monotonic() - started
-        record["stdout_sha256"] = digest(stdout_path)
-        record["stderr_sha256"] = digest(stderr_path)
-        record["artifact_sha256"] = {path: digest(path) for path in args.artifact}
-        update_record(record_path, record)
-        for sig, handler in previous_handlers.items():
-            signal.signal(sig, handler)
+            if pending_signal is not None:
+                record["signal"] = pending_signal
+                if record["outcome"] != "timeout":
+                    record["outcome"] = "interrupted"
+            record["cleanup"] = cleanup_state()
+            if process:
+                try:
+                    cleanup(process, args.grace, record["cleanup"])
+                except OSError as error:
+                    cleanup_leader_after_error(process, args.grace, error, record["cleanup"])
+                record["child_exit"] = process.returncode
+            else:
+                record["cleanup"].update(leader_reaped=None, process_group_gone=None)
+            cleanup_ok = process is None or (record["cleanup"].get("leader_reaped") and
+                                             record["cleanup"].get("process_group_gone"))
+            if not cleanup_ok:
+                record["outcome_before_cleanup_failure"] = record["outcome"]
+                record["outcome"] = "cleanup_incomplete"
+            record["runner_exit"] = 0 if record["outcome"] == "passed" and cleanup_ok else 1
+            record["finished_at"] = utc_now()
+            record["elapsed_seconds"] = time.monotonic() - started
+            record["stdout_sha256"] = digest(stdout_path) if stdout_path in owned_logs else None
+            record["stderr_sha256"] = digest(stderr_path) if stderr_path in owned_logs else None
+            record["artifact_sha256"] = {path: digest(path) for path in args.artifact}
+            if record_owned:
+                update_record(record_path, record)
+        finally:
+            for sig, handler in previous_handlers.items():
+                signal.signal(sig, handler)
     print(f"native stage {args.stage}: {record['outcome']}; child exit {record['child_exit']}; "
           f"group gone {record['cleanup'].get('process_group_gone')}", file=sys.stderr, flush=True)
+    if record["runner_exit"] != 0:
+        for path, stream in ((stderr_path, "stderr"), (stdout_path, "stdout")):
+            if path in owned_logs:
+                failure_tail(path, stream)
     return record["runner_exit"]
 
 
