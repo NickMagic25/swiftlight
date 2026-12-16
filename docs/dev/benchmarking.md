@@ -2,6 +2,10 @@
 
 Keep current measurements separate from dated reports, including the [September PyroWave investigation](pyrowave-decoder-latency-2026-09-30.md). Those reports describe the source revision, route and workload they recorded. No offscreen decode result establishes end-to-end latency, Game Mode, wireless behavior or a 30-minute stream.
 
+The [December 16 controlled source comparison](pyrowave-overhead-study-2026-12-16.md)
+records a predeclared optimized ABBA campaign, its reproducible baseline and
+descriptive results. It establishes no causal, equivalence or named-target verdict.
+
 ## Offline gates
 
 Run `scripts/validate-offline.sh` for deterministic correctness. Run `.build/debug/swiftlight-replay --fixture fixtures/hevc-sdr8/manifest.json --mode paced --output artifacts/hevc-paced.json` for a synthetic arrival-paced offscreen workload. Replace fixture for HEVC10/AV1 variants. The short 128×72 fixtures prove integration/color/accounting; they are not a 4K60 workload or sufficient performance sample.
