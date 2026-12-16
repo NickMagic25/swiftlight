@@ -50,8 +50,9 @@ public enum DualSenseHID {
         /// weapon (0x25) and vibration (0x26). The block holds no finer value than its fields:
         /// each nonzero strength or amplitude becomes the nearest of its eight levels (at least
         /// the first), a position the nearest of its ten zones and a frequency the nearest byte.
-        /// Nil for a value outside 0...1, a zone count other than ten, or a weapon whose zones
-        /// the block cannot hold (start 2...7, end after it and at most 8).
+        /// A weapon of strength 0 is off, as Apple's weapon effect defines it. Nil for a value
+        /// outside 0...1, a zone count other than ten, or a weapon whose zones the block cannot
+        /// hold (start 2...7, end after it and at most 8).
         public init?(_ effect: AdaptiveTriggerEffect) {
             let unit: (Float) -> Bool = { $0.isFinite && (0...1).contains($0) }
             func level(_ value: Float) -> UInt32 { max(1, min(8, UInt32((value * 8).rounded()))) }
@@ -78,6 +79,7 @@ public enum DualSenseHID {
                 self.init(mode: 0x26, parameters: parameters)
             case .weapon(let start, let end, let strength):
                 guard unit(start), unit(end), unit(strength) else { return nil }
+                if strength == 0 { self = .off; return }
                 let first = Int((start * 9).rounded()), last = Int((end * 9).rounded())
                 guard (2...7).contains(first), first < last, last <= 8 else { return nil }
                 let mask = UInt16(1) << first | UInt16(1) << last
@@ -184,13 +186,13 @@ public enum DualSenseHID {
     }
 
     /// A complete frame (report ID first) from an input callback's report ID and buffer, which
-    /// may or may not begin with the ID: the extended reports' complete lengths (64 for USB
-    /// 0x01, 78 for Bluetooth 0x31) decide, so a payload byte equal to the ID is never mistaken
-    /// for it.
+    /// may or may not begin with the ID: the known complete lengths (64 for USB 0x01 and 78 for
+    /// Bluetooth's simple 0x01; 78 for Bluetooth 0x31) decide, so a payload byte equal to the ID
+    /// is never mistaken for it.
     public static func frame(reportID: UInt32, _ bytes: [UInt8]) -> [UInt8] {
         let id = UInt8(truncatingIfNeeded: reportID)
-        let complete = id == 0x31 ? 78 : id == 0x01 ? 64 : nil
-        if let complete, bytes.count == complete - 1 { return [id] + bytes }
+        let complete: Set<Int> = id == 0x31 ? [78] : id == 0x01 ? [64, 78] : []
+        if complete.contains(bytes.count + 1) { return [id] + bytes }
         if bytes.first == id { return bytes }
         return [id] + bytes
     }

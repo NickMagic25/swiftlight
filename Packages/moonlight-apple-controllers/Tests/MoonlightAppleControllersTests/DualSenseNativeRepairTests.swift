@@ -81,6 +81,33 @@ import MoonlightControllerCore
         session.end()
     }
 
+    /// The arrival call is client code: a finger that lands while it runs is down when the
+    /// arrival is accepted, so it is held, not begun, when its delivery arrives afterwards.
+    @Test func aFingerPublishedWhileTheArrivalRunsIsHeldAtAcceptance() {
+        let view = DualSenseView(touchSurfaces: false), link = NumberedDualSenseLink(), sink = RecordingSink()
+        link.publish([:])
+        sink.onArrival = { link.publish([0: .init(x: 0.5, y: 0.5)]) }
+        let session = manager(view, link).begin(sink: sink)
+        #expect(sink.arrivals.count == 1)
+        link.flush()
+        #expect(sink.touches.isEmpty, "down at acceptance: held")
+        link.publish([:]); link.publish([1: .init(x: 0.25, y: 0.75)]); link.flush()
+        #expect(sink.touches.map(\.touch) == [began(1, 0.25, 0.75)])
+        session.end()
+    }
+
+    @Test func aTypedWeaponOfStrengthZeroTurnsTheNativeTriggerOff() {
+        let view = DualSenseView(touchSurfaces: false), link = FakeDualSenseLink()
+        let lab = OutputRecorder(lit: [], triggered: [view])
+        let session = manager(view, link, lab: lab).begin(sink: RecordingSink())
+        let zero = AdaptiveTriggerEffect.weapon(start: 3.0 / 9, end: 6.0 / 9, strength: 0)
+        #expect(session.feedback(slot: 0, .adaptiveTriggers(left: nil, right: zero)) == .accepted(.nativeDualSense))
+        #expect(link.writes == [.init(left: nil, right: .off)])
+        #expect(lab.triggerLog.isEmpty)
+        session.end()
+        #expect(link.log == ["write - 05", "close"], "off engaged nothing, so nothing more is written")
+    }
+
     @Test func publicationsAreNumberedInOrderOnlyWhenTheContactsChange() {
         let publisher = DualSenseTouchPublisher()
         let absent = DualSenseHID.TouchRecord(present: false, trackingID: 0, x: 0, y: 0)

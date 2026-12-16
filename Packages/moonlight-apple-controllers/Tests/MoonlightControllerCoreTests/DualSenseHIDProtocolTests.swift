@@ -223,4 +223,24 @@ struct DualSenseHIDProtocolTests {
         #expect(DualSenseHID.touchRecords(DualSenseHID.frame(reportID: 0x01, [UInt8](repeating: 0, count: 77))) == nil)
         #expect(DualSenseHID.touchRecords([UInt8(0x01)] + [UInt8](repeating: 0x80, count: 63)) != nil, "USB's 64 still decodes")
     }
+
+    /// Apple's weapon effect is off at strength 0; the block says so, never its first level.
+    @Test func aWeaponOfStrengthZeroIsOff() throws {
+        #expect(DualSenseHID.TriggerProgram(.weapon(start: 3.0 / 9, end: 6.0 / 9, strength: 0)) == .off)
+        let half = try #require(DualSenseHID.TriggerProgram(.weapon(start: 3.0 / 9, end: 6.0 / 9, strength: 0.5)))
+        #expect(half.bytes == [0x25, 0x48, 0x00, 0x03, 0, 0, 0, 0, 0, 0, 0])
+        #expect(DualSenseHID.TriggerProgram(.weapon(start: 3.0 / 9, end: 6.0 / 9, strength: -0.1)) == nil, "outside 0...1")
+        #expect(DualSenseHID.TriggerProgram(.weapon(start: 3.0 / 9, end: 6.0 / 9, strength: .nan)) == nil)
+    }
+
+    /// A 77-byte buffer under report 0x01 is the simple report's payload without its ID, even
+    /// when its first byte happens to equal the ID.
+    @Test func aPayloadOnlySimpleReportIsNotReadAsAnIDLeadingFrame() {
+        let payload = [UInt8(0x01)] + [UInt8](repeating: 0, count: 76)
+        #expect(DualSenseHID.frame(reportID: 0x01, payload).count == 78)
+        #expect(DualSenseHID.touchRecords(DualSenseHID.frame(reportID: 0x01, payload)) == nil)
+        let usb = [UInt8(0x01)] + [UInt8](repeating: 0x80, count: 63)
+        #expect(DualSenseHID.frame(reportID: 0x01, usb) == usb, "a complete USB frame keeps its ID")
+        #expect(DualSenseHID.frame(reportID: 0x01, Array(usb.dropFirst())) == usb, "a USB payload gains it")
+    }
 }

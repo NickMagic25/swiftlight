@@ -1056,7 +1056,10 @@ import MoonlightControllerCore
                 var admission = ControllerInputState.Admission(held: held)
                 lastAdmitted[index] = admission.admit(held)
                 streamAdmission[index] = admission
-                let contacts = touchContacts(index, pad)
+                // The arrival call is client code: the link may have published meanwhile.
+                // Its current snapshot is the baseline, and earlier deliveries still queued
+                // are part of it.
+                let contacts = startNativeTouchEpoch(index) ?? touchContacts(index, pad)
                 var touches = TouchSurface.Admission(held: contacts)
                 latestTouch[index] = touches.admit(contacts)
                 touchAdmission[index] = touches
