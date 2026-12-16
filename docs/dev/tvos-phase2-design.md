@@ -91,7 +91,7 @@ Settings is a pushed list of sections. Each section opens the shared controls fr
   - Steps for HEVC and AV1: 5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150 Mbps (the shared 1–150 range).
   - Steps for PyroWave: the same steps plus 200, 300, 400, 500, 600, 800, 1000 Mbps (the shared slider range).
   - **A saved value that is not a step** (from an earlier manual entry, or a value synced from defaults) is shown as an extra "Custom: *N* Mbps" row selected at the top of the Picker, and is kept unchanged until the person picks a step. It is never rounded silently.
-  - **Manual PyroWave values above 1000 Mbps** (the shared footer allows up to 10000) stay reachable through a "Custom value…" row that opens the shared numeric field. Values outside the range that `StreamSettings` validates are rejected with the existing message.
+  - **"Custom value…" is the last row for every codec.** It opens the shared numeric field, so any value the shared settings accept stays reachable on tvOS: 1–4 Mbps and other off-step values for HEVC and AV1, and PyroWave values above 1000 Mbps (the shared footer allows up to 10000). Values outside the range that `StreamSettings` validates are rejected with the existing message.
 - **Mac-only and touch-only controls:** they stay excluded, as they are today.
 - **New TV-only section, "Remote and Controllers":**
   - Remote pointer: Off, Low, Medium (default), High.
@@ -309,7 +309,7 @@ Decision for Phase 2:
 
 | Responsibility | Today | Phase 2 proposal |
 | --- | --- | --- |
-| Host list, selection, pairing, refresh, launch preparation, remote actions | `MobileClientModel` (`Sources/mobile`, Foundation and Combine, no UIKit, `#if os(iOS)`) | Move to `Sources/shared/SwiftlightApp` as a shared client model compiled for iOS and tvOS, **with no behavior change**. No test references it today, so step 1 first adds characterization tests (section 13). Mobile keeps its views. |
+| Host list, selection, pairing, refresh, launch preparation, remote actions | `MobileClientModel` (`Sources/mobile`, Foundation and Combine, no UIKit, `#if os(iOS)`) | Move to `Sources/shared/SwiftlightApp` as a shared client model compiled for iOS and tvOS, **with no behavior change**. No test references it today, so step 1 first adds a test host, behavior-neutral seams and characterization tests (section 13). Mobile keeps its views. |
 | Settings controls | `StreamSettingsSections` (shared) | Reuse; add the tvOS bitrate Picker branch and a TV-only "Remote and Controllers" section in `Sources/tv` |
 | Remote action text | `RemoteApplicationAction` (shared) | Reuse unchanged |
 | Library grid | `AppLibraryGrid` (shared) | Reuse the data and actions; add a tvOS cover style using the system focus effect; drop `onHover` (already excluded) |
@@ -324,18 +324,38 @@ Decision for Phase 2:
 
 Each step is a reviewable change that builds the tvOS, iOS and Mac destinations and keeps existing tests passing.
 
-1. **Characterize, then share the client model.** No test references `MobileClientModel` today, so there is nothing yet to show "no behavior change". First add characterization tests, against the current iOS model and with the existing scripted-reply host fixtures and an in-memory store, covering:
+1. **Make the client model testable, characterize it, then share it.** No test references `MobileClientModel` today, and none can yet:
+   - **No unit-test target compiles it.** It is `#if os(iOS)` app source; the SwiftPM `SwiftlightApp` target excludes `Sources/mobile` and builds only for macOS (`Package.swift:96-102`), and the Xcode project's only test target, `SwiftlightUITests`, is a UI-test bundle that drives a separate app process.
+   - **It has no seams.** `init()` takes no parameters (`MobileClientModel.swift:43`), always creates its own `SavedHostStore()` (`:31`), which writes the real Application Support file, and creates `HostClient(address:…)` with the default identity store and network transport (`:98`, `:105`, `:119`). It also reads `UserDefaults.standard` and starts Bonjour discovery.
+
+   Step 1 therefore has three sub-steps, each reviewed separately:
+
+   **1a. Test host.** Add an iOS unit-test bundle, `SwiftlightMobileTests`, to `Swiftlight.xcodeproj`, hosted by the `Swiftlight` app on the iOS Simulator and built in Debug, where testability is on. Its tests use `@testable import Swiftlight` for the app module and `@testable import MoonlightGameStreamHost` for the package's internal `HostClient(address:hostID:identityStore:transport:)` initializer and scripted transport. That is the same route the Mac tests already use (`Tests/SwiftlightAppTests/RemoteSessionTests.swift:3-4`, `:285`), so the reusable host package needs no public API change. The target adds no app source and changes no shipping behavior.
+   - *Why not the UI-test target with an in-app fixture mode:* that would put fixture-selection code into the shipping app, drive every check through the UI in a separate process, and inherit the intermittent text-field automation problem in issue #29. A hosted unit-test bundle keeps fixtures out of the app and tests the model directly.
+   - Check: the new target builds and runs an empty test on the iOS Simulator; the app's Mac, iOS and tvOS builds and the existing UI tests are unchanged.
+
+   **1b. Behavior-neutral seams.** Mirror the desktop model's existing seams (`ClientModel(startServices:pollingInterval:)`, `Sources/desktop/ClientModel.swift:73`, and its injected `hostClient`, `:132`) in `MobileClientModel`, with defaults that reproduce today's behavior exactly:
+   - `startServices: Bool = true`. When false, it does not start Bonjour discovery or read saved settings, matching the desktop flag.
+   - `defaults: UserDefaults = .standard` for the three settings keys.
+   - `hostStore:` the section 10 persistence protocol, defaulting to the file wrapper around `SavedHostStore()`.
+   - `makeClient: (HostAddress, String?) -> HostClient`, defaulting to `HostClient(address:hostID:)`. It replaces the three direct constructions.
+   - Review this as a **pure refactor**: the default-argument path must construct the same objects in the same order, and call sites (`MobileContentView`, `SwiftlightApp`) are unchanged. Checks: iOS Simulator and device Debug builds; the existing iPhone and iPad UI suites at their current pass/fail state, with issue #29 failures recorded as before, not newly fixed or newly broken; plus one unit test that the default initializer still uses `UserDefaults.standard` and the file store location.
+
+   **1c. Characterization tests.** In `SwiftlightMobileTests`, with `startServices: false`, an in-memory store, a scratch `UserDefaults` suite, an in-memory identity store and scripted host transports. Cover:
    - host selection and the per-host status/app refresh, including a refresh racing a selection change;
    - add-by-address success and failure messages;
    - pairing begin, cancel and failure, and the PIN being cleared on cancel;
    - launch preparation, its cancellation and the running-application conflict path;
    - the remote quit/switch action requiring confirmation and its host/generation checks;
    - foreground/streaming flags gating refresh and artwork loading.
-   Then move the logic to shared code behind the persistence protocol (section 10) and run the same tests unchanged on iOS, plus compile for tvOS. The diff is reviewed as a move.
+   These must pass against the current iOS model before any move.
+
+   **1d. Share the model.** Move the logic to `Sources/shared/SwiftlightApp` behind the same seams. Run the 1c tests unchanged on iOS and compile for tvOS. Review the diff as a move.
+
 2. **TV storage adapter.** `TVSavedHostStore` and the file wrapper (section 10); Keychain identity unchanged. Tests: a shared contract test run against both implementations (round-trip, upsert replacing by id and by address, name sort, remove, empty load); relaunch on the tvOS simulator.
 3. **Computers, Add Computer and Pairing screens.** Focus sections, initial focus and restoration (section 6), tile states, address entry, PIN modal. Tests: tvOS simulator UI tests driving focus with remote presses; pairing against the existing fake-host fixtures where possible.
 4. **Library and actions.** Cover grid with system focus, Running badge, actions menu, Switch/Quit confirmations with Cancel focused. Tests: UI tests for focus restoration and that Quit needs confirmation.
-5. **Settings.** Pushed sections, immediate save, tvOS bitrate Picker with Custom row (section 5.5), Remote and Controllers section; Settings reachable by focus; the Menu shortcut only if A1 allows it. Tests: settings round-trip, defaults (pointer Medium, hint On), an off-step saved bitrate shown as Custom and preserved.
+5. **Settings.** Pushed sections, immediate save, tvOS bitrate Picker with Custom row (section 5.5), Remote and Controllers section; Settings reachable by focus; the Menu shortcut only if A1 allows it. Tests: settings round-trip, defaults (pointer Medium, hint On), an off-step saved bitrate shown as Custom and preserved, and a 1–4 Mbps HEVC value and a PyroWave value above 1000 Mbps both reachable through Custom value….
 6. **Stream surface, controller routing, overlay notices and the stream menu.** `GCEventViewController` routing, View+Menu hold, Back to menu, held-input release on every transition, Disconnect and confirmed Quit, bounded post-error status check before Reconnect, and the new transient-notice overlay content. Tests: unit tests for the hold recogniser, release ordering and the status-check timeout; notice content hidden by default with no rasterization while hidden, coexisting with statistics, announced to VoiceOver; simulator runs of menu open/close; **first live stream on a physical Apple TV**, with frame-to-display latency compared with notices hidden and visible.
 7. **Remote pointer.** Relative pointer, sensitivity, movement-gated drag lock with its timeouts, dead zone, fresh-touch rule. Tests: unit tests on the delta/gesture state machine, including that a held press without movement never latches; physical remote tuning.
 8. **Assets and polish.** Layered app icon, static Top Shelf image, one-time hint, VoiceOver stream element. Tests: asset catalog validation; VoiceOver pass on hardware.
@@ -345,7 +365,7 @@ Each step is a reviewable change that builds the tvOS, iOS and Mac destinations 
 
 | Area | Design / source review | Unit / package | tvOS simulator | Physical Apple TV | Real controller / remote / display |
 | --- | --- | --- | --- | --- | --- |
-| Shared model move has no behavior change | Diff review | Existing model tests | Builds | — | — |
+| Shared model move has no behavior change | 1a target and 1b seams reviewed as no-behavior-change; 1d reviewed as a move | Step 1c characterization tests in `SwiftlightMobileTests`, passing before and after the move | Builds; existing UI suites unchanged | — | — |
 | Saved computers survive relaunch | Section 10 | Store round-trip | Relaunch test | Survives restart and low-storage purge where testable | — |
 | Focus order, initial focus, restoration | Mockups 1–13 | — | Remote-press UI tests | Check at viewing distance | Controller and both remote generations |
 | Pairing with PIN shown on TV | Flow 5.3 | Existing pairing tests | Against fixtures | Pair with a real Sunshine/Apollo host | — |
@@ -363,7 +383,7 @@ No row may be reported as accepted from a column to its left. A simulator pass i
 
 Assumptions to confirm on hardware (*Unverified* in Apple's current documents):
 
-- A1. With `controllerUserInteractionEnabled = true`, a controller's B and Menu behave as Back and Settings in SwiftUI screens, and with `false` neither reaches the responder chain. Also whether a controller's Menu press can be told apart from B as a distinct `.menu` press, which decides the optional Menu → Settings shortcut (section 7.2).
+- A1. Hypothesis to test: with `controllerUserInteractionEnabled = true`, a controller's B arrives in SwiftUI screens as the system Back command, and with `false` neither B nor Menu reaches the responder chain. Unknown: whether a controller's Menu press arrives as a distinct `.menu` press that the app can tell apart from B, or only as the system Back command. That answer decides whether the optional Menu → Settings shortcut exists (section 7.2); Settings is reachable by focus either way.
 - A2. The Home/TV button is never delivered to the app.
 - A3. Every supported controller exposes View and Menu separately on tvOS.
 - A4. Whether the second-generation clickpad reports movement while pressed (affects whether drag lock is needed).
@@ -373,7 +393,7 @@ Assumptions to confirm on hardware (*Unverified* in Apple's current documents):
 
 Risks:
 
-- R1. Moving `MobileClientModel` to shared code touches the mobile app, and no test covers it today. Mitigation: the characterization tests of step 1 land and pass on the current iOS model before the move, and run unchanged after it, before any TV screen uses the shared model.
+- R1. Moving `MobileClientModel` to shared code touches the mobile app, and no test covers it today. Mitigation: the test host (1a) and behavior-neutral seams (1b) are reviewed as no-behavior-change changes, and the characterization tests (1c) land and pass on the current iOS model before the move, and run unchanged after it, before any TV screen uses the shared model.
 - R2. Main-run-loop presentation on Apple TV is unprofiled; the existing rule that frame pacing must be measured before latency claims applies.
 - R3. Codec and HDR support may differ by Apple TV model; first streams should use the most conservative settings (HEVC 8-bit SDR at the TV's output mode) before trying others.
 - R4. Pointer sensitivity cannot be tuned without a real remote.
