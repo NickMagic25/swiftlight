@@ -75,7 +75,8 @@ struct StreamConnectionPreparation: Sendable, CustomStringConvertible, CustomDeb
             height: request.size.height, fps: request.fps, bitrateKbps: request.bitrateKbps,
             supportedVideoFormats: formats, inputKey: launchRequest.inputKey, inputKeyID: launchRequest.inputKeyID,
             hdr: selection.hdr, permissions: host.permissions, displayRefreshHz: displayRefreshHz,
-            audioChannels: audioChannels, audioOutput: audioOutput)
+            audioChannels: audioChannels, audioOutput: audioOutput,
+            routeDiagnostics: RouteSelectionDiagnostics.isRequested(), routePolicy: RouteSelectionPolicy.requested())
     }
 
     var description: String {

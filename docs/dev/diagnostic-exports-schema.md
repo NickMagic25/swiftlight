@@ -203,6 +203,111 @@ An interface name such as `utun8`, stream preferences, uptime and OS version rem
 useful debugging context. Failure reporting uses a type/category and numeric code;
 full arbitrary error messages are not copied into the export.
 
+### Route selection (opt-in, Debug only)
+
+The additive schema-5 object `routeSelection` explains which host endpoint one start
+attempt's name-resolution stage kept. It is present only when a Debug build is
+launched with `SWIFTLIGHT_ROUTE_DIAGNOSTICS=1`; otherwise, and in every Release
+build, the key is absent. Its absence does not mean the route was unremarkable.
+
+common-c records the classes at its own resolution points (patch 0008): the input's
+class (`numericIPv4`, `numericIPv6`, `multicastDNSName`, `dnsName`), and for each
+resolver pass (each tested port, and any IPv4 fallback) the port category
+(`standardHTTPS`, `standardHTTP`, `standardRTSP`, `alternate`), the candidates in
+the resolver's order with their family and kind (for example `ipv6LinkLocal`,
+`ipv4Private`, `ipv6UniqueLocal`, `ipv6Global`), and the outcome of the TCP test
+the stage already runs (`accepted`, `rejected`, `timedOut`, `notTested` for a lone
+candidate, `notReached` after the kept one). `selected` is the class of the address
+the stage actually kept and is present only when it kept one; it is never inferred
+from the local socket. For IPv6 candidates the resolver returned with a scope
+(`sin6_scope_id`), the bridge derives an interface class (`wired`, `wifi`,
+`cellular`, `loopback`, `other`, `unknown`) from that interface's functional type.
+Every other candidate is `unscoped`, including a link-local address returned without
+a scope; address bytes are never read as an interface index. Without a route policy
+no route lookup is made. Each candidate's `testedOrder` is the 1-based order in which
+it was tested, or kept untested; it differs from the listed resolver order only under
+a route policy.
+
+The same record carries `videoReceiveBuffer` for the start's video RTP socket,
+recorded once when common-c binds it (patch 0010): `state` (`measured`, `bindFailed`,
+`queryFailed`, `notReached` when the start ended before video, `unknown`),
+`requestedBytes` (the size common-c first asked for: 2048 packets of the configured
+packet size plus the RTP header), `acceptedBytes` (the size `setsockopt(SO_RCVBUF)`
+accepted after common-c's existing step-down) and `grantedBytes` (what
+`getsockopt(SO_RCVBUF)` returned right after binding). A value that was not
+available is omitted, never zero. It is read on the start thread from the socket
+itself; the buffer request and step-down are unchanged and nothing runs per packet.
+
+#### Experimental wired-first route policy (opt-in, Debug only)
+
+A Debug build launched with `SWIFTLIGHT_ROUTE_POLICY=wired-first` asks common-c
+(patch 0009) to test the resolver's candidates whose route leaves through a wired
+interface first, then the rest, each group in resolver order. The existing TCP-test
+conditions, 3-second timeout, port sequence and IPv4 fallback remain. When a tested
+wired candidate fails, the start tries the others automatically. A lone candidate
+can still be kept without a test, as before. Release builds and every other value
+keep the system order.
+
+A candidate's `egress` (`wired`, `other`, `unknown`) is evaluated only under the
+policy: from an IPv6 scope, or otherwise from the source address the system route
+picks for it, found with a UDP `connect` without sending an application datagram and
+mapped to its interface's functional type. `unknown` means no route or no classification; such a
+candidate is never preferred. Up to 32 candidates per pass are classified; any
+beyond follow in resolver order. Each pass records `policy`, and the record adds
+`wiredInterface` (`present` or `absent`: an up, running interface classified wired
+with an address, at the start) and `wiredFirstOutcome`, derived only from the record:
+
+- `wiredSelected`: a wired candidate was tested, accepted and kept.
+- `wiredKeptUntested`: the only candidate was wired and was kept without a test,
+  exactly as without the policy; this is not a reachability proof.
+- `wiredUnreachableFellBack`: a wired candidate was rejected or timed out and
+  another was kept.
+- `noWiredCandidate`: a wired interface was up, but no candidate's route left
+  through it (for example, the resolver returned only a Wi-Fi-scoped address).
+- `noWiredInterface`: no wired interface was up.
+- `noSelection`, or `undetermined` when truncation or an unclassified candidate
+  hides the answer.
+
+`wiredInterface: present` does not establish a path to the host. An interface with
+only a self-assigned address can satisfy that presence check.
+
+The policy only reorders candidates. It does not bind sockets to an interface:
+common-c binds video/audio RTP and modern control ENet to the derived local address.
+RTSP-over-ENet and common-c TCP have no explicit local bind. A scoped link-local
+remote carries its interface scope in the destination address; that is not an
+all-socket interface-binding guarantee. An IPv4 or global address the system routes
+over Wi-Fi stays on Wi-Fi. HTTPS pairing, app list and launch requests use
+Foundation separately and are unaffected.
+
+A controlled trial runs one Debug build twice against the same host and network, with
+`SWIFTLIGHT_ROUTE_DIAGNOSTICS=1` both times and `SWIFTLIGHT_ROUTE_POLICY=wired-first`
+added for the second run (for a Mac build, pass each with `open -n --env NAME=value`;
+on iOS, set them in the scheme). Export diagnostics after each
+start and compare `routeSelection`: `selected`, each candidate's `egress` and
+`testedOrder`, `wiredInterface`, `wiredFirstOutcome` and `videoReceiveBuffer`. The
+export shows which address was kept and why; it does not show stream quality, which
+the same export's video statistics must be read for separately.
+
+At most 6 passes and 8 candidates per pass are listed. `passTotal`,
+`candidateTotal`, `passesTruncated`, `candidatesTruncated` and the 1-based
+`selectedPosition` keep a partial list from reading as complete.
+
+`status` reflects the moment the report was finalized:
+
+- `collected`: the record was captured. The bridge captures it when a stage fails
+  (before the failure is reported, so failures before the first frame carry it)
+  and when the start returns. `stage` is `notReached` if the start ended before
+  resolution.
+- `inProgress`: an opted-in start was still running and nothing had been
+  captured, as when a stream is closed or cancelled while connecting. The start
+  may have been resolving and testing candidates or already in a later stage; no
+  partial record is read. The start's later completion does not change a report
+  already written.
+- `unavailable`: no start of this stream entered common-c's collection (never
+  started, or cancelled or rejected before it). Nothing here adds a
+lookup, connection or probe; no names, addresses, interface names or indexes,
+ports, URLs or error codes are recorded.
+
 ## Debug comparison captures
 
 Debug builds expose **Stream → Run Latency Comparison (Short)** and **Run Latency
@@ -256,7 +361,9 @@ checkpoint index, supplied source revision/tree hash, elapsed and stable-state
 durations, warmup/exclusion counts, statistics preferences and visibility match,
 device model/class, low-power state, and declared Game Mode support. Actual Game
 Mode observation remains unavailable in the JSON and requires external evidence.
-Mobile capture omits interface names and audio route identifiers.
+Mobile capture omits interface names and audio route identifiers. With the same
+`SWIFTLIGHT_ROUTE_DIAGNOSTICS=1` opt-in it carries the same `routeSelection` object
+as the Mac export.
 
 Runtime fields without a supported mobile observation are optional and omitted,
 including `displaySyncEnabled`, `displayRefreshHz`, refresh intervals, and update

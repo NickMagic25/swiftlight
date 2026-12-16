@@ -10,6 +10,10 @@
 #include <ifaddrs.h>
 #include <netdb.h>
 #include <sys/socket.h>
+#include <net/if.h>
+#include <sys/ioctl.h>
+#include <sys/sockio.h>
+#include <unistd.h>
 #include <time.h>
 #include <dispatch/dispatch.h>
 #include <math.h>
@@ -75,6 +79,11 @@ struct SFStream {
     uint16_t controller_mask;
     // Controllers that sent a nonzero gyro sample; release sends them a zero sample.
     uint16_t gyro_mask;
+    // Leaf lock: never held while acquiring another lock or calling out.
+    pthread_mutex_t route_mutex;
+    int route_state; // SF_ROUTE_STATE_*
+    uint8_t route_wired; // SF_ROUTE_WIRED_*, written and read only on the start thread
+    SFRouteDiagnostics route;
 };
 // common-c is process-global. Event dispatch and retirement use this gate, so an event
 // already in progress completes before its Swift callback context can be released.
@@ -88,8 +97,128 @@ static void emit(int kind, int a, int b, int c, const char *message) {
         LiInterruptConnection();
     pthread_mutex_unlock(&active_mutex);
 }
+_Static_assert(SF_ROUTE_MAX_PASSES == LI_ROUTE_MAX_PASSES && SF_ROUTE_MAX_CANDIDATES == LI_ROUTE_MAX_CANDIDATES,
+               "route diagnostic bounds must match common-c");
+// Set only on the thread running sf_stream_start, for that start's listener callbacks.
+static _Thread_local SFStream *route_starting_stream;
+_Static_assert(SF_RECEIVE_BUFFER_QUERY_FAILED == LI_RECEIVE_BUFFER_QUERY_FAILED, "receive buffer states must match common-c");
+_Static_assert(SF_ROUTE_POLICY_WIRED_FIRST == LI_ROUTE_POLICY_WIRED_FIRST && SF_ROUTE_EGRESS_UNKNOWN == LI_ROUTE_EGRESS_UNKNOWN,
+               "route policy values must match common-c");
+#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
+static uint8_t (*route_self_test_classifier)(uint32_t index);
+void sf_route_self_test_set_interface_classifier(uint8_t (*classify)(uint32_t index)) { route_self_test_classifier = classify; }
+#endif
+static uint8_t route_interface_class(uint32_t index) {
+    if (index == 0) return SF_ROUTE_INTERFACE_UNSCOPED;
+#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
+    if (route_self_test_classifier) return route_self_test_classifier(index);
+#endif
+    char name[IF_NAMESIZE];
+    if (!if_indextoname(index, name)) return SF_ROUTE_INTERFACE_UNKNOWN;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return SF_ROUTE_INTERFACE_UNKNOWN;
+    struct ifreq request; memset(&request, 0, sizeof(request));
+    strlcpy(request.ifr_name, name, sizeof(request.ifr_name));
+    int result = ioctl(fd, SIOCGIFFUNCTIONALTYPE, &request);
+    close(fd);
+    if (result != 0) return SF_ROUTE_INTERFACE_UNKNOWN;
+    switch (request.ifr_ifru.ifru_functional_type) {
+    case IFRTYPE_FUNCTIONAL_WIRED: return SF_ROUTE_INTERFACE_WIRED;
+    case IFRTYPE_FUNCTIONAL_WIFI_INFRA: case IFRTYPE_FUNCTIONAL_WIFI_AWDL: return SF_ROUTE_INTERFACE_WIFI;
+    case IFRTYPE_FUNCTIONAL_CELLULAR: return SF_ROUTE_INTERFACE_CELLULAR;
+    case IFRTYPE_FUNCTIONAL_LOOPBACK: return SF_ROUTE_INTERFACE_LOOPBACK;
+    case IFRTYPE_FUNCTIONAL_UNKNOWN: return SF_ROUTE_INTERFACE_UNKNOWN;
+    default: return SF_ROUTE_INTERFACE_OTHER;
+    }
+}
+static SFRouteCandidate route_candidate(const LI_ROUTE_CANDIDATE *c) {
+    return (SFRouteCandidate){ .family = c->family, .kind = c->kind, .outcome = c->outcome,
+        .interface_class = c->family == LI_ROUTE_FAMILY_IPV6 ? route_interface_class(c->scopeIndex) : SF_ROUTE_INTERFACE_UNSCOPED,
+        .egress = c->egress <= SF_ROUTE_EGRESS_UNKNOWN ? c->egress : SF_ROUTE_EGRESS_UNKNOWN, .test_order = c->testOrder };
+}
+// The interface owning a source address the system route picked. A scoped link-local
+// source names its interface directly; others must match an assigned address exactly.
+static uint32_t route_index_for_local(const struct sockaddr *local) {
+    if (local->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)local;
+        if (IN6_IS_ADDR_LINKLOCAL(&v6->sin6_addr)) return v6->sin6_scope_id; // 0 stays unknown
+    } else if (local->sa_family != AF_INET) return 0;
+    struct ifaddrs *interfaces; uint32_t index = 0;
+    if (getifaddrs(&interfaces) != 0) return 0;
+    for (struct ifaddrs *i = interfaces; i && !index; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != local->sa_family) continue;
+        bool match = local->sa_family == AF_INET
+            ? ((const struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr == ((const struct sockaddr_in *)local)->sin_addr.s_addr
+            : !memcmp(&((const struct sockaddr_in6 *)i->ifa_addr)->sin6_addr, &((const struct sockaddr_in6 *)local)->sin6_addr, sizeof(struct in6_addr));
+        if (match) index = if_nametoindex(i->ifa_name);
+    }
+    freeifaddrs(interfaces);
+    return index;
+}
+// common-c's LI_ROUTE_EGRESS_CLASSIFIER: runs on the start thread during resolution.
+static int route_egress_class(uint32_t scope, const struct sockaddr *local, void *context) {
+    (void)context;
+    uint32_t index = scope ? scope : local ? route_index_for_local(local) : 0;
+    switch (index ? route_interface_class(index) : SF_ROUTE_INTERFACE_UNKNOWN) {
+    case SF_ROUTE_INTERFACE_WIRED: return LI_ROUTE_EGRESS_WIRED;
+    case SF_ROUTE_INTERFACE_UNSCOPED: case SF_ROUTE_INTERFACE_UNKNOWN: return LI_ROUTE_EGRESS_UNKNOWN;
+    default: return LI_ROUTE_EGRESS_OTHER;
+    }
+}
+// Present when an up, running interface holding an IPv4/IPv6 address classifies as wired.
+static uint8_t route_wired_interface(void) {
+    struct ifaddrs *interfaces; uint8_t state = SF_ROUTE_WIRED_ABSENT;
+    if (getifaddrs(&interfaces) != 0) return SF_ROUTE_WIRED_NOT_EVALUATED;
+    for (struct ifaddrs *i = interfaces; i && state != SF_ROUTE_WIRED_PRESENT; i = i->ifa_next) {
+        if (!i->ifa_addr || (i->ifa_addr->sa_family != AF_INET && i->ifa_addr->sa_family != AF_INET6)) continue;
+        if ((i->ifa_flags & (IFF_UP | IFF_RUNNING)) != (IFF_UP | IFF_RUNNING)) continue;
+        uint32_t index = if_nametoindex(i->ifa_name);
+        if (index && route_interface_class(index) == SF_ROUTE_INTERFACE_WIRED) state = SF_ROUTE_WIRED_PRESENT;
+    }
+    freeifaddrs(interfaces);
+    return state;
+}
+// Runs on the start thread: during a listener callback or after common-c returns.
+// The scope index is classified here and never leaves this function.
+static void route_capture(SFStream *s) {
+    if (!s || !s->configuration.route_diagnostics) return;
+    LI_ROUTE_DIAGNOSTICS raw;
+    if (!LiGetRouteDiagnostics(&raw)) return;
+    SFRouteDiagnostics out; memset(&out, 0, sizeof(out));
+    out.input_kind = raw.inputKind; out.stage = raw.stage; out.pass_total = raw.passTotal;
+    out.passes_recorded = raw.passesRecorded <= SF_ROUTE_MAX_PASSES ? raw.passesRecorded : SF_ROUTE_MAX_PASSES;
+    for (unsigned p = 0; p < out.passes_recorded; ++p) {
+        const LI_ROUTE_PASS *from = &raw.passes[p]; SFRoutePass *to = &out.passes[p];
+        to->port_category = from->portCategory; to->requested_family = from->requestedFamily; to->result = from->result;
+        to->candidate_total = from->candidateTotal; to->selected_position = from->selectedPosition;
+        to->policy = from->policy;
+        to->candidates_recorded = from->candidatesRecorded <= SF_ROUTE_MAX_CANDIDATES ? from->candidatesRecorded : SF_ROUTE_MAX_CANDIDATES;
+        for (unsigned c = 0; c < to->candidates_recorded; ++c) to->candidates[c] = route_candidate(&from->candidates[c]);
+    }
+    out.selected_available = raw.selectedAvailable;
+    if (raw.selectedAvailable) out.selected = route_candidate(&raw.selected);
+    out.wired_interface = s->route_wired;
+    const LI_RECEIVE_BUFFER *buffer = &raw.videoReceiveBuffer;
+    out.video_receive_buffer = (SFReceiveBuffer){ .state = buffer->state,
+        .accepted = buffer->accepted, .requested = buffer->requested, .accepted_size = buffer->acceptedSize, .granted = buffer->granted };
+    pthread_mutex_lock(&s->route_mutex); s->route = out; s->route_state = SF_ROUTE_STATE_CAPTURED; pthread_mutex_unlock(&s->route_mutex);
+}
+static void route_set_state(SFStream *s, int from, int to) {
+    pthread_mutex_lock(&s->route_mutex);
+    if (s->route_state == from) s->route_state = to;
+    pthread_mutex_unlock(&s->route_mutex);
+}
+int sf_stream_route_diagnostics(SFStream *s, SFRouteDiagnostics *d) {
+    memset(d, 0, sizeof(*d));
+    pthread_mutex_lock(&s->route_mutex);
+    int state = s->route_state;
+    if (state == SF_ROUTE_STATE_CAPTURED) *d = s->route;
+    pthread_mutex_unlock(&s->route_mutex);
+    return state;
+}
 static void stage_start(int stage) { emit(SF_STAGE, stage, 0, 0, LiGetStageName(stage)); }
-static void stage_fail(int stage, int error) { emit(SF_FAILED, stage, error, 0, LiGetStageName(stage)); }
+// Capture before emitting: the app may finalize its report as soon as it sees the failure.
+static void stage_fail(int stage, int error) { route_capture(route_starting_stream); emit(SF_FAILED, stage, error, 0, LiGetStageName(stage)); }
 static void started(void) { emit(SF_STARTED, 0, 0, 0, NULL); }
 static void terminated(int error) { emit(SF_TERMINATED, error, 0, 0, NULL); }
 static void quality(int status) { emit(SF_QUALITY, status, 0, 0, NULL); }
@@ -360,6 +489,7 @@ SFStream *sf_stream_create(const SFStreamConfiguration *c, SFStreamCallbacks cal
     if (!s) return NULL;
     pthread_mutex_init(&s->api_mutex, NULL);
     pthread_mutex_init(&s->telemetry_mutex, NULL);
+    pthread_mutex_init(&s->route_mutex, NULL);
     s->configuration = *c;
     s->configuration.address = copy_string(c->address); s->configuration.app_version = copy_string(c->app_version);
     s->configuration.gfe_version = copy_string(c->gfe_version); s->configuration.rtsp_url = copy_string(c->rtsp_url);
@@ -412,8 +542,24 @@ int sf_stream_start(SFStream *s) {
     // Host light color and DualSense adaptive trigger effects (Sunshine 0x5502/0x5503).
     events.setControllerLED = controller_led; events.setAdaptiveTriggers = adaptive_triggers;
     // Vibepollo sends 0x5504/0x5505 only to controllers whose arrival advertised them.
+    LiSetRouteDiagnosticsEnabled(s->configuration.route_diagnostics);
+    // Experimental route policy for this start's resolution only; common-c calls the
+    // classifier synchronously on this thread and forgets it when resolution ends.
+    bool wired_first = s->configuration.route_policy == SF_ROUTE_POLICY_WIRED_FIRST;
+    LiSetRoutePolicy(wired_first ? LI_ROUTE_POLICY_WIRED_FIRST : LI_ROUTE_POLICY_SYSTEM_ORDER,
+        wired_first ? route_egress_class : NULL, NULL);
+    s->route_wired = s->configuration.route_diagnostics ? route_wired_interface() : SF_ROUTE_WIRED_NOT_EVALUATED;
+    // Readers during the start see IN_PROGRESS, not "no start", until a capture point.
+    if (s->configuration.route_diagnostics) route_set_state(s, SF_ROUTE_STATE_NONE, SF_ROUTE_STATE_IN_PROGRESS);
+    route_starting_stream = s;
     int result = LiStartConnectionWithSteamController(&server, &config, &events, &video, &audio, s, 0, s, 0,
         steam_haptic, steam_settings);
+    route_capture(s);
+    // common-c returned without any record: it never collected for this start.
+    route_set_state(s, SF_ROUTE_STATE_IN_PROGRESS, SF_ROUTE_STATE_NONE);
+    route_starting_stream = NULL;
+    LiSetRouteDiagnosticsEnabled(false);
+    LiSetRoutePolicy(LI_ROUTE_POLICY_SYSTEM_ORDER, NULL, NULL);
     pthread_mutex_lock(&s->api_mutex);
     atomic_store_explicit(&s->state, result == 0 ? STREAMING : STOPPED, memory_order_release);
     pthread_mutex_unlock(&s->api_mutex);
@@ -483,7 +629,7 @@ void sf_stream_destroy(SFStream *s) {
     sf_stream_stop(s);
     free((void *)s->configuration.address); free((void *)s->configuration.app_version);
     free((void *)s->configuration.gfe_version); free((void *)s->configuration.rtsp_url);
-    free(s->frame_buffer); free(s->frame_fragments); pthread_mutex_destroy(&s->api_mutex); pthread_mutex_destroy(&s->telemetry_mutex); free(s);
+    free(s->frame_buffer); free(s->frame_fragments); pthread_mutex_destroy(&s->api_mutex); pthread_mutex_destroy(&s->telemetry_mutex); pthread_mutex_destroy(&s->route_mutex); free(s);
 }
 void sf_stream_request_idr(SFStream *s) {
     pthread_mutex_lock(&s->api_mutex);

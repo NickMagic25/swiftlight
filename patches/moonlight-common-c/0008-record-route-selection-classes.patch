@@ -1,0 +1,478 @@
+diff --git a/src/Connection.c b/src/Connection.c
+--- a/src/Connection.c
++++ b/src/Connection.c
+@@ -224,6 +224,8 @@ static int LiStartConnectionInternal(PSERVER_INFORMATION serverInfo, PSTREAM_CON
+     ConnListenerSteamSettings steamSettingsCallback) {
+     int err;
+ 
++    // Swiftlight: no route record from an earlier start survives into this one.
++    routeDiagnosticsReset();
+     SteamHapticCallback = steamHapticCallback;
+     SteamSettingsCallback = steamSettingsCallback;
+ 
+@@ -361,6 +363,7 @@ static int LiStartConnectionInternal(PSERVER_INFORMATION serverInfo, PSTREAM_CON
+     Limelog("Resolving host name...");
+     ListenerCallbacks.stageStarting(STAGE_NAME_RESOLUTION);
+     LC_ASSERT(RtspPortNumber != 0);
++    routeDiagnosticsBegin(serverInfo->address);
+     if (RtspPortNumber != 48010) {
+         // If we have an alternate RTSP port, use that as our test port. The host probably
+         // isn't listening on 47989 or 47984 anyway, since they're using alternate ports.
+@@ -389,6 +392,7 @@ static int LiStartConnectionInternal(PSERVER_INFORMATION serverInfo, PSTREAM_CON
+         }
+     }
+     if (err != 0) {
++        routeDiagnosticsEnd(LI_ROUTE_STAGE_RESOLUTION_FAILED);
+         Limelog("failed: %d\n", err);
+         ListenerCallbacks.stageFailed(STAGE_NAME_RESOLUTION, err);
+         goto Cleanup;
+@@ -399,12 +403,14 @@ static int LiStartConnectionInternal(PSERVER_INFORMATION serverInfo, PSTREAM_CON
+         SOCKADDR_LEN localAddrLen;
+         err = getLocalAddressByUdpConnect(&RemoteAddr, AddrLen, RtspPortNumber, &LocalAddr, &localAddrLen);
+         if (err != 0) {
++            routeDiagnosticsEnd(LI_ROUTE_STAGE_LOCAL_ADDRESS_FAILED);
+             Limelog("failed to resolve local addr: %d\n", err);
+             ListenerCallbacks.stageFailed(STAGE_NAME_RESOLUTION, err);
+             goto Cleanup;
+         }
+         LC_ASSERT(localAddrLen == AddrLen);
+     }
++    routeDiagnosticsEnd(LI_ROUTE_STAGE_SELECTED);
+ 
+     stage++;
+     LC_ASSERT(stage == STAGE_NAME_RESOLUTION);
+diff --git a/src/Limelight.h b/src/Limelight.h
+--- a/src/Limelight.h
++++ b/src/Limelight.h
+@@ -1183,6 +1183,105 @@ void LiRequestIdrFrame(void);
+ #define LI_FF_CONTROLLER_TOUCH_EVENTS 0x02 // LiSendControllerTouchEvent() supported
+ uint32_t LiGetHostFeatureFlags(void);
+ 
++// Swiftlight route-selection diagnostics for the connection's own name-resolution
++// stage. Only address classes, candidate order and the outcome of the TCP tests the
++// stage already performs are recorded: never names, addresses, ports or error codes.
++// The interface index of a scoped IPv6 candidate is retained for the caller to
++// classify and must not be exported. Disabled unless enabled before starting.
++#define LI_ROUTE_MAX_PASSES 6
++#define LI_ROUTE_MAX_CANDIDATES 8
++
++#define LI_ROUTE_INPUT_UNAVAILABLE   0
++#define LI_ROUTE_INPUT_NUMERIC_IPV4  1
++#define LI_ROUTE_INPUT_NUMERIC_IPV6  2
++#define LI_ROUTE_INPUT_MDNS_NAME     3 // ends in ".local"
++#define LI_ROUTE_INPUT_DNS_NAME      4 // any other name
++
++#define LI_ROUTE_FAMILY_UNAVAILABLE  0 // also: an AF_UNSPEC request
++#define LI_ROUTE_FAMILY_IPV4         1
++#define LI_ROUTE_FAMILY_IPV6         2
++#define LI_ROUTE_FAMILY_OTHER        3
++
++#define LI_ROUTE_KIND_UNAVAILABLE       0
++#define LI_ROUTE_KIND_IPV4_PRIVATE      1 // RFC 1918
++#define LI_ROUTE_KIND_IPV4_LINK_LOCAL   2
++#define LI_ROUTE_KIND_IPV4_LOOPBACK     3
++#define LI_ROUTE_KIND_IPV4_GLOBAL       4
++#define LI_ROUTE_KIND_IPV4_OTHER        5 // shared, multicast, unspecified or reserved
++#define LI_ROUTE_KIND_IPV6_LINK_LOCAL   6
++#define LI_ROUTE_KIND_IPV6_UNIQUE_LOCAL 7
++#define LI_ROUTE_KIND_IPV6_LOOPBACK     8
++#define LI_ROUTE_KIND_IPV6_V4_MAPPED    9
++#define LI_ROUTE_KIND_IPV6_GLOBAL       10
++#define LI_ROUTE_KIND_IPV6_OTHER        11 // multicast, unspecified or site-local
++#define LI_ROUTE_KIND_OTHER             12
++
++#define LI_ROUTE_OUTCOME_NOT_REACHED 0 // returned, but the pass ended before testing it
++#define LI_ROUTE_OUTCOME_ACCEPTED    1
++#define LI_ROUTE_OUTCOME_REJECTED    2 // the test connect failed before its timeout
++#define LI_ROUTE_OUTCOME_TIMED_OUT   3
++#define LI_ROUTE_OUTCOME_NOT_TESTED  4 // a single candidate, selected without a test
++
++#define LI_ROUTE_PORT_UNAVAILABLE    0
++#define LI_ROUTE_PORT_STANDARD_HTTPS 1 // 47984
++#define LI_ROUTE_PORT_STANDARD_HTTP  2 // 47989
++#define LI_ROUTE_PORT_STANDARD_RTSP  3 // 48010
++#define LI_ROUTE_PORT_ALTERNATE      4 // the host's advertised RTSP port
++
++#define LI_ROUTE_PASS_INCOMPLETE         0
++#define LI_ROUTE_PASS_RESOLVER_FAILED    1
++#define LI_ROUTE_PASS_NO_WORKING_ADDRESS 2
++#define LI_ROUTE_PASS_SELECTED           3
++
++#define LI_ROUTE_STAGE_NOT_REACHED          0
++#define LI_ROUTE_STAGE_SELECTED             1
++#define LI_ROUTE_STAGE_RESOLUTION_FAILED    2
++#define LI_ROUTE_STAGE_LOCAL_ADDRESS_FAILED 3
++
++typedef struct _LI_ROUTE_CANDIDATE {
++    uint8_t family, kind, outcome;
++    uint32_t scopeIndex; // IPv6 scope interface index, 0 when unscoped
++} LI_ROUTE_CANDIDATE;
++
++typedef struct _LI_ROUTE_PASS {
++    uint8_t portCategory;
++    uint8_t requestedFamily;
++    uint8_t result;
++    uint8_t candidatesRecorded;   // at most LI_ROUTE_MAX_CANDIDATES
++    uint16_t candidateTotal;      // saturates at UINT16_MAX
++    uint16_t selectedPosition;    // 1-based resolver position, 0 when none
++    LI_ROUTE_CANDIDATE candidates[LI_ROUTE_MAX_CANDIDATES];
++} LI_ROUTE_PASS;
++
++typedef struct _LI_ROUTE_DIAGNOSTICS {
++    uint8_t inputKind;
++    uint8_t stage;
++    uint8_t passTotal;            // saturates at UINT8_MAX
++    uint8_t passesRecorded;       // at most LI_ROUTE_MAX_PASSES
++    LI_ROUTE_PASS passes[LI_ROUTE_MAX_PASSES];
++    bool selectedAvailable;       // set only after the stage keeps an address
++    LI_ROUTE_CANDIDATE selected;
++} LI_ROUTE_DIAGNOSTICS;
++
++// Call on the thread that calls LiStartConnection*, before it. Applies to that start.
++void LiSetRouteDiagnosticsEnabled(bool enabled);
++// Call on that same thread, during a connection-listener callback of that start or
++// after it returns. Returns false when collection was disabled for the latest start.
++bool LiGetRouteDiagnostics(LI_ROUTE_DIAGNOSTICS* diagnostics);
++
++#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
++// Test-only: substitute resolution and the TCP test inside resolveHostName().
++struct addrinfo;
++struct sockaddr_storage;
++typedef struct _LI_ROUTE_SELF_TEST_HOOKS {
++    int (*getaddrinfo)(const char* host, const char* service, const struct addrinfo* hints, struct addrinfo** result);
++    void (*freeaddrinfo)(struct addrinfo* result);
++    // Return a socket to accept, or set errno and return -1 to reject or time out.
++    int (*connect)(const struct sockaddr_storage* address, unsigned short port);
++} LI_ROUTE_SELF_TEST_HOOKS;
++void LiRouteDiagnosticsSelfTestSetHooks(const LI_ROUTE_SELF_TEST_HOOKS* hooks);
++#endif
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/PlatformSockets.c b/src/PlatformSockets.c
+--- a/src/PlatformSockets.c
++++ b/src/PlatformSockets.c
+@@ -668,26 +668,255 @@ static bool isPrivateNetworkAddressV4(struct sockaddr_in* address, bool matchCGN
+     }
+ }
+ 
++// Swiftlight route-selection diagnostics. The record is written only on the thread
++// that runs LiStartConnection*, while RouteActive points at it, and is read on that
++// same thread (see Limelight.h). Other resolveHostName callers record nothing.
++static bool RouteEnabled;
++static LI_ROUTE_DIAGNOSTICS RouteRecord;
++static bool RouteCollected;
++static _Thread_local LI_ROUTE_DIAGNOSTICS* RouteActive;
++
++#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
++static LI_ROUTE_SELF_TEST_HOOKS RouteSelfTestHooks;
++void LiRouteDiagnosticsSelfTestSetHooks(const LI_ROUTE_SELF_TEST_HOOKS* hooks) {
++    if (hooks != NULL) {
++        RouteSelfTestHooks = *hooks;
++    }
++    else {
++        memset(&RouteSelfTestHooks, 0, sizeof(RouteSelfTestHooks));
++    }
++}
++#define ROUTE_GETADDRINFO(h, s, hi, r) (RouteSelfTestHooks.getaddrinfo ? RouteSelfTestHooks.getaddrinfo(h, s, hi, r) : getaddrinfo(h, s, hi, r))
++#define ROUTE_FREEADDRINFO(r) (RouteSelfTestHooks.freeaddrinfo ? RouteSelfTestHooks.freeaddrinfo(r) : freeaddrinfo(r))
++#define ROUTE_CONNECT(a, l, p, t) (RouteSelfTestHooks.connect ? (SOCKET)RouteSelfTestHooks.connect(a, p) : connectTcpSocket(a, l, p, t))
++#else
++#define ROUTE_GETADDRINFO(h, s, hi, r) getaddrinfo(h, s, hi, r)
++#define ROUTE_FREEADDRINFO(r) freeaddrinfo(r)
++#define ROUTE_CONNECT(a, l, p, t) connectTcpSocket(a, l, p, t)
++#endif
++
++void LiSetRouteDiagnosticsEnabled(bool enabled) {
++    RouteEnabled = enabled;
++}
++
++bool LiGetRouteDiagnostics(LI_ROUTE_DIAGNOSTICS* diagnostics) {
++    if (!RouteCollected) {
++        memset(diagnostics, 0, sizeof(*diagnostics));
++        return false;
++    }
++    *diagnostics = RouteRecord;
++    return true;
++}
++
++static uint8_t routeInputKind(const char* host) {
++    struct in_addr v4;
++    char v6[INET6_ADDRSTRLEN];
++    size_t length;
++    const char* scope;
++
++    if (host == NULL || host[0] == 0) {
++        return LI_ROUTE_INPUT_UNAVAILABLE;
++    }
++    if (inet_pton(AF_INET, host, &v4) == 1) {
++        return LI_ROUTE_INPUT_NUMERIC_IPV4;
++    }
++#ifdef AF_INET6
++    scope = strchr(host, '%');
++    length = scope != NULL ? (size_t)(scope - host) : strlen(host);
++    if (length < sizeof(v6)) {
++        struct in6_addr v6Address;
++        memcpy(v6, host, length);
++        v6[length] = 0;
++        if (inet_pton(AF_INET6, v6, &v6Address) == 1) {
++            return LI_ROUTE_INPUT_NUMERIC_IPV6;
++        }
++    }
++#endif
++    length = strlen(host);
++    if (length > 0 && host[length - 1] == '.') {
++        length--;
++    }
++    if (length >= 6) {
++        static const char suffix[] = ".local";
++        size_t i;
++        for (i = 0; i < 6; i++) {
++            char c = host[length - 6 + i];
++            if ((c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c) != suffix[i]) {
++                break;
++            }
++        }
++        if (i == 6) {
++            return LI_ROUTE_INPUT_MDNS_NAME;
++        }
++    }
++    return LI_ROUTE_INPUT_DNS_NAME;
++}
++
++static void routeClassify(const struct sockaddr* address, LI_ROUTE_CANDIDATE* candidate) {
++    memset(candidate, 0, sizeof(*candidate));
++    if (address->sa_family == AF_INET) {
++        uint32_t v4 = ntohl(((const struct sockaddr_in*)address)->sin_addr.s_addr);
++        candidate->family = LI_ROUTE_FAMILY_IPV4;
++        if ((v4 & 0xFF000000) == 0x0A000000 || (v4 & 0xFFF00000) == 0xAC100000 || (v4 & 0xFFFF0000) == 0xC0A80000) {
++            candidate->kind = LI_ROUTE_KIND_IPV4_PRIVATE;
++        }
++        else if ((v4 & 0xFFFF0000) == 0xA9FE0000) {
++            candidate->kind = LI_ROUTE_KIND_IPV4_LINK_LOCAL;
++        }
++        else if ((v4 & 0xFF000000) == 0x7F000000) {
++            candidate->kind = LI_ROUTE_KIND_IPV4_LOOPBACK;
++        }
++        else if ((v4 & 0xFFC00000) == 0x64400000 || (v4 & 0xF0000000) >= 0xE0000000 || (v4 & 0xFF000000) == 0) {
++            candidate->kind = LI_ROUTE_KIND_IPV4_OTHER;
++        }
++        else {
++            candidate->kind = LI_ROUTE_KIND_IPV4_GLOBAL;
++        }
++    }
++#ifdef AF_INET6
++    else if (address->sa_family == AF_INET6) {
++        const struct sockaddr_in6* v6 = (const struct sockaddr_in6*)address;
++        const uint8_t* bytes = v6->sin6_addr.s6_addr;
++        candidate->family = LI_ROUTE_FAMILY_IPV6;
++        candidate->scopeIndex = v6->sin6_scope_id;
++        if (IN6_IS_ADDR_LINKLOCAL(&v6->sin6_addr)) {
++            // getaddrinfo reports scope only in sin6_scope_id; an unscoped address stays
++            // unscoped rather than reading address bytes as an interface index.
++            candidate->kind = LI_ROUTE_KIND_IPV6_LINK_LOCAL;
++        }
++        else if ((bytes[0] & 0xFE) == 0xFC) {
++            candidate->kind = LI_ROUTE_KIND_IPV6_UNIQUE_LOCAL;
++        }
++        else if (IN6_IS_ADDR_LOOPBACK(&v6->sin6_addr)) {
++            candidate->kind = LI_ROUTE_KIND_IPV6_LOOPBACK;
++        }
++        else if (IN6_IS_ADDR_V4MAPPED(&v6->sin6_addr)) {
++            candidate->kind = LI_ROUTE_KIND_IPV6_V4_MAPPED;
++        }
++        else if (IN6_IS_ADDR_MULTICAST(&v6->sin6_addr) || IN6_IS_ADDR_UNSPECIFIED(&v6->sin6_addr) ||
++                 IN6_IS_ADDR_SITELOCAL(&v6->sin6_addr)) {
++            candidate->kind = LI_ROUTE_KIND_IPV6_OTHER;
++        }
++        else {
++            candidate->kind = LI_ROUTE_KIND_IPV6_GLOBAL;
++        }
++    }
++#endif
++    else {
++        candidate->family = LI_ROUTE_FAMILY_OTHER;
++        candidate->kind = LI_ROUTE_KIND_OTHER;
++    }
++}
++
++void routeDiagnosticsReset(void) {
++    memset(&RouteRecord, 0, sizeof(RouteRecord));
++    RouteCollected = RouteEnabled;
++    RouteActive = NULL;
++}
++
++void routeDiagnosticsBegin(const char* host) {
++    if (RouteCollected) {
++        RouteRecord.inputKind = routeInputKind(host);
++        RouteActive = &RouteRecord;
++    }
++}
++
++void routeDiagnosticsEnd(int stage) {
++    if (RouteActive != NULL) {
++        RouteActive->stage = (uint8_t)stage;
++        RouteActive = NULL;
++    }
++}
++
++static LI_ROUTE_PASS* routePassBegin(int family, int tcpTestPort) {
++    LI_ROUTE_DIAGNOSTICS* record = RouteActive;
++    LI_ROUTE_PASS* pass;
++    int port = tcpTestPort & TCP_PORT_MASK;
++
++    if (record == NULL) {
++        return NULL;
++    }
++    if (record->passTotal < UINT8_MAX) {
++        record->passTotal++;
++    }
++    if (record->passesRecorded >= LI_ROUTE_MAX_PASSES) {
++        return NULL;
++    }
++    pass = &record->passes[record->passesRecorded++];
++    pass->requestedFamily = family == AF_INET ? LI_ROUTE_FAMILY_IPV4 :
++#ifdef AF_INET6
++        family == AF_INET6 ? LI_ROUTE_FAMILY_IPV6 :
++#endif
++        LI_ROUTE_FAMILY_UNAVAILABLE;
++    pass->portCategory = port == 0 ? LI_ROUTE_PORT_UNAVAILABLE :
++        port == 47984 ? LI_ROUTE_PORT_STANDARD_HTTPS :
++        port == 47989 ? LI_ROUTE_PORT_STANDARD_HTTP :
++        port == 48010 ? LI_ROUTE_PORT_STANDARD_RTSP : LI_ROUTE_PORT_ALTERNATE;
++    return pass;
++}
++
++static void routePassCandidates(LI_ROUTE_PASS* pass, const struct addrinfo* list) {
++    if (pass == NULL) {
++        return;
++    }
++    for (; list != NULL; list = list->ai_next) {
++        if (pass->candidatesRecorded < LI_ROUTE_MAX_CANDIDATES) {
++            routeClassify(list->ai_addr, &pass->candidates[pass->candidatesRecorded++]);
++        }
++        if (pass->candidateTotal < UINT16_MAX) {
++            pass->candidateTotal++;
++        }
++    }
++}
++
++static void routePassOutcome(LI_ROUTE_PASS* pass, unsigned int index, uint8_t outcome) {
++    if (pass != NULL && index < pass->candidatesRecorded) {
++        pass->candidates[index].outcome = outcome;
++    }
++}
++
++static void routePassSelected(LI_ROUTE_PASS* pass, unsigned int index, const struct sockaddr* address) {
++    if (RouteActive == NULL) {
++        return;
++    }
++    if (pass != NULL) {
++        pass->result = LI_ROUTE_PASS_SELECTED;
++        pass->selectedPosition = index < UINT16_MAX ? (uint16_t)(index + 1) : UINT16_MAX;
++    }
++    // Classified from the address the stage actually keeps, even beyond either cap.
++    routeClassify(address, &RouteActive->selected);
++    RouteActive->selectedAvailable = true;
++}
++
+ int resolveHostName(const char* host, int family, int tcpTestPort, struct sockaddr_storage* addr, SOCKADDR_LEN* addrLen)
+ {
+     struct addrinfo hints, *res, *currentAddr;
+     int err;
+     bool needsFallbackV4 = false;
++    LI_ROUTE_PASS* routePass = routePassBegin(family, tcpTestPort);
++    unsigned int candidateIndex;
+ 
+     memset(&hints, 0, sizeof(hints));
+     hints.ai_family = family;
+     hints.ai_flags = AI_ADDRCONFIG;
+     hints.ai_socktype = SOCK_STREAM;
+     hints.ai_protocol = IPPROTO_TCP;
+-    err = getaddrinfo(host, NULL, &hints, &res);
++    err = ROUTE_GETADDRINFO(host, NULL, &hints, &res);
+     if (err != 0) {
+         Limelog("getaddrinfo(%s) failed: %d\n", host, err);
++        if (routePass != NULL) {
++            routePass->result = LI_ROUTE_PASS_RESOLVER_FAILED;
++        }
+         return err;
+     }
+     else if (res == NULL) {
+         Limelog("getaddrinfo(%s) returned success without addresses\n", host);
++        if (routePass != NULL) {
++            routePass->result = LI_ROUTE_PASS_RESOLVER_FAILED;
++        }
+         return -1;
+     }
++    routePassCandidates(routePass, res);
+ 
+ #ifdef AF_INET6
+     {
+@@ -709,33 +938,44 @@ int resolveHostName(const char* host, int family, int tcpTestPort, struct sockad
+     }
+ #endif
+ 
+-    for (currentAddr = res; currentAddr != NULL; currentAddr = currentAddr->ai_next) {
++    for (currentAddr = res, candidateIndex = 0; currentAddr != NULL; currentAddr = currentAddr->ai_next, candidateIndex++) {
+         // Use the test port to ensure this address is working if:
+         // a) We have multiple addresses
+         // b) The caller asked us to test even with a single address
+         // c) We got an IPv6 address synthesized from an IPv4 address
+         if (tcpTestPort != 0 && (res->ai_next != NULL || (tcpTestPort & TCP_PORT_FLAG_ALWAYS_TEST) || needsFallbackV4)) {
+-            SOCKET testSocket = connectTcpSocket((struct sockaddr_storage*)currentAddr->ai_addr,
+-                                                 (SOCKADDR_LEN)currentAddr->ai_addrlen,
+-                                                 tcpTestPort & TCP_PORT_MASK,
+-                                                 TEST_PORT_TIMEOUT_SEC);
++            SOCKET testSocket = ROUTE_CONNECT((struct sockaddr_storage*)currentAddr->ai_addr,
++                                              (SOCKADDR_LEN)currentAddr->ai_addrlen,
++                                              tcpTestPort & TCP_PORT_MASK,
++                                              TEST_PORT_TIMEOUT_SEC);
+             if (testSocket == INVALID_SOCKET) {
++                // connectTcpSocket() sets the error last, after its own logging.
++                routePassOutcome(routePass, candidateIndex,
++                                 LastSocketError() == ETIMEDOUT ? LI_ROUTE_OUTCOME_TIMED_OUT : LI_ROUTE_OUTCOME_REJECTED);
+                 // Try the next address
+                 continue;
+             }
+             else {
+                 closeSocket(testSocket);
++                routePassOutcome(routePass, candidateIndex, LI_ROUTE_OUTCOME_ACCEPTED);
+             }
+         }
++        else {
++            routePassOutcome(routePass, candidateIndex, LI_ROUTE_OUTCOME_NOT_TESTED);
++        }
+ 
+         memcpy(addr, currentAddr->ai_addr, currentAddr->ai_addrlen);
+         *addrLen = (SOCKADDR_LEN)currentAddr->ai_addrlen;
++        routePassSelected(routePass, candidateIndex, currentAddr->ai_addr);
+ 
+-        freeaddrinfo(res);
++        ROUTE_FREEADDRINFO(res);
+         return 0;
+     }
+ 
+-    freeaddrinfo(res);
++    ROUTE_FREEADDRINFO(res);
++    if (routePass != NULL) {
++        routePass->result = LI_ROUTE_PASS_NO_WORKING_ADDRESS;
++    }
+ 
+     if (needsFallbackV4) {
+         // Fallback to IPv4-only if we didn't find a working address (see comment above)
+diff --git a/src/PlatformSockets.h b/src/PlatformSockets.h
+--- a/src/PlatformSockets.h
++++ b/src/PlatformSockets.h
+@@ -140,6 +140,10 @@ bool isSocketReadable(SOCKET s);
+ #define TCP_PORT_MASK 0xFFFF
+ #define TCP_PORT_FLAG_ALWAYS_TEST 0x10000
+ int resolveHostName(const char* host, int family, int tcpTestPort, struct sockaddr_storage* addr, SOCKADDR_LEN* addrLen);
++// Swiftlight route diagnostics: called only by the connection's start thread.
++void routeDiagnosticsReset(void);
++void routeDiagnosticsBegin(const char* host);
++void routeDiagnosticsEnd(int stage);
+ 
+ void enterLowLatencyMode(void);
+ void exitLowLatencyMode(void);

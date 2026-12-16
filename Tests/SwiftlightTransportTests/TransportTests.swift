@@ -267,4 +267,192 @@ final class TransportTests: XCTestCase {
         await transport.stop(); await transport.stop()
         transport.key(0x8041, pressed: true); transport.releaseAllInputs()
     }
+
+    // Route-selection classes through the real bridge and common-c resolution stage. A numeric
+    // loopback literal resolves without DNS and is kept untested as the only candidate; the
+    // later real RTSP stage is refused locally, so the start fails before streaming.
+    private func routeTransport(_ address: String, enabled: Bool, policy: RouteSelectionPolicy = .systemOrder) throws -> StreamTransport {
+        try StreamTransport(configuration: TransportConfiguration(address: address, appVersion: "7.1.431.0",
+            rtspURL: nil, serverCodecSupport: 0x100, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000,
+            supportedVideoFormats: 0x100, inputKey: Data(repeating: 1, count: 16), inputKeyID: 1,
+            routeDiagnostics: enabled, routePolicy: policy), callbacks: .init(setup: { _ in true }, video: { _ in true }, event: { _ in }))
+    }
+
+    func testRoutePolicyIsSystemOrderByDefaultAndWiredFirstOnlyByExplicitDebugOptIn() {
+        XCTAssertEqual(TransportConfiguration(address: "localhost", appVersion: "7.1.431.0", rtspURL: nil,
+            serverCodecSupport: 0x100, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000,
+            supportedVideoFormats: 0x100, inputKey: Data(repeating: 1, count: 16), inputKeyID: 1).routePolicy, .systemOrder)
+        XCTAssertEqual(RouteSelectionPolicy.requested(environment: [:]), .systemOrder)
+        XCTAssertEqual(RouteSelectionPolicy.requested(environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired"]), .systemOrder)
+        #if DEBUG
+        XCTAssertEqual(RouteSelectionPolicy.requested(environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]), .wiredFirst)
+        #else
+        XCTAssertEqual(RouteSelectionPolicy.requested(environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]), .systemOrder)
+        #endif
+    }
+
+    // A real start under wiredFirst: the production classifier evaluates the loopback
+    // candidate's route (a UDP connect to it that sends nothing) and its interface type.
+    func testWiredFirstStartClassifiesTheRealCandidateEgressWithoutChangingTheKeptAddress() async throws {
+        let transport = try routeTransport("127.0.0.1", enabled: true, policy: .wiredFirst)
+        do { try await transport.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed { }
+        let route = try XCTUnwrap(transport.routeSelection)
+        let pass = try XCTUnwrap(route.passes.first)
+        XCTAssertEqual(pass.policy, .wiredFirst)
+        XCTAssertEqual(pass.candidates.first?.egress, .other, "loopback is classified, and not wired")
+        XCTAssertEqual(pass.candidates.first?.testedOrder, 1)
+        XCTAssertEqual(route.selected?.kind, .ipv4Loopback)
+        XCTAssertEqual(route.selected?.egress, .other)
+        let wired = try XCTUnwrap(route.wiredInterface, "evaluated on this machine")
+        XCTAssertEqual(route.wiredFirstOutcome, wired == .present ? .noWiredCandidate : .noWiredInterface)
+        let json = String(decoding: try JSONEncoder().encode(route), as: UTF8.self)
+        for forbidden in ["127.", "lo0", "en0", "en6", "47984"] { XCTAssertFalse(json.contains(forbidden), forbidden) }
+
+        let plain = try routeTransport("127.0.0.1", enabled: true)
+        do { try await plain.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed { }
+        XCTAssertEqual(plain.routeSelection?.passes.first?.policy, .systemOrder)
+        XCTAssertNil(plain.routeSelection?.passes.first?.candidates.first?.egress, "not evaluated without the policy")
+        XCTAssertNil(plain.routeSelection?.wiredFirstOutcome)
+        XCTAssertEqual(plain.routeSelection?.selected?.kind, route.selected?.kind)
+    }
+
+    // The video receive-buffer record keeps unavailable values absent rather than zero.
+    func testVideoReceiveBufferMapsMeasuredFailedNotReachedAndUnknownStatesHonestly() throws {
+        typealias B = RouteSelectionDiagnostics.ReceiveBuffer
+        func map(_ state: Int, accepted: Bool, requested: Int32 = 2_883_584, size: Int32 = 2_883_584, granted: Int32 = 2_883_584) -> B {
+            RouteSelectionDiagnostics.receiveBuffer(SFReceiveBuffer(state: UInt8(state), accepted: accepted,
+                requested: requested, accepted_size: size, granted: granted))
+        }
+        XCTAssertEqual(map(SF_RECEIVE_BUFFER_MEASURED, accepted: true, size: 2_818_048, granted: 2_818_048),
+            B(state: .measured, requestedBytes: 2_883_584, acceptedBytes: 2_818_048, grantedBytes: 2_818_048))
+        XCTAssertEqual(map(SF_RECEIVE_BUFFER_MEASURED, accepted: false, size: 0, granted: 196_724),
+            B(state: .measured, requestedBytes: 2_883_584, acceptedBytes: nil, grantedBytes: 196_724), "no accepted size is absent, not zero")
+        XCTAssertEqual(map(SF_RECEIVE_BUFFER_QUERY_FAILED, accepted: true, granted: 0),
+            B(state: .queryFailed, requestedBytes: 2_883_584, acceptedBytes: 2_883_584, grantedBytes: nil))
+        XCTAssertEqual(map(SF_RECEIVE_BUFFER_BIND_FAILED, accepted: false, size: 0, granted: 0),
+            B(state: .bindFailed, requestedBytes: 2_883_584, acceptedBytes: nil, grantedBytes: nil))
+        XCTAssertEqual(map(SF_RECEIVE_BUFFER_NOT_REACHED, accepted: false, requested: 0, size: 0, granted: 0),
+            B(state: .notReached, requestedBytes: nil, acceptedBytes: nil, grantedBytes: nil))
+        XCTAssertEqual(map(9, accepted: true).state, .unknown)
+        XCTAssertNil(map(9, accepted: true).grantedBytes)
+        let json = String(decoding: try JSONEncoder().encode(map(SF_RECEIVE_BUFFER_BIND_FAILED, accepted: false)), as: UTF8.self)
+        XCTAssertFalse(json.contains("grantedBytes"), "unavailable values are omitted")
+    }
+
+    // The outcome is derived only from what the native record shows.
+    func testWiredFirstOutcomeDistinguishesSelectedUntestedFallbackAbsentAndUndetermined() {
+        typealias R = RouteSelectionDiagnostics
+        func c(_ egress: R.Egress?, _ outcome: R.Outcome) -> R.TestedCandidate {
+            .init(family: .ipv6, kind: .ipv6LinkLocal, interface: .unscoped, outcome: outcome, egress: egress)
+        }
+        func pass(_ candidates: [R.TestedCandidate], selected: Int?, truncated: Bool = false) -> R.Pass {
+            .init(portCategory: .standardHTTPS, requestedFamily: .unspecified, result: selected == nil ? .noWorkingAddress : .selected,
+                  candidateTotal: candidates.count + (truncated ? 1 : 0), candidates: candidates, candidatesTruncated: truncated,
+                  selectedPosition: selected, policy: .wiredFirst)
+        }
+        func kept(_ egress: R.Egress) -> R.Candidate { .init(family: .ipv6, kind: .ipv6LinkLocal, interface: .unscoped, egress: egress) }
+        func outcome(_ passes: [R.Pass], _ selected: R.Candidate?, _ wired: R.WiredInterface? = .present) -> R.WiredFirstOutcome? {
+            R.wiredFirstOutcome(passes: passes, passesTruncated: false, selected: selected, wiredInterface: wired)
+        }
+        XCTAssertEqual(outcome([pass([c(.other, .notReached), c(.wired, .accepted)], selected: 2)], kept(.wired)), .wiredSelected)
+        XCTAssertEqual(outcome([pass([c(.wired, .notTested)], selected: 1)], kept(.wired)), .wiredKeptUntested)
+        XCTAssertEqual(outcome([pass([c(.other, .accepted), c(.wired, .timedOut)], selected: 1)], kept(.other)), .wiredUnreachableFellBack)
+        XCTAssertEqual(outcome([pass([c(.other, .accepted), c(.other, .notReached)], selected: 1)], kept(.other)), .noWiredCandidate)
+        XCTAssertEqual(outcome([pass([c(.other, .accepted)], selected: 1)], kept(.other), .absent), .noWiredInterface)
+        XCTAssertEqual(outcome([pass([c(.wired, .rejected)], selected: nil)], nil), .noSelection)
+        XCTAssertEqual(outcome([pass([c(.other, .accepted)], selected: 1, truncated: true)], kept(.other)), .undetermined)
+        XCTAssertEqual(outcome([pass([c(.other, .accepted), c(.unknown, .notReached)], selected: 1)], kept(.other)), .undetermined)
+        XCTAssertEqual(outcome([pass([c(.other, .accepted)], selected: 1)], kept(.other), nil), .undetermined)
+        var systemPass = pass([c(.other, .accepted)], selected: 1); systemPass.policy = .systemOrder
+        XCTAssertNil(outcome([systemPass], kept(.other)))
+    }
+
+    func testRouteSelectionIsAbsentWithoutOptInAndUnavailableBeforeAStart() async throws {
+        XCTAssertFalse(TransportConfiguration(address: "localhost", appVersion: "7.1.431.0", rtspURL: nil,
+            serverCodecSupport: 0x100, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000,
+            supportedVideoFormats: 0x100, inputKey: Data(repeating: 1, count: 16), inputKeyID: 1).routeDiagnostics)
+        let optedOut = try routeTransport("127.0.0.1", enabled: false)
+        do { try await optedOut.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed { }
+        XCTAssertNil(optedOut.routeSelection, "no opt-in, no record, even after a real start")
+        let cancelled = try routeTransport("127.0.0.1", enabled: true)
+        cancelled.cancelStart()
+        do { try await cancelled.start(); XCTFail("Cancelled transport started") } catch is CancellationError { }
+        XCTAssertEqual(cancelled.routeSelection?.status, .unavailable, "no start reached common-c")
+        XCTAssertNil(cancelled.routeSelection?.selected)
+    }
+
+    func testRouteSelectionRecordsTheRealResolutionStageAndEncodesClassesOnly() async throws {
+        let sentinel = "127.0.0.1"
+        let transport = try routeTransport(sentinel, enabled: true)
+        do { try await transport.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed { }
+        let route = try XCTUnwrap(transport.routeSelection)
+        XCTAssertEqual(route.status, .collected)
+        XCTAssertEqual(route.inputKind, .numericIPv4)
+        XCTAssertEqual(route.stage, .selected)
+        XCTAssertEqual(route.passTotal, 1); XCTAssertFalse(route.passesTruncated)
+        let pass = try XCTUnwrap(route.passes.first)
+        XCTAssertEqual(pass.portCategory, .standardHTTPS)
+        XCTAssertEqual(pass.requestedFamily, .unspecified)
+        XCTAssertEqual(pass.result, .selected)
+        XCTAssertEqual(pass.candidateTotal, 1); XCTAssertFalse(pass.candidatesTruncated)
+        XCTAssertEqual(pass.selectedPosition, 1)
+        XCTAssertEqual(pass.candidates, [.init(family: .ipv4, kind: .ipv4Loopback, interface: .unscoped, outcome: .notTested, testedOrder: 1)])
+        XCTAssertEqual(route.selected, .init(family: .ipv4, kind: .ipv4Loopback, interface: .unscoped))
+
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let json = String(decoding: try encoder.encode(route), as: UTF8.self)
+        for forbidden in [sentinel, "127.", "lo0", "en0", "47984", "47989", "48010"] {
+            XCTAssertFalse(json.contains(forbidden), "route JSON must not contain \(forbidden)")
+        }
+        XCTAssertTrue(json.contains("\"kind\":\"ipv4Loopback\""))
+        XCTAssertTrue(json.contains("\"interface\":\"unscoped\""))
+    }
+
+    // The bridge's three states as the report sees them. An in-progress snapshot carries
+    // no stage, passes or selection and encodes as such; a later capture is a new value and
+    // leaves a snapshot already taken (as the desktop and mobile reports hold it) unchanged.
+    func testRouteSelectionSnapshotsDistinguishInProgressFromNoStartAndCaptured() throws {
+        // common-c's LI_ROUTE_* values (Limelight.h is not part of the bridge's Swift module).
+        var captured = SFRouteDiagnostics()
+        captured.input_kind = 3 /* LI_ROUTE_INPUT_MDNS_NAME */; captured.stage = 1 /* LI_ROUTE_STAGE_SELECTED */
+        captured.pass_total = 1; captured.passes_recorded = 1
+        captured.passes.0.port_category = 1 /* LI_ROUTE_PORT_STANDARD_HTTPS */
+        captured.passes.0.result = 3 /* LI_ROUTE_PASS_SELECTED */
+        captured.passes.0.candidate_total = 1; captured.passes.0.candidates_recorded = 1; captured.passes.0.selected_position = 1
+        captured.passes.0.candidates.0 = SFRouteCandidate(family: 2 /* LI_ROUTE_FAMILY_IPV6 */,
+            kind: 6 /* LI_ROUTE_KIND_IPV6_LINK_LOCAL */, outcome: 4 /* LI_ROUTE_OUTCOME_NOT_TESTED */,
+            interface_class: UInt8(SF_ROUTE_INTERFACE_WIFI), egress: UInt8(SF_ROUTE_EGRESS_NOT_EVALUATED), test_order: 1)
+        captured.selected_available = true; captured.selected = captured.passes.0.candidates.0
+
+        // A held start's snapshot, then the start completes later.
+        let pending = RouteSelectionDiagnostics.snapshot(state: Int32(SF_ROUTE_STATE_IN_PROGRESS), record: captured)
+        let completed = RouteSelectionDiagnostics.snapshot(state: Int32(SF_ROUTE_STATE_CAPTURED), record: captured)
+        XCTAssertEqual(pending.status, .inProgress)
+        XCTAssertNil(pending.inputKind); XCTAssertNil(pending.stage); XCTAssertNil(pending.selected)
+        XCTAssertEqual(pending.passTotal, 0); XCTAssertTrue(pending.passes.isEmpty)
+        XCTAssertEqual(completed.status, .collected); XCTAssertEqual(completed.stage, .selected)
+        XCTAssertEqual(completed.selected, .init(family: .ipv6, kind: .ipv6LinkLocal, interface: .wifi))
+        XCTAssertEqual(pending.status, .inProgress, "a finalized snapshot does not revive")
+
+        let none = RouteSelectionDiagnostics.snapshot(state: Int32(SF_ROUTE_STATE_NONE), record: captured)
+        XCTAssertEqual(none.status, .unavailable); XCTAssertNil(none.selected)
+        XCTAssertEqual(RouteSelectionDiagnostics.snapshot(state: 99, record: captured).status, .unavailable)
+
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let json = String(decoding: try encoder.encode(pending), as: UTF8.self)
+        XCTAssertTrue(json.contains("\"status\":\"inProgress\""))
+        for absent in ["\"stage\"", "\"selected\"", "\"inputKind\"", "ipv6", "wifi"] {
+            XCTAssertFalse(json.contains(absent), "in-progress JSON must not contain \(absent)")
+        }
+    }
+
+    func testRouteSelectionOptInIsDebugOnlyAndExplicit() {
+        #if DEBUG
+        XCTAssertTrue(RouteSelectionDiagnostics.isRequested(environment: ["SWIFTLIGHT_ROUTE_DIAGNOSTICS": "1"]))
+        #else
+        XCTAssertFalse(RouteSelectionDiagnostics.isRequested(environment: ["SWIFTLIGHT_ROUTE_DIAGNOSTICS": "1"]))
+        #endif
+        XCTAssertFalse(RouteSelectionDiagnostics.isRequested(environment: [:]))
+        XCTAssertFalse(RouteSelectionDiagnostics.isRequested(environment: ["SWIFTLIGHT_ROUTE_DIAGNOSTICS": "true"]))
+    }
 }

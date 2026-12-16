@@ -10,7 +10,7 @@ files=("$bridge/StreamBridge.c" "$bridge/AudioRing.c" "$bridge/AudioOutput.c" "$
  "$common/nanors/rs.c" "$common/nanors/deps/obl/oblas_common.c" "$common/nanors/deps/obl/oblas_lite.c")
 xcrun clang -std=gnu11 -fblocks -g -O1 -fsanitize="${SWIFTLIGHT_SANITIZERS:-address,undefined}" \
  -D__APPLE_USE_RFC_3542 -DHAS_SOCKLEN_T -DHAS_FCNTL -DHAS_POLL -DHAS_GETADDRINFO \
- -DHAS_GETNAMEINFO -DHAS_INET_PTON -DHAS_INET_NTOP -DHAS_MSGHDR_FLAGS -DNDEBUG -DLC_STEAM_CALLBACK_SELF_TEST \
+ -DHAS_GETNAMEINFO -DHAS_INET_PTON -DHAS_INET_NTOP -DHAS_MSGHDR_FLAGS -DNDEBUG -DLC_STEAM_CALLBACK_SELF_TEST -DLC_ROUTE_DIAGNOSTICS_SELF_TEST \
  -I"$bridge/include" -I"$common/src" -I"$common/enet/include" -I"$common/nanors" \
  -I"$common/nanors/deps" -I"$common/nanors/deps/obl" -I.build/dependencies/include \
  "${files[@]}" Tests/NativeTransport/main.c .build/dependencies/lib/libcrypto.a \

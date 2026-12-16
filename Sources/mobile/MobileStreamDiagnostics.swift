@@ -204,6 +204,7 @@ import os
             presentationRuntime: pipeline?.presentationDiagnostics, statisticsOverlayVisible: statisticsOverlayVisible,
             inputCaptured: inputEnabled, renderOptions: pipeline?.renderOptions, stream: stream,
             rttMilliseconds: network?.rttMilliseconds, rttVarianceMilliseconds: network?.rttVarianceMilliseconds,
+            routeSelection: transport?.routeSelection,
             pendingVideoFrames: network?.pendingVideoFrames, pendingAudioMilliseconds: network?.pendingAudioMilliseconds,
             audioQueuedFrames: network?.audioQueuedFrames, audioUnderrunFrames: network?.audioUnderrunFrames,
             audioOverrunFrames: network?.audioOverrunFrames, receivedFrames: network?.video.receivedFrames,
@@ -288,6 +289,8 @@ private struct MobileLatencySnapshot: Encodable, Sendable {
     let stream: StreamStatisticsSnapshot
     let rttMilliseconds: UInt32?
     let rttVarianceMilliseconds: UInt32?
+    /// Absent unless the launch opted in (`SWIFTLIGHT_ROUTE_DIAGNOSTICS=1`), as on macOS.
+    let routeSelection: RouteSelectionDiagnostics?
     let pendingVideoFrames: Int?
     let pendingAudioMilliseconds: Int?
     let audioQueuedFrames: UInt64?
