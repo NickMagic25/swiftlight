@@ -905,15 +905,18 @@ import XCTest
     private func replaceSettingNumber(_ identifier: String, with text: String, submit: Bool = true) throws {
         let field = app.textFields[identifier]
         revealSetting(field)
-        // Focus first: the initial tap can enter editing without participating
-        // in text selection. Then use native selection rather than Command-A.
-        let number = field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
-        number.tap()
-        number.doubleTap()
-        let selectAll = app.menuItems["Select All"]
-        if selectAll.exists { selectAll.tap() }
-        else if app.buttons["Select All"].exists { app.buttons["Select All"].tap() }
-        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        // One tap just inside the trailing edge puts the caret after the
+        // right-aligned digits; then delete exactly the current characters. The
+        // previous tap + double tap + Select All could leave the caret before the
+        // digits with nothing selected: one recorded miss kept the value unchanged
+        // for two seconds after its delete (issue #29). Command-key shortcuts
+        // cleared reliably on iPhone, but on iPad any synthesized modifier key
+        // left the app never reporting idle, stalling every later step.
+        let current = field.value as? String
+        let count = current == field.placeholderValue ? 0 : current?.count ?? 0
+        field.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -2, dy: 0)).tap()
+        if count > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count)) }
         let clearedValue = field.value as? String
         guard clearedValue == "" || clearedValue == field.placeholderValue else {
             attachScreenshot("Numeric field selection did not clear \(identifier)")
