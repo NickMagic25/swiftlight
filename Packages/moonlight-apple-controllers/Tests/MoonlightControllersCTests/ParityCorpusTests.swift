@@ -249,6 +249,8 @@ private final class ScriptedSource: NativeSteamControllerSource, @unchecked Send
                 case .nativeAccessRestored: log("event kind=4")
                 case .hapticsFailed: log("event kind=5")
                 case .hapticsRoute: log("event kind=6")
+                // As in the C facade: a manager without the DualSense HID opt-in never emits it.
+                case .dualSenseNative: break
                 }
             }
             manager = m
@@ -369,6 +371,8 @@ private final class ScriptedSource: NativeSteamControllerSource, @unchecked Send
         let text = switch result {
         case .accepted(.nativeSteam(let connection)): "accepted native \(connection)"
         case .accepted(.gameController): "accepted gc 0"
+        // Unreachable without the DualSense HID opt-in; no corpus row produces it.
+        case .accepted(.nativeDualSense): "accepted dualsense 0"
         case .paused: "paused"
         case .unsupported: "unsupported"
         case .invalid: "invalid"

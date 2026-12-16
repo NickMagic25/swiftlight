@@ -210,6 +210,9 @@ extension mcl_feedback_outcome {
             switch r {
             case .nativeSteam(let c): (UInt32(MCL_FEEDBACK_ROUTE_NATIVE_STEAM), c)
             case .gameController: (UInt32(MCL_FEEDBACK_ROUTE_GAME_CONTROLLER), 0)
+            // Never returned to a C client: its manager has no DualSense HID link, and ABI 1
+            // has no raw DualSense trigger feedback. ABI 1 has no constant for this route.
+            case .nativeDualSense: (UInt32(MCL_FEEDBACK_ROUTE_NONE), 0)
             }
         }
         switch result {

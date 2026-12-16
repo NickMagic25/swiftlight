@@ -44,6 +44,10 @@ import MoonlightControllerCore
                     e.kind = UInt32(MCL_EVENT_HAPTICS_FAILED); e.slot = slot; e.haptic_route = Int32(route.rawValue); e.code = Int64(code)
                 case .hapticsRoute(let slot, let route):
                     e.kind = UInt32(MCL_EVENT_HAPTICS_ROUTE); e.slot = slot; e.haptic_route = Int32(route.rawValue)
+                case .dualSenseNative:
+                    // A C manager never opens a DualSense's HID interface (ABI 1 has no
+                    // counterpart of `platformDualSenseHID`), so this is never emitted here.
+                    return
                 }
                 record.frame { record.options.on_event?(record.options.context, &e) }
             }

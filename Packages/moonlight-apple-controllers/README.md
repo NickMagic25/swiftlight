@@ -343,6 +343,10 @@ values that Swift clients use. Swift clients do not need it.
     `MCL_UNSUPPORTED_PLATFORM`.
   - Core utilities: the Steam report, battery and IMU parsers, haptic report checks, the
     Bluetooth LE connection flow, and the Bluetooth LE link over a client GATT vtable.
+  - Not in ABI 1: the macOS DualSense HID link. A C manager does not open it (Swift's
+    `platformDualSenseHID` opt-in has no C counterpart), and there is no raw DualSense
+    trigger feedback. C clients use the GameController route for a DualSense, with typed
+    adaptive triggers; the native route and its status events never occur.
 
 `scripts/build-c-library.sh` builds the library and checks the header. It then links
 `examples/CScenarioClient` with plain clang and runs it:
