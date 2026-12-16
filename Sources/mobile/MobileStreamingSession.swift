@@ -3,7 +3,7 @@ import AVFoundation
 import Combine
 import Network
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamHost
 import SwiftlightTransport
 import SwiftlightVideo
 import UIKit
@@ -23,6 +23,8 @@ import UIKit
     @Published private(set) var controlsVisible = false
     @Published private(set) var keyboardVisible = false
     @Published private(set) var keyboardInputIssue: String?
+    /// One attempt's route notice (Prefer Ethernet fell back); shown in the stream controls.
+    @Published private(set) var networkNotice: String?
     @Published private(set) var touchInputIssue: MobileTouchInputIssue?
     /// Current output capability/user preference, not a head-tracking state.
     @Published private(set) var spatialPlaybackAvailable: Bool?
@@ -66,15 +68,18 @@ import UIKit
         let generation = state.generation
         latencyCapture = MobileStreamDiagnostics.makeIfEnabled(settings: settings)
         isActive = true; hasVideo = false; errorMessage = nil; touchInputIssue = nil
-        keyboardVisible = false; keyboardInputIssue = nil
+        keyboardVisible = false; keyboardInputIssue = nil; networkNotice = nil
         status = "Connecting"; self.settings = settings
         resetStatisticsSamples()
         statisticsRequest = nil; statisticsSelection = nil
         self.statisticsPreferences = statisticsPreferences
         showingStatistics = showStatistics
         do {
-            let route = try await StreamConnectionRoute.resolve(client: client, hostID: host.id)
+            let route = try await StreamConnectionRoute.resolve(client: client, hostID: host.id,
+                preference: settings.networkPreference)
             try ensureCurrent(generation)
+            networkNotice = route.usesOrdinaryRouteDespiteEthernet ? StreamConnectionRoute.ethernetFallbackNotice : nil
+            if networkNotice != nil { status = StreamConnectionRoute.ethernetFallbackStatus }
             let info = route.info
             guard info.currentAppID == 0 || info.currentAppID == app.id else {
                 throw RunningApplicationConflict(hostInfo: info)
@@ -109,7 +114,7 @@ import UIKit
             try ensureCurrent(generation)
             let options = (latencyCapture?.renderOptions ?? .init()).resolvingHDRPresentation(settings: settings)
             let pipeline = StreamingPipeline(renderOptions: options)
-            let configuration = preparation.transportConfiguration(address: route.address.host,
+            let configuration = preparation.transportConfiguration(route: route,
                 sessionURL: response.sessionURL, displayRefreshHz: display.refreshHz)
             let transport = try StreamTransport(configuration: configuration, callbacks: .init(
                 setup: { pipeline.setup($0) }, video: { pipeline.receive($0) },
@@ -192,6 +197,19 @@ import UIKit
         if enabled, let transport { ControllerHub.shared.start(transport: transport, profile: settings.macControllerProfile) }
         else { ControllerHub.shared.pause() }
     }
+    /// Cancels and retires the caller awaiting `start` for the current attempt, so the
+    /// person's Cancel frees it for a new attempt instead of leaving it waiting on route
+    /// preparation. The launch owner sets this before each attempt.
+    var cancelLaunchOwner: (@MainActor () -> Void)?
+
+    /// The person cancelled while the stream was connecting: the launch owner is cancelled
+    /// and retired first (a new attempt may start at once, and the old one's completion can
+    /// no longer reach it), then this session is torn down as for any disconnect.
+    func cancelConnecting() async {
+        cancelLaunchOwner?()
+        await disconnect()
+    }
+
     func disconnect() async {
         if let stoppingTask { await stoppingTask.value; return }
         let capture = latencyCapture
@@ -237,7 +255,7 @@ import UIKit
         guard state.generation == generation, isActive else { return }
         switch event {
         case .started: status = "Waiting for video"
-        case .stage: status = "Connecting"
+        case .stage: status = networkNotice == nil ? "Connecting" : StreamConnectionRoute.ethernetFallbackStatus
         case .terminated(let code): fail("The host disconnected (\(code)).", generation: generation)
         case .failed(_, let code): fail("The streaming connection failed (\(code)).", generation: generation)
         case .audioFailure: fail("Audio output was interrupted. Reconnect to resume.", generation: generation)

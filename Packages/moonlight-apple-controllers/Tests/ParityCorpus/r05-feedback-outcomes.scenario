@@ -1,0 +1,20 @@
+@runners both
+# Row 5: feedback outcomes over one native link.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+feedback s1 slot 0 rumble 100 200
+feedback s1 slot 0 settings 9
+feedback s1 slot 0 haptic 8000
+feedback s1 slot 0 motion 2 250
+feedback s1 slot 3 rumble 1 1
+feedback s1 att A1 light 1 2 3
+pause s1
+feedback s1 slot 0 rumble 5 5
+end s1
+feedback s1 slot 0 rumble 5 5
+src s1 stop-complete
+drain

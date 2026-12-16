@@ -1,0 +1,33 @@
+link written -> active
+link-event connected 9 transport=1 battery=0
+link-event input 9 buttons=0x0
+gatt feature n=63 870909000030180047000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+gatt feature n=63 830000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+link written -> active
+link-event motion 9 sensor=1 x=0.0000 y=0.0000 z=-0.0000
+link-event motion 9 sensor=2 x=0.0000 y=0.0000 z=-0.0000
+link haptic -> active
+link output -> active
+link haptic -> active
+link settings -> active
+gatt read
+link written -> active
+link-event baseline 9 epoch=5
+gatt output id=0x80 n=9
+gatt output id=0x81 n=7
+gatt output id=0x82 n=3
+gatt output id=0x81 n=7
+gatt output id=0x82 n=3
+gatt feature n=63 870909010030000047000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+link restore -> queued=6
+link tick -> retire
+[c] link destroy -> OK
+[c] link tick -> INVALID_HANDLE
+[c] link destroy -> INVALID_HANDLE
+flow new display=notConnected
+[c] flow connectTapped capacity=0 -> INVALID_ARGUMENT count-untouched=1 display=notConnected->notConnected
+flow ev connectTapped -> [createManager] display=looking
+[c] flow destroy -> OK
+[c] flow ev connectTapped -> INVALID_HANDLE
+[c] flow destroy -> INVALID_HANDLE
+[c] gatt dispose

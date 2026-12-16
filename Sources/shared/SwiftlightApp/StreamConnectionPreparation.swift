@@ -1,7 +1,7 @@
 import Foundation
 import Security
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamHost
 import SwiftlightTransport
 import SwiftlightVideo
 
@@ -55,7 +55,7 @@ struct StreamConnectionPreparation: Sendable, CustomStringConvertible, CustomDeb
         audioOutput = settings.effectiveAudioOutput
     }
 
-    func transportConfiguration(address: String, sessionURL: String, displayRefreshHz: Double) -> TransportConfiguration {
+    func transportConfiguration(route: StreamConnectionRoute, sessionURL: String, displayRefreshHz: Double) -> TransportConfiguration {
         let formats: UInt32
         switch selection.codec {
         case .av1:
@@ -70,12 +70,14 @@ struct StreamConnectionPreparation: Sendable, CustomStringConvertible, CustomDeb
         case .auto:
             preconditionFailure("Transport requires a negotiated codec.")
         }
-        return TransportConfiguration(address: address, appVersion: host.appVersion, gfeVersion: host.gfeVersion,
+        return TransportConfiguration(address: route.address.host, appVersion: host.appVersion, gfeVersion: host.gfeVersion,
             rtspURL: sessionURL, serverCodecSupport: host.codecSupport, width: request.size.width,
             height: request.size.height, fps: request.fps, bitrateKbps: request.bitrateKbps,
             supportedVideoFormats: formats, inputKey: launchRequest.inputKey, inputKeyID: launchRequest.inputKeyID,
             hdr: selection.hdr, permissions: host.permissions, displayRefreshHz: displayRefreshHz,
-            audioChannels: audioChannels, audioOutput: audioOutput)
+            audioChannels: audioChannels, audioOutput: audioOutput,
+            routeDiagnostics: RouteSelectionDiagnostics.isRequested(), routePolicy: route.resolverOrder,
+            boundInterface: route.boundInterface, routePreparation: route.preparation)
     }
 
     var description: String {

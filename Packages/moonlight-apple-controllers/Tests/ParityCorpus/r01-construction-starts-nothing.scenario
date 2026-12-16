@@ -1,0 +1,9 @@
+@runners both
+# Row 1: constructing a manager and beginning a session start no source.
+manager
+begin s1
+drain
+query s1
+end s1
+drain
+query s1

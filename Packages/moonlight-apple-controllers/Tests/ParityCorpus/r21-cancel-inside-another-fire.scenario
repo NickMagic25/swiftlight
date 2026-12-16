@@ -1,0 +1,17 @@
+@runners c
+@swift-not-applicable notification tokens and their fire/dispose callbacks are C-facade objects; Swift clients await ControllerSession.waitUntilQuiescent()
+# Design §4.5 / review D1: two notifications become due together on a quiescent session. The
+# first one's fire cancels the second, which comes later in the same sweep. The cancelled one
+# never fires, and its dispose runs exactly once on a fresh main-queue turn: after a block the
+# client queued during that fire, never in the fire's own turn. (The session is retired first so
+# that no other sweep is already queued when the fire runs.)
+c: check-turns
+manager
+begin s1 nosource
+end s1
+drain
+c: notify s1 n1
+c: notify s1 n2
+c: cancel-in-fire n1 n2
+drain
+c: cancel n2

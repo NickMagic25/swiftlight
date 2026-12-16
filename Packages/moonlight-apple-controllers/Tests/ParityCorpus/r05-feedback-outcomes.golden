@@ -1,0 +1,29 @@
+factory s1
+source s1 start
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A1
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+source s1 rumble conn=1 100 200
+feedback s1 slot=0 rumble -> accepted native 1
+feedback s1 slot=0 settings -> unsupported
+feedback s1 slot=0 haptic -> invalid
+source s1 motion-rate conn=1 sensor=2 hz=250
+feedback s1 slot=0 motion -> accepted native 1
+feedback s1 slot=3 rumble -> unsupported
+feedback s1 att=A1 light -> unsupported
+source s1 rumble conn=1 0 0
+source s1 haptic conn=1 n=10
+source s1 haptic conn=1 n=8
+source s1 haptic conn=1 n=4
+source s1 haptic conn=1 n=8
+source s1 haptic conn=1 n=4
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+sink s1 release-held -> accepted
+feedback s1 slot=0 rumble -> paused
+source s1 stop
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+feedback s1 slot=0 rumble -> ended
+s1 stop completed
+[c] source s1 dispose
+[c] sink s1 retire
+[c] options s1 dispose

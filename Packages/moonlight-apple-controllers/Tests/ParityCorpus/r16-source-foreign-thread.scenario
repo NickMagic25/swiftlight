@@ -1,0 +1,19 @@
+@runners both
+# Row 16: source-worker ingress from another thread; stop completes once from a foreign thread and
+# nothing published after it reaches the session.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input-thread 1 a
+drain
+end s1
+src s1 stop-complete-thread
+src s1 input-thread 1 none
+src s1 stop-complete-thread
+drain
+src s1 input-thread 1 none
+src s1 stop-complete-thread
+query s1

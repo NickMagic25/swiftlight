@@ -36,6 +36,7 @@ struct MobileSettingsView: View {
                 MobileControllerSettingsSection(profile: $draft.macControllerProfile)
                 StreamSettingsSections(settings: $draft, preferences: $statisticsDraft,
                                        showByDefault: $showStatisticsByDefaultDraft)
+                StreamAdvancedSettingsSection(settings: $draft)
                 AppBuildIdentitySection()
             }
             .accessibilityIdentifier("streamSettingsForm")

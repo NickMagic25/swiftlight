@@ -1,0 +1,179 @@
+diff --git a/src/Limelight.h b/src/Limelight.h
+--- a/src/Limelight.h
++++ b/src/Limelight.h
+@@ -1264,6 +1264,21 @@ typedef struct _LI_ROUTE_PASS {
+     LI_ROUTE_CANDIDATE candidates[LI_ROUTE_MAX_CANDIDATES];
+ } LI_ROUTE_PASS;
+ 
++// Swiftlight: the video RTP socket's receive buffer for the same start, recorded once
++// when the socket is bound. Values are bytes as the socket APIs report them.
++#define LI_RECEIVE_BUFFER_NOT_REACHED  0 // no video socket was bound in this start
++#define LI_RECEIVE_BUFFER_MEASURED     1
++#define LI_RECEIVE_BUFFER_BIND_FAILED  2 // the video socket could not be created or bound
++#define LI_RECEIVE_BUFFER_QUERY_FAILED 3 // bound, but getsockopt(SO_RCVBUF) failed
++
++typedef struct _LI_RECEIVE_BUFFER {
++    uint8_t state;
++    bool accepted;          // setsockopt(SO_RCVBUF) accepted a size (acceptedSize)
++    int32_t requested;      // the size common-c first asked for
++    int32_t acceptedSize;   // after common-c's existing step-down, when accepted
++    int32_t granted;        // getsockopt(SO_RCVBUF) after binding, when MEASURED
++} LI_RECEIVE_BUFFER;
++
+ typedef struct _LI_ROUTE_DIAGNOSTICS {
+     uint8_t inputKind;
+     uint8_t stage;
+@@ -1272,6 +1287,7 @@ typedef struct _LI_ROUTE_DIAGNOSTICS {
+     LI_ROUTE_PASS passes[LI_ROUTE_MAX_PASSES];
+     bool selectedAvailable;       // set only after the stage keeps an address
+     LI_ROUTE_CANDIDATE selected;
++    LI_RECEIVE_BUFFER videoReceiveBuffer;
+ } LI_ROUTE_DIAGNOSTICS;
+ 
+ // Call on the thread that calls LiStartConnection*, before it. Applies to that start.
+@@ -1304,8 +1320,13 @@ typedef struct _LI_ROUTE_SELF_TEST_HOOKS {
+     void (*freeaddrinfo)(struct addrinfo* result);
+     // Return a socket to accept, or set errno and return -1 to reject or time out.
+     int (*connect)(const struct sockaddr_storage* address, unsigned short port);
++    // Replaces getsockopt(SO_RCVBUF) when recording the video receive buffer.
++    int (*getReceiveBuffer)(int socket, int* size);
+ } LI_ROUTE_SELF_TEST_HOOKS;
+ void LiRouteDiagnosticsSelfTestSetHooks(const LI_ROUTE_SELF_TEST_HOOKS* hooks);
++// Binds and closes a UDP socket through the video stream's own bind-and-record path,
++// recording into the current collection as startVideoStream would. Returns 0 if bound.
++int LiRouteSelfTestBindVideoSocket(const struct sockaddr_storage* local, int localLength, int requested);
+ #endif
+ 
+ #ifdef __cplusplus
+diff --git a/src/PlatformSockets.c b/src/PlatformSockets.c
+--- a/src/PlatformSockets.c
++++ b/src/PlatformSockets.c
+@@ -289,10 +289,19 @@ static void setSocketQos(SOCKET s, int socketQosType) {
+ }
+ 
+ SOCKET bindUdpSocket(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize, int socketQosType) {
++    return bindUdpSocketReporting(addressFamily, localAddr, addrLen, bufferSize, socketQosType, NULL);
++}
++
++SOCKET bindUdpSocketReporting(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize,
++                              int socketQosType, int* acceptedBufferSize) {
+     SOCKET s;
+     LC_SOCKADDR bindAddr;
+     int err;
+ 
++    if (acceptedBufferSize != NULL) {
++        *acceptedBufferSize = 0;
++    }
++
+     s = createSocket(addressFamily, SOCK_DGRAM, IPPROTO_UDP, false);
+     if (s == INVALID_SOCKET) {
+         return INVALID_SOCKET;
+@@ -369,6 +378,9 @@ SOCKET bindUdpSocket(int addressFamily, struct sockaddr_storage* localAddr, SOCK
+             err = setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&bufferSize, sizeof(bufferSize));
+             if (err == 0) {
+                 // Successfully set a buffer size
++                if (acceptedBufferSize != NULL) {
++                    *acceptedBufferSize = bufferSize;
++                }
+                 break;
+             }
+             else if (bufferSize <= RCV_BUFFER_SIZE_MIN) {
+@@ -891,6 +903,68 @@ static void routePassCandidates(LI_ROUTE_PASS* pass, const struct addrinfo* list
+     }
+ }
+ 
++#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
++#define ROUTE_GET_RECEIVE_BUFFER(s, size, length) (RouteSelfTestHooks.getReceiveBuffer ? \
++    RouteSelfTestHooks.getReceiveBuffer((int)(s), (size)) : getsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)(size), (length)))
++#else
++#define ROUTE_GET_RECEIVE_BUFFER(s, size, length) getsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)(size), (length))
++#endif
++
++// Records the video socket's receive buffer once, on the start thread, for an opted-in
++// start. Reads only this socket's own option; nothing here runs per packet.
++static void routeRecordVideoReceiveBuffer(SOCKET s, int requested, int accepted) {
++    LI_RECEIVE_BUFFER* record;
++    int granted = 0;
++    SOCKADDR_LEN length = sizeof(granted);
++
++    if (!RouteCollected) {
++        return;
++    }
++    record = &RouteRecord.videoReceiveBuffer;
++    memset(record, 0, sizeof(*record));
++    record->requested = requested;
++    record->accepted = accepted > 0;
++    record->acceptedSize = accepted > 0 ? accepted : 0;
++    if (s == INVALID_SOCKET) {
++        record->state = LI_RECEIVE_BUFFER_BIND_FAILED;
++    }
++    else if (ROUTE_GET_RECEIVE_BUFFER(s, &granted, &length) == 0 && length == sizeof(granted)) {
++        record->state = LI_RECEIVE_BUFFER_MEASURED;
++        record->granted = granted;
++    }
++    else {
++        record->state = LI_RECEIVE_BUFFER_QUERY_FAILED;
++    }
++}
++
++SOCKET bindVideoReceiveSocket(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize) {
++    int accepted = 0;
++    SOCKET s = bindUdpSocketReporting(addressFamily, localAddr, addrLen, bufferSize, SOCK_QOS_TYPE_VIDEO, &accepted);
++    int err = s == INVALID_SOCKET ? LastSocketError() : 0;
++
++    routeRecordVideoReceiveBuffer(s, bufferSize, accepted);
++    if (s == INVALID_SOCKET) {
++        // The caller reports the bind failure's own error.
++        SetLastSocketError(err);
++    }
++    return s;
++}
++
++#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
++int LiRouteSelfTestBindVideoSocket(const struct sockaddr_storage* local, int localLength, int requested) {
++    struct sockaddr_storage address;
++    SOCKET s;
++
++    memcpy(&address, local, sizeof(address));
++    s = bindVideoReceiveSocket(address.ss_family, &address, (SOCKADDR_LEN)localLength, requested);
++    if (s == INVALID_SOCKET) {
++        return -1;
++    }
++    closeSocket(s);
++    return 0;
++}
++#endif
++
+ static void routePassOutcome(LI_ROUTE_PASS* pass, unsigned int index, uint8_t outcome, unsigned int testOrder) {
+     if (pass != NULL && index < pass->candidatesRecorded) {
+         pass->candidates[index].outcome = outcome;
+diff --git a/src/PlatformSockets.h b/src/PlatformSockets.h
+--- a/src/PlatformSockets.h
++++ b/src/PlatformSockets.h
+@@ -126,6 +126,11 @@ int getLocalAddressByUdpConnect(const struct sockaddr_storage* targetAddr, SOCKA
+                                 struct sockaddr_storage* localAddr, SOCKADDR_LEN* localAddrLen);
+ int sendMtuSafe(SOCKET s, char* buffer, int size);
+ SOCKET bindUdpSocket(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize, int socketQosType);
++// bindUdpSocket, also reporting the SO_RCVBUF size setsockopt accepted (0 if none).
++SOCKET bindUdpSocketReporting(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize,
++                              int socketQosType, int* acceptedBufferSize);
++// The video RTP socket: bindUdpSocket, recording its receive buffer for an opted-in start.
++SOCKET bindVideoReceiveSocket(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize);
+ int enableNoDelay(SOCKET s);
+ int setSocketNonBlocking(SOCKET s, bool enabled);
+ int recvUdpSocket(SOCKET s, char* buffer, int size, bool useSelect);
+diff --git a/src/VideoStream.c b/src/VideoStream.c
+--- a/src/VideoStream.c
++++ b/src/VideoStream.c
+@@ -328,9 +328,8 @@ int startVideoStream(void* rendererContext, int drFlags) {
+         return err;
+     }
+ 
+-    rtpSocket = bindUdpSocket(RemoteAddr.ss_family, &LocalAddr, AddrLen,
+-                              RTP_RECV_PACKETS_BUFFERED * (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE),
+-                              SOCK_QOS_TYPE_VIDEO);
++    rtpSocket = bindVideoReceiveSocket(RemoteAddr.ss_family, &LocalAddr, AddrLen,
++                                       RTP_RECV_PACKETS_BUFFERED * (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE));
+     if (rtpSocket == INVALID_SOCKET) {
+         VideoCallbacks.cleanup();
+         return LastSocketError();

@@ -1,0 +1,17 @@
+@runners c
+# Row 12: notify on an already-quiescent session fires on a later turn, never inline; cancel
+# inside the fire is ALREADY_FIRED and the disposed token is then invalid; administrative calls
+# work on the valid ended handle.
+manager
+begin s1 nosource
+end s1
+drain
+query s1
+c: notify s1 n1
+drain
+c: cancel n1
+pause s1
+feedback s1 slot 0 rumble 1 1
+c: release s1
+c: query s1
+drain

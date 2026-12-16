@@ -74,6 +74,30 @@ required. See [PyroWave input, GPU ownership and validation](docs/pyrowave.md),
 [Swift ownership smoke](examples/swift/main.swift) and the full
 ownership/concurrency contract in the public header.
 
+### Swift facade (`MoonlightAppleDecoder`)
+
+The `MoonlightAppleDecoder` product is an idiomatic Swift facade over the same C
+ABI and engine. It imports only the `MoonlightAppleVideo` C module: there is no
+Swift C++ interoperability and no second engine. It requires macOS 14, iOS 17 or
+tvOS 17 (every public type carries that availability); the package's C baseline
+is unchanged. It provides typed `DecoderError` codes (including `busy`,
+`reentrantCall` and `closed`), `Admission`, the `VideoDecoder` facade with
+exactly-once `DecodeCompletion` delivery, `DecodeTrace`, `DecoderMetrics`,
+capability queries, and the neutral frame contract: `VideoFrame`,
+`VideoFrameStorage` (`.pixelBuffer` / `.gpuPlanes`), `GPUFrameLease`,
+`VideoColor` and `DecodedVideoFrame`. See [Swift facade](docs/swift-facade.md)
+for the lifetime, reentrancy and retirement contract.
+
+```sh
+swift test                         # facade tests over the engine with a portable fake backend
+swift run -c release mav-facade-smoke
+```
+
+The facade tests compile the production engine source against a test-only fake
+backend (target `MAVFakeEngine`, symbol-renamed, never vended by a product).
+They need no VideoToolbox hardware decode and create no Metal device; the GPU-lease
+variant runs only with `SWIFTLIGHT_RUN_HARDWARE_TESTS=1`.
+
 See [C++23 and Swift 6.3 validation](docs/toolchain-upgrade.md) for the upgrade's
 regression coverage and consumer compatibility checks.
 The [resolution/frame-rate matrix](docs/toolchain-matrix.md) covers 1080p60/120,

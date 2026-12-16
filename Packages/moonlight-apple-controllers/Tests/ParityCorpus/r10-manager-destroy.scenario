@@ -1,0 +1,20 @@
+@runners c
+# Row 10: destroy is BUSY while a session retires, succeeds once retired; the ended (unreleased)
+# handle is revoked with it.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+drain
+end s1
+c: destroy
+drain
+src s1 stop-complete
+drain
+query s1
+c: destroy
+c: query s1
+drain

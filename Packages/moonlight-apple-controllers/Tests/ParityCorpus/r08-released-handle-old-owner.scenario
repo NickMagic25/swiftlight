@@ -1,0 +1,17 @@
+@runners c
+# Row 8: releasing a handle during old-owner cleanup keeps the record: final releases still reach
+# the sink and retire follows once; the released handle is INVALID_HANDLE at once.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+drain
+end s1
+c: release s1
+c: query s1
+drain
+src s1 stop-complete
+drain

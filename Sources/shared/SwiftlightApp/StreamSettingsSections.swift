@@ -132,9 +132,12 @@ struct StreamQualitySettingsSection: View {
             if !settings.automaticBitrate {
                 VStack(alignment: .leading) {
                     LabeledContent("Bitrate", value: "\(bitrate) Mbps")
+                    // tvOS has no Slider; the numeric field below still sets the bitrate there.
+                    #if !os(tvOS)
                     Slider(value: $settings.bitrateMbps, in: 1...(settings.codec == .pyrowave ? 1000 : 150), step: 1)
                         .accessibilityLabel("Bitrate")
                         .accessibilityValue("\(bitrate) megabits per second")
+                    #endif
                 }
                 StreamNumericField("Bitrate (Mbps)", value: $settings.bitrateMbps, identifier: "customBitrate")
             }
@@ -234,6 +237,27 @@ struct StreamPerformanceSettingsSection: View {
                 Text("VSync can reduce tearing at the cost of latency.")
                 #endif
             }
+        }
+    }
+}
+
+/// Placed by each platform's settings wrapper after its other stream sections, so it
+/// follows that wrapper's save rules (per computer or global on Mac, Save on mobile).
+struct StreamAdvancedSettingsSection: View {
+    @Binding var settings: StreamSettings
+
+    var body: some View {
+        Section {
+            Picker("Network preference", selection: $settings.networkPreference) {
+                ForEach(NetworkPreference.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("networkPreference")
+            .accessibilityValue(settings.networkPreference.label)
+        } header: {
+            Text("Advanced")
+        } footer: {
+            Text("Automatic connects the way your device normally does. Prefer Ethernet uses a wired connection when one is available; otherwise it connects like Automatic. Prefer IPv4 tries IPv4 addresses first and uses IPv6 when needed. Changes apply to your next stream.")
         }
     }
 }

@@ -1,0 +1,6 @@
+report none buttons=0x0 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0 pads=0/0
+report a buttons=0x1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0 pads=0/0
+report ab buttons=0x3000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0 pads=0/0
+report short -> invalid
+battery-report 2 80 -> state=3 pct=80
+battery-report 4 150 -> state=5 pct=100

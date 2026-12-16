@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 typedef struct SFStream SFStream;
+// IF_NAMESIZE on Apple platforms, including the terminating NUL.
+enum { SF_INTERFACE_NAME_SIZE = 16 };
 typedef struct {
     const char *address, *app_version, *gfe_version, *rtsp_url;
     uint32_t server_codec_support, video_formats;
@@ -19,7 +21,28 @@ typedef struct {
     int display_refresh_rate_x100;
     int audio_channels;
     bool spatial_audio;
+    // Opt-in: classify the name-resolution stage's own candidates (see SFRouteDiagnostics).
+    bool route_diagnostics;
+    // SF_ROUTE_POLICY_*: the order in which name resolution tests candidates.
+    uint8_t route_policy;
+    // Nonzero: bind every common-c socket of this stream (TCP, UDP and both ENet hosts)
+    // to this interface, checked against bound_interface_name. A socket that cannot be
+    // bound fails instead of using another route. Zero: ordinary system routing.
+    uint32_t bound_interface_index;
+    char bound_interface_name[SF_INTERFACE_NAME_SIZE];
 } SFStreamConfiguration;
+enum {
+    // Resolver order (the default).
+    SF_ROUTE_POLICY_SYSTEM_ORDER = 0,
+    // Experimental: TCP-test candidates whose route leaves through a wired interface
+    // first, then the rest; the existing tests, timeouts and first success still decide.
+    // With no reachable wired candidate this is resolver order. It cannot move a
+    // candidate the system routes over another interface onto a wired one.
+    SF_ROUTE_POLICY_WIRED_FIRST = 1,
+    // TCP-test IPv4 candidates first, then the rest (IPv6 stays a fallback), each group
+    // in resolver order under the same tests, timeouts and first-success rule.
+    SF_ROUTE_POLICY_IPV4_FIRST = 2
+};
 typedef struct { uint32_t format; int width, height, fps; } SFVideoDescription;
 enum { SF_VIDEO_FRAGMENT_DATA = 0, SF_VIDEO_FRAGMENT_LOST = 1, SF_VIDEO_FRAGMENT_RECORD_START = 2 };
 typedef struct {
@@ -173,6 +196,127 @@ typedef struct {
     SFVideoTransportStatistics video;
 } SFTransportDiagnostics;
 bool sf_stream_diagnostics(SFStream *stream, SFTransportDiagnostics *diagnostics);
+
+// Route-selection classes for one start attempt, observed at common-c's own
+// resolution and TCP-test points. Values mirror common-c's LI_ROUTE_* constants;
+// interface classes are derived here from scoped IPv6 candidates. No names,
+// addresses, scope indexes, ports or error codes are carried.
+enum { SF_ROUTE_MAX_PASSES = 6, SF_ROUTE_MAX_CANDIDATES = 8 };
+enum {
+    SF_ROUTE_INTERFACE_UNSCOPED = 0, SF_ROUTE_INTERFACE_WIRED = 1, SF_ROUTE_INTERFACE_WIFI = 2,
+    SF_ROUTE_INTERFACE_CELLULAR = 3, SF_ROUTE_INTERFACE_LOOPBACK = 4, SF_ROUTE_INTERFACE_OTHER = 5,
+    SF_ROUTE_INTERFACE_UNKNOWN = 6
+};
+// Egress mirrors LI_ROUTE_EGRESS_*: evaluated only while a route policy is active.
+enum { SF_ROUTE_EGRESS_NOT_EVALUATED = 0, SF_ROUTE_EGRESS_WIRED = 1, SF_ROUTE_EGRESS_OTHER = 2, SF_ROUTE_EGRESS_UNKNOWN = 3 };
+// Whether an up, running interface with an address classified wired existed at the start.
+enum { SF_ROUTE_WIRED_NOT_EVALUATED = 0, SF_ROUTE_WIRED_PRESENT = 1, SF_ROUTE_WIRED_ABSENT = 2 };
+typedef struct {
+    uint8_t family, kind, outcome, interface_class;
+    uint8_t egress;      // SF_ROUTE_EGRESS_*
+    uint8_t test_order;  // 1-based order tested or kept untested, 0 if neither
+} SFRouteCandidate;
+typedef struct {
+    uint8_t port_category, requested_family, result, candidates_recorded;
+    uint16_t candidate_total, selected_position;
+    uint8_t policy;      // SF_ROUTE_POLICY_* applied to this pass
+    SFRouteCandidate candidates[SF_ROUTE_MAX_CANDIDATES];
+} SFRoutePass;
+// The same start's video RTP receive buffer, recorded once when that socket is bound.
+// Bytes as setsockopt/getsockopt(SO_RCVBUF) report them; mirrors LI_RECEIVE_BUFFER_*.
+enum { SF_RECEIVE_BUFFER_NOT_REACHED = 0, SF_RECEIVE_BUFFER_MEASURED = 1, SF_RECEIVE_BUFFER_BIND_FAILED = 2,
+       SF_RECEIVE_BUFFER_QUERY_FAILED = 3 };
+typedef struct {
+    uint8_t state;
+    bool accepted;          // setsockopt accepted accepted_size
+    int32_t requested, accepted_size, granted;
+} SFReceiveBuffer;
+typedef struct {
+    uint8_t input_kind, stage, pass_total, passes_recorded;
+    SFRoutePass passes[SF_ROUTE_MAX_PASSES];
+    bool selected_available;
+    SFRouteCandidate selected;
+    uint8_t wired_interface; // SF_ROUTE_WIRED_*
+    SFReceiveBuffer video_receive_buffer;
+} SFRouteDiagnostics;
+#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
+// Test-only: replaces the interface-index classifier (SF_ROUTE_INTERFACE_*); NULL restores it.
+void sf_route_self_test_set_interface_classifier(uint8_t (*classify)(uint32_t index));
+#endif
+// What sf_stream_route_diagnostics could copy at the moment of the call.
+enum {
+    // Not opted in, or no start of this stream entered common-c's collection.
+    SF_ROUTE_STATE_NONE = 0,
+    // An opted-in start is running and nothing is captured yet. It may still be
+    // resolving and testing candidates, or already past resolution in a later stage.
+    SF_ROUTE_STATE_IN_PROGRESS = 1,
+    // The start's record: captured when a stage fails (before the failure event is
+    // emitted) and again when the start returns. Later reads keep returning it.
+    SF_ROUTE_STATE_CAPTURED = 2
+};
+// Copies the record only in the CAPTURED state; otherwise zeroes it. A snapshot: a
+// start still in progress completes into this stream later, never into a copy taken.
+int sf_stream_route_diagnostics(SFStream *stream, SFRouteDiagnostics *diagnostics);
+// The interface binding of one stream's connection. Mirrors common-c's
+// LI_BOUND_INTERFACE_STATUS, without the interface's name or index.
+enum {
+    SF_BOUND_NOT_REQUESTED = 0, // the configuration had no bound interface
+    SF_BOUND_ACTIVE = 1,        // set for the start; counts are sockets actually bound
+    SF_BOUND_REFUSED = 2        // the interface no longer had that name and index: not started
+};
+enum {
+    SF_BOUND_FAILURE_NONE = 0, SF_BOUND_FAILURE_INTERFACE_GONE = 1, SF_BOUND_FAILURE_INTERFACE_CHANGED = 2,
+    SF_BOUND_FAILURE_OPTION = 3, SF_BOUND_FAILURE_UNSUPPORTED = 4
+};
+typedef struct {
+    uint8_t state;          // SF_BOUND_*
+    uint8_t first_failure;  // SF_BOUND_FAILURE_*
+    uint32_t tcp_sockets, udp_sockets, enet_sockets, failures;
+} SFBoundInterfaceStatus;
+// Copies the stream's latest binding status: taken when its start returns and again
+// when its connection stops. Zeroed (NOT_REQUESTED) before any start.
+void sf_stream_bound_interface_status(SFStream *stream, SFBoundInterfaceStatus *status);
+
+// Wired reachability probe for one host, independent of any stream.
+//
+// Lists up, running interfaces whose functional type is wired and that hold an address,
+// resolves host with the system resolver, and TCP-connects to port from sockets bound
+// (IP_BOUND_IF/IPV6_BOUND_IF) to each wired interface that can carry that address: a
+// scoped IPv6 address only on its own interface, other addresses on wired interfaces
+// with an address of the same family. All connects run concurrently and are closed
+// without sending data. Reachable routes are returned in resolver order, then interface
+// order, at most one per address. A connect proves TCP reachability over that interface
+// only; it does not authenticate the host.
+//
+// Bounded by timeout_ms after resolution (the system resolver keeps its own limits).
+// Signal cancel from any thread to end the connect wait early; NULL means none.
+enum { SF_WIRED_ROUTE_MAX = 8, SF_WIRED_ADDRESS_SIZE = 64 };
+enum {
+    SF_WIRED_PROBE_NO_INTERFACE = 0,   // no up, running wired interface with an address
+    SF_WIRED_PROBE_UNREACHABLE = 1,    // wired present; no bound connect succeeded
+    SF_WIRED_PROBE_REACHABLE = 2,      // at least one route returned
+    SF_WIRED_PROBE_RESOLVE_FAILED = 3, // wired present; the host did not resolve
+    SF_WIRED_PROBE_CANCELLED = 4,
+    SF_WIRED_PROBE_INVALID = 5         // bad arguments, or no socket could be created
+};
+typedef struct {
+    char address[SF_WIRED_ADDRESS_SIZE];  // numeric host; scoped IPv6 keeps its %interface
+    char interface_name[SF_INTERFACE_NAME_SIZE];
+    uint32_t interface_index;
+    uint8_t family;                       // 4 or 6
+} SFWiredRoute;
+typedef struct {
+    uint8_t result;            // SF_WIRED_PROBE_*
+    uint8_t wired_interfaces;  // wired interfaces found (saturates)
+    uint8_t attempts;          // bound connects started
+    uint8_t routes;            // entries written to routes_found
+    SFWiredRoute routes_found[SF_WIRED_ROUTE_MAX];
+} SFWiredProbe;
+typedef struct SFProbeCancel SFProbeCancel;
+SFProbeCancel *sf_probe_cancel_create(void);
+void sf_probe_cancel_signal(SFProbeCancel *cancel);
+void sf_probe_cancel_destroy(SFProbeCancel *cancel);
+void sf_wired_route_probe(const char *host, uint16_t port, int timeout_ms, SFProbeCancel *cancel, SFWiredProbe *result);
 const char *sf_stream_launch_query(void);
 // Both RTSP and HTTPS launch/resume use this single channel-mask mapping.
 // Unsupported channel counts return zero.

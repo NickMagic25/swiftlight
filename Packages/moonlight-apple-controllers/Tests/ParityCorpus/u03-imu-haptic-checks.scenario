@@ -1,0 +1,19 @@
+@runners both
+# Core utility routes (Addendum A clause 4, review G1): IMU parsing and haptic report checks.
+imu 45
+imu 47
+imu 42
+imu short
+haptic-size 80
+haptic-size 81
+haptic-size 82
+haptic-size 83
+haptic-size 84
+haptic-size 85
+haptic-size 86
+haptic-valid 81020000000000a0
+haptic-valid 81030000000000a0
+haptic-valid 820000
+haptic-valid 82000000
+haptic-valid 8000
+haptic-valid -

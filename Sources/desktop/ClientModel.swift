@@ -2,7 +2,8 @@
 import AppKit
 import Combine
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamDiscovery
+import MoonlightGameStreamHost
 import SwiftlightTransport
 import SwiftlightVideo
 
@@ -399,8 +400,11 @@ import SwiftlightVideo
                 let launchDisplay = try await streamWindow.prepare(settings: launchSettings)
                 try ensureCurrent(generation)
                 display = launchDisplay.0; hdrHeadroom = launchDisplay.1
-                let route = try await StreamConnectionRoute.resolve(client: client, hostID: host.id)
+                let route = try await StreamConnectionRoute.resolve(client: client, hostID: host.id,
+                    preference: launchSettings.networkPreference)
                 try ensureCurrent(generation)
+                // Prefer Ethernet could not use a wired route: say so once, then continue normally.
+                if route.usesOrdinaryRouteDespiteEthernet { message = StreamConnectionRoute.ethernetFallbackNotice }
                 let info = route.info
                 if info.currentAppID > 0 && info.currentAppID != app.id {
                     throw RunningApplicationConflict(hostInfo: info)
@@ -415,7 +419,7 @@ import SwiftlightVideo
                 let launchResponse = try await route.client.launchOrResume(preparation.launchRequest)
                 try ensureCurrent(generation)
                 let pipeline = StreamingPipeline(renderOptions: renderOptions.resolvingHDRPresentation(settings: launchSettings))
-                let config = preparation.transportConfiguration(address: route.address.host,
+                let config = preparation.transportConfiguration(route: route,
                     sessionURL: launchResponse.sessionURL, displayRefreshHz: display.refreshHz)
                 let transport = try StreamTransport(configuration: config, callbacks: .init(setup: { pipeline.setup($0) }, video: { pipeline.receive($0) },
                     event: { [weak model = self] event in Task { @MainActor in model?.handle(event, generation: generation) } }))

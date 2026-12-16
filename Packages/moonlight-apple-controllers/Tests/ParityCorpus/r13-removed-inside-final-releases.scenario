@@ -1,0 +1,18 @@
+@runners both
+# Row 13 (partial): with two attached controllers, end offers one final release per slot, in slot
+# order, before the source's stop completes. Ending emits no removed events (departures are row 6);
+# the hapticsRoute half of row 13 needs a GameController device and is not in this corpus.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+src s1 connected 2 usb
+src s1 input 2 none
+drain
+end s1
+drain
+src s1 stop-complete
+drain

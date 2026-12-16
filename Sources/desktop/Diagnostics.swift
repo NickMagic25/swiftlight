@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import SwiftlightVideo
 import SwiftlightCore
+import SwiftlightTransport
 
 private struct LiveDiagnostics: Encodable {
     let schemaVersion = 5
@@ -32,6 +33,8 @@ private struct LiveDiagnostics: Encodable {
     let rttMilliseconds: UInt32?
     let rttVarianceMilliseconds: UInt32?
     let interface: String?
+    /// Absent unless a Debug launch opted in (`SWIFTLIGHT_ROUTE_DIAGNOSTICS=1`).
+    let routeSelection: RouteSelectionDiagnostics?
     let pendingVideoFrames: Int?
     let pendingAudioMilliseconds: Int?
     let audioQueuedFrames: UInt64?
@@ -84,7 +87,7 @@ extension ClientModel {
             renderOptions: pipeline?.renderOptions,
             stream: streamStatisticsSnapshot,
             rttMilliseconds: stats?.rttMilliseconds, rttVarianceMilliseconds: stats?.rttVarianceMilliseconds,
-            interface: stats?.interfaceName, pendingVideoFrames: stats?.pendingVideoFrames,
+            interface: stats?.interfaceName, routeSelection: transport?.routeSelection, pendingVideoFrames: stats?.pendingVideoFrames,
             pendingAudioMilliseconds: stats?.pendingAudioMilliseconds, audioQueuedFrames: stats?.audioQueuedFrames,
             audioUnderrunFrames: stats?.audioUnderrunFrames, audioOverrunFrames: stats?.audioOverrunFrames,
             receivedFrames: stats?.video.receivedFrames, acquiredFrames: stats?.video.acquiredFrames,

@@ -13,6 +13,7 @@ contains what is implemented and used today, with no stand-in APIs.
 | Product | Contents | Imports |
 | --- | --- | --- |
 | `MoonlightControllerCore` | Controller values and held-input admission; session values (`ControllerDevice`, `ControllerPresentation`, `ControllerTouch`, `ControllerDelivery`); the 2026 Steam Controller report parser, IMU, battery, haptic, settings and attribute codecs; the motion rate gate; the bounded output queue; the DualSense HID report codec (trigger-only output framing with Bluetooth CRC, touch-record parsing and tracking, typed effects as factory blocks); the iOS Bluetooth LE connection flow, callback ownership and restore drains; and the Bluetooth LE link protocol over an injected GATT | Foundation only |
+| `MoonlightControllersC` (static, optional) | A thin C interface over the two products above, with the hand-written header `Sources/CMoonlightControllers/include/moonlight_controllers.h`; see [C interface](#c-interface-optional) | the two products above |
 | `MoonlightAppleControllers` | `ControllerManager` and `ControllerSession` (device ownership, slots, admission, pause/resume baselines, neutralization debt, feedback routing) over a client `ControllerSink`; `GameControllerDevices` and `ExtendedGamepadInput` for GameController devices; the native Steam Controller sources: `MacSteamControllerReader` (IOKit HID, macOS) and `SteamControllerBluetoothCentral` (CoreBluetooth, iOS); the opt-in DualSense HID link (IOKit HID, macOS only) | GameController, CoreHaptics, IOKit (macOS), CoreBluetooth (iOS), `MoonlightControllerCore` |
 
 `ControllerButtons` raw values equal the GameStream button bits Moonlight hosts
@@ -277,9 +278,13 @@ Nothing in this package stands in for these:
 
 ## Platforms
 
-Package minima are macOS 14 and iOS 17, matching Swiftlight's shared modules.
-Only macOS, iPhone and iPad are in scope. The manifest declares no tvOS or other
-platform, and these minima are not a statement of tested hardware support.
+Package minima are macOS 14, iOS 17 and tvOS 17, matching Swiftlight's shared
+modules. macOS, iPhone and iPad are the tested clients. On tvOS every product
+compiles, and the tests run on the tvOS Simulator. Controllers arrive only through
+GameController there: the native Steam Controller sources (the macOS HID reader and
+the iOS Bluetooth LE central) are not built, and the C facade returns
+`MCL_UNSUPPORTED_PLATFORM` for them. These minima are not a statement of tested
+hardware support.
 
 ## Concurrency
 
@@ -295,11 +300,81 @@ controller and restores them after. The native sources run on their own serial
 queues and publish events that the manager carries to the main actor, dropping
 any from an ended session or an earlier admission epoch.
 
+## C interface (optional)
+
+`MoonlightControllersC` is a static library for C clients. It adds no behavior: every
+call reaches the same `ControllerManager`, `ControllerSession`, native sources and Core
+values that Swift clients use. Swift clients do not need it.
+
+- **ABI.** `moonlight_controllers.h` is written by hand and versioned: `MCL_ABI_VERSION`
+  is 1, `mcl_abi_version()` must equal it, and every struct a client passes in carries
+  `struct_size` and `version` (`MCL_VERSION_MISMATCH` otherwise). `scripts/check-c-header.py`
+  compares its prototypes with the Swift compiler's generated ones.
+- **Threads.** Every call is made on the main thread; from any other thread it returns
+  `MCL_WRONG_THREAD` and touches nothing. The exceptions are `mcl_source_publish` and
+  `mcl_source_stop_complete`, which a custom source calls from its own workers; they copy
+  their payload before returning and keep the source's order. A call made from inside the
+  presentation callback returns `MCL_REENTRANT_CALL`.
+- **Handles.** Handles are 64-bit ids that are never reused. A released or unknown handle
+  is `MCL_INVALID_HANDLE`, and no output is written. An ended session still allows release,
+  the quiescence query and its notifications; other operations return `MCL_ENDED`, and
+  feedback returns `MCL_OK` with outcome `MCL_FEEDBACK_ENDED`.
+  - `mcl_manager_destroy` is `MCL_BUSY` while a session of the manager is still cleaning
+    up or still holds a notification. It revokes ended handles that were not released, and
+    it never ends a session.
+- **Contexts.** Each callback context a successful call takes is released exactly once, on
+  a later main-queue turn after its last callback has returned. That covers sink `retire`,
+  the session options' `dispose` (after that retire; the presentation policy and source
+  factory are never called after it), the manager's `dispose`, notification `dispose`,
+  custom source `dispose`, GATT `dispose` and the Bluetooth LE client `dispose`. A
+  notification cancelled or fired during a turn is disposed on a later turn, never in the
+  turn that cancelled or fired it. Where a dispose is optional and NULL, its header comment
+  names the point after which the context is no longer used.
+- **Frames.** Reentrancy and frame tracking are process-wide: any ordinary call from inside
+  a presentation policy is `MCL_REENTRANT_CALL`, and `mcl_manager_destroy` is `MCL_BUSY`
+  inside any client callback of that manager. Custom-source calls and the presentation
+  policy are not counted toward a session's retirement; neither can run once the session
+  is quiescent, which retirement requires.
+- **Scope.**
+  - The C1 calls cover the manager, sessions, sinks, feedback, events, notifications, the
+    macOS HID source and the macOS input-access query and request.
+  - The C2 calls cover a custom source vtable.
+  - The C3 calls cover the iOS Bluetooth LE central; on other platforms they return
+    `MCL_UNSUPPORTED_PLATFORM`.
+  - Core utilities: the Steam report, battery and IMU parsers, haptic report checks, the
+    Bluetooth LE connection flow, and the Bluetooth LE link over a client GATT vtable.
+  - Not in ABI 1: the macOS DualSense HID link. A C manager does not open it (Swift's
+    `platformDualSenseHID` opt-in has no C counterpart), and there is no raw DualSense
+    trigger feedback. C clients use the GameController route for a DualSense, with typed
+    adaptive triggers; the native route and its status events never occur.
+
+`scripts/build-c-library.sh` builds the library and checks the header. It then links
+`examples/CScenarioClient` with plain clang and runs it:
+
+```sh
+clang -target arm64-apple-macos14.0 main.o libMoonlightControllersC.a \
+  -L"$(xcrun --sdk macosx --show-sdk-path)/usr/lib/swift" -o CScenarioClient
+```
+
+The archive's autolink entries name the system frameworks and the OS Swift runtime, so the
+linked binary depends only on the OS. With `--xcframework`, the script also packages macOS,
+iOS and iOS simulator archives into an XCFramework; it signs and installs nothing.
+
+`Tests/ParityCorpus` declares controller scenarios once, with golden logs. Two runners
+replay them and compare against the same goldens: `ParityCorpusTests` through the Swift
+API, and the C client through this interface, on its own main-thread `CFRunLoop`. Steps
+that only the C interface has (handle validity, destroy, notifications, reentrancy, wrong
+thread) are marked `c:` and the Swift runner skips them; it compares every row's engine
+lines, and a row with none is reported as not applicable rather than passed. The corpus
+README maps its rows to the design's rows and Addendum A. Every source in the corpus is
+scripted.
+
 ## Build and test
 
 ```sh
 swift test
 cd examples/StandaloneSwiftClient && swift run
+scripts/build-c-library.sh        # optional C interface and C client
 ```
 
 The example is an independent client that depends on this package by relative
@@ -309,7 +384,7 @@ GATT and that injected source, so it needs no hardware and claims no hardware
 result.
 
 From a Swiftlight checkout, `scripts/validate-controller-package.sh` copies only
-this directory outside the checkout and runs both commands there with fresh
+this directory outside the checkout and runs these commands there with fresh
 caches, after checking that the package declares no dependencies and imports no
 Swiftlight module. `scripts/validate-ci.sh` runs it.
 

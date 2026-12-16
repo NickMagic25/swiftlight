@@ -1,0 +1,29 @@
+@runners c
+# Addendum A (review G1): disposal inside callback frames.
+# 1. stop_complete called inside the source's own stop: OK, ingress closes, a second completion
+#    is ALREADY_FIRED, and the source's dispose follows the completion on a fresh turn.
+# 2. A Core link destroyed inside its own GATT callback: later calls are INVALID_HANDLE, a second
+#    destroy is INVALID_HANDLE, and the GATT dispose runs once, outside every GATT frame.
+# 3. A Core flow destroyed inside a GATT callback of another owner: later flow calls are
+#    INVALID_HANDLE.
+manager
+begin s1
+src s1 complete-in-stop
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+end s1
+src s1 input 1 a
+src s1 stop-complete
+drain
+flow new allowed
+link new 7
+link flow-destroy-in-gatt
+link destroy-in-gatt
+link notify 1
+c: link tick 1.5
+c: link destroy
+c: flow ev connectTapped
+c: flow destroy
+drain

@@ -237,6 +237,60 @@ import XCTest
         app.buttons["saveStreamSettings"].tap()
     }
 
+    func testNetworkPreferenceIsAdvancedDefaultsToAutomaticCancelsAndPersists() throws {
+        launch()
+        openSettings()
+        let preference = app.buttons["networkPreference"]
+        revealSetting(preference)
+        let original = try XCTUnwrap(preference.value as? String)
+        XCTAssertTrue(["Automatic", "Prefer Ethernet", "Prefer IPv4"].contains(original))
+        XCTAssertTrue(app.staticTexts["Advanced"].exists || app.staticTexts["ADVANCED"].exists, "Advanced section header")
+        let footer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Changes apply to your next stream.")).firstMatch
+        XCTAssertTrue(footer.exists, "next-connection footer")
+        preference.tap()
+        for option in ["Automatic", "Prefer Ethernet", "Prefer IPv4"] {
+            XCTAssertTrue(app.buttons[option].waitForExistence(timeout: 5), option)
+        }
+        attachScreenshot("Network preference choices")
+        let changed = original == "Prefer IPv4" ? "Prefer Ethernet" : "Prefer IPv4"
+        app.buttons[changed].tap()
+        XCTAssertEqual(preference.value as? String, changed)
+        attachScreenshot("Network preference draft \(changed)")
+        app.buttons["cancelStreamSettings"].tap()
+        openSettings()
+        revealSetting(preference)
+        XCTAssertEqual(preference.value as? String, original, "Cancel discards the draft")
+        chooseSetting(preference, option: changed)
+        app.buttons["saveStreamSettings"].tap()
+        app.terminate()
+        launch()
+        openSettings()
+        revealSetting(preference)
+        XCTAssertEqual(preference.value as? String, changed, "Save persists across launches")
+        attachScreenshot("Saved network preference")
+        chooseSetting(preference, option: original)
+        app.buttons["saveStreamSettings"].tap()
+    }
+
+    func testNetworkPreferenceAtAccessibilityTextSize() throws {
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        launch()
+        openSettings()
+        // At this size the Form is many screens long; Advanced sits just above the build identity.
+        let form = app.descendants(matching: .any)["streamSettingsForm"].firstMatch
+        let preference = app.buttons["networkPreference"]
+        for _ in 0..<40 where !(preference.exists && preference.isHittable) { form.swipeUp() }
+        revealSetting(preference)
+        XCTAssertTrue(preference.isHittable)
+        XCTAssertEqual(preference.value as? String, "Automatic")
+        attachScreenshot("Network preference at accessibility text size")
+        let footer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Prefer IPv4 tries IPv4 addresses first")).firstMatch
+        for _ in 0..<6 where !(footer.exists && footer.isHittable) { form.swipeUp() }
+        XCTAssertTrue(footer.exists, "the footer is present at accessibility text size")
+        attachScreenshot("Network preference footer at accessibility text size")
+        app.buttons["cancelStreamSettings"].tap()
+    }
+
     func testMobileTouchModesCancelSaveAndPersist() throws {
         launch()
         openSettings()

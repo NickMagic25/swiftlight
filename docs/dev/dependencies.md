@@ -6,7 +6,7 @@ The selected common-c revision includes three upstream frame-loss recovery fixes
 
 `scripts/prepare-common-c.py`, called by the native bootstrap, verifies the main and nested checkout revisions and rejects modified tracked upstream files. It archives only committed sources, applies each patch named in `patches/moonlight-common-c/series` with `git apply --check`, and writes the generated tree at `Sources/shared/CStreamBridge/vendor/common-c`. That directory is ignored by Git. Despite its compatibility path name, it is generated build input, not another maintained source copy.
 
-`Package.swift` explicitly compiles the generated common-c C files, its bundled ENet and nanors into `CStreamBridge`, alongside Swiftlight's ownership/input/audio adapters. The app statically links this target through `SwiftlightTransport`. The native sanitizer harness compiles the same generated sources. Common-c owns RTSP/SDP negotiation, encrypted streaming, video depacketization/FEC/recovery, audio transport and input transmission. The HTTP host certificate/PIN pairing flow remains in `SwiftlightHost`, following upstream clients; see `host-protocol-details.md`.
+`Package.swift` explicitly compiles the generated common-c C files, its bundled ENet and nanors into `CStreamBridge`, alongside Swiftlight's ownership/input/audio adapters. The app statically links this target through `SwiftlightTransport`. The native sanitizer harness compiles the same generated sources. Common-c owns RTSP/SDP negotiation, encrypted streaming, video depacketization/FEC/recovery, audio transport and input transmission. The HTTP host certificate/PIN pairing flow remains in the host package's `MoonlightGameStreamHost`, following upstream clients; see `host-protocol-details.md`.
 
 The current series contains seven focused patches: cancellation/termination lifetime, Darwin clock epoch, bound video socket address, confirmed RTP frame-outcome counters, PyroWave profile/record-framing transport, per-frame transport timing milestones, and the 2026 Steam Controller extensions (Vibepollo haptics, settings relay, motion, battery and attributes). The counters observe receive/recovery decisions; delivered partial PyroWave frames with unrepaired packet loss count as network loss. The fifth patch ports Nonary's protocol implementation onto the immutable upstream pin without adding its unrelated controller changes. It keeps the selected upstream's newer recovery fixes, bounds lost-packet synthesis, preserves payload boundaries for decoder recovery, and rejects explicit incompatible bitstream revisions or unavailable selected profiles. The sixth patch carries the decisive packet receipt, final FEC readiness, queue-offer time and partial-frame status with the same decode unit; it changes no queue admission or recovery policy. See the [patch rationale](../../patches/moonlight-common-c/README.md) and [transport contract](transport.md).
 
@@ -26,6 +26,10 @@ Fresh clones can use `--recurse-submodules`; bootstrap also initializes missing 
 
 `Packages/moonlight-apple-controllers/` is the reusable `MoonlightAppleControllers` Swift package. It is first-party source with no package dependencies and no bootstrap inputs. The root `Package.swift` consumes it by local path (`SwiftlightCore`, `SwiftlightTransport` and the app use `MoonlightControllerCore`), and the Xcode app target links its two products through a local package reference. `scripts/validate-controller-package.sh`, part of `scripts/validate-ci.sh`, builds and tests a relocated copy of the package directory and runs its standalone example client. Controller sessions, slots, the macOS HID reader and the iOS CoreBluetooth central are in the package; `ControllerHub` is Swiftlight's thin glue over it. The package's GameController motion axes follow SDL's `src/joystick/apple/SDL_mfijoystick.m` and its Bluetooth LE layout follows SDL's `src/hidapi/ios/hid.m` (both zlib, reference only; see [licensing](../licensing.md)). See the [package README](../../Packages/moonlight-apple-controllers/README.md) for what has moved so far.
 
+## First-party host package
+
+`Packages/moonlight-apple-host/` is the reusable `MoonlightAppleHost` Swift package: the `MoonlightGameStreamHost` product (pairing, host control, identity and pins, saved hosts) and the optional `MoonlightGameStreamDiscovery` product (Bonjour). It replaced the root `SwiftlightHost` and `CHostCrypto` targets without changing trust checks, protocol, cryptography or any persisted identifier; `HostCompatibility` names those identifiers and the package tests pin them. It has no package dependencies. Its private `CHostCrypto` bridge needs OpenSSL libcrypto under the package's `.build/native`; `scripts/bootstrap-dependencies.sh` stages the same verified OpenSSL build there (`prepare-native.sh --macos-prefix`, and `--ios-include` for mobile headers), so the host bridge and `CStreamBridge` link one OpenSSL. Mobile app builds keep supplying the SDK-specific library search path from the Xcode project. The root `Package.swift` and the Xcode app target consume both products through a local package reference. `scripts/validate-host-package.sh`, part of `scripts/validate-ci.sh`, copies only the package directory outside the checkout, prepares its native input there (from source, or from bootstrap's prefix in CI), and runs its 36 tests and standalone example client. See the [package README](../../Packages/moonlight-apple-host/README.md).
+
 ## First-party decoder package
 
 `Packages/moonlight-apple-decoder/` contains the reusable `MoonlightAppleVideo`
@@ -43,6 +47,12 @@ keep its CMake and SwiftPM source lists consistent, and preserve the public
 ownership and completion contract. Its standalone CMake library and SwiftPM
 ownership smoke remain available for reusable-library validation and other
 consumers. Sources stay outside the app target's synchronized folders.
+
+`SwiftlightVideo` consumes the package's `MoonlightAppleDecoder` Swift facade
+product for HEVC/AV1 and the neutral `VideoFrame` contract. The facade imports
+only the C module; it adds no engine and needs no C++ interoperability. Its
+`swift test` suite uses a symbol-renamed, test-only fake backend that no product
+vends. See the [facade contract](../../Packages/moonlight-apple-decoder/docs/swift-facade.md).
 
 The decoder's own `Dependencies/pyrowave` submodule remains pinned to
 `488564aa2b5ffca0377938c27a1b67fce817c5b9` for its standalone PyroWave backend.
@@ -63,6 +73,9 @@ CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache" \
   swift run --package-path Packages/moonlight-apple-decoder \
   --scratch-path "$PWD/.build/decoder-swiftpm" --disable-sandbox --manifest-cache none \
   -c release mav-swift-smoke
+CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache" \
+  swift test --package-path Packages/moonlight-apple-decoder \
+  --scratch-path "$PWD/.build/decoder-swiftpm" --disable-sandbox --manifest-cache none
 ```
 
 Run the relevant Swiftlight tests and the Xcode app build after decoder changes;
@@ -98,9 +111,9 @@ public header exposes no upstream types. The bridge retains outer input/framing
 bounds and ownership, while PyroWave's native API owns codec parsing and decode
 readiness. It does not duplicate coefficient validation. Changes to codec
 acceptance or GPU decoding belong in the fork and require an intentional pin
-update. `CNativeVideoABI` adapts optional
-metadata/trace functions at the local VideoToolbox decoder ABI boundary.
-Neither target creates another VideoToolbox session.
+update. HEVC/AV1 completion metadata and the optional stage trace come through
+the decoder package's `MoonlightAppleDecoder` facade; the bridge creates no
+VideoToolbox session.
 This direct PyroWave implementation is explicitly authorized for this feature;
 MoonlightAppleVideo continues to own the VideoToolbox path.
 

@@ -1,0 +1,12 @@
+[c] sink s1 retire
+[c] options s1 dispose
+query s1 active=0 quiescent=1
+[c] notify s1 n1 -> OK
+[c] notification n1 fire
+[c] cancel n1 inside fire -> ALREADY_FIRED
+[c] notification n1 dispose
+[c] cancel n1 -> INVALID_HANDLE
+[c] pause s1 -> ENDED
+feedback s1 slot=0 rumble -> ended
+[c] release s1 -> OK
+[c] query s1 -> INVALID_HANDLE untouched=1

@@ -1,0 +1,7 @@
+[c] stale pause -> INVALID_HANDLE
+[c] stale is_active -> INVALID_HANDLE untouched=1
+[c] end s1 -> ENDED
+[c] resume s1 -> ENDED
+query s1 active=0 quiescent=1
+[c] sink s1 retire
+[c] options s1 dispose

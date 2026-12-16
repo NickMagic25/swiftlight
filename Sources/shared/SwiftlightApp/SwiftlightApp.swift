@@ -87,6 +87,9 @@ struct SwiftlightApp: App {
                                    toggle: session.toggleStatistics)
             }
         }
+        #elseif os(tvOS)
+        // Compile foundation only; the TV adapter in Sources/tv presents no streaming yet.
+        WindowGroup { TVContentView() }
         #endif
     }
 }
@@ -102,6 +105,8 @@ struct SwiftlightApp: App {
 }
 #endif
 
+// Menu commands exist on the Mac and on iPad hardware keyboards; tvOS has neither.
+#if os(macOS) || os(iOS)
 private struct StatisticsMenuItem: View {
     let visible: Bool
     let enabled: Bool
@@ -113,3 +118,4 @@ private struct StatisticsMenuItem: View {
             .disabled(!enabled)
     }
 }
+#endif

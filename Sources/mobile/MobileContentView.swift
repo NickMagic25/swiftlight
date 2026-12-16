@@ -1,7 +1,8 @@
 #if os(iOS)
 import SwiftUI
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamDiscovery
+import MoonlightGameStreamHost
 
 struct MobileContentView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -12,6 +13,10 @@ struct MobileContentView: View {
     @State private var preferredCompactColumn = NavigationSplitViewColumn.sidebar
     @State private var launchTask: Task<Void, Never>?
     @State private var launchGeneration: UInt64 = 0
+    /// The connecting Cancel retired a launch that had not finished starting. The session's
+    /// resulting inactive change then refreshes nothing, as before the owner was cancelled: a
+    /// refresh there would hold `model.busy` and block the retry the Cancel just allowed.
+    @State private var cancelledPendingLaunch = false
     @State private var launchMessage: String?
     @State private var controllerNavigation = ControllerMenuNavigation()
 
@@ -27,15 +32,15 @@ struct MobileContentView: View {
         .background(MobileDisplayProbe(onChange: session.updateDisplay).allowsHitTesting(false).accessibilityHidden(true))
         .sheet(isPresented: $model.showingAddComputer, onDismiss: model.dismissAddComputer) {
             MobileAddComputerView(model: model)
-                .presentationSizing(.form)
+                .formSheetSizing()
         }
         .sheet(isPresented: $model.showingPairing, onDismiss: model.cancelPairing) {
             MobilePairingView(model: model)
-                .presentationSizing(.form)
+                .formSheetSizing()
         }
         .sheet(isPresented: $showingSettings) {
             MobileSettingsView(model: model)
-                .presentationSizing(.form)
+                .formSheetSizing()
         }
         .background(MobileStreamPresentation(session: session).allowsHitTesting(false).accessibilityHidden(true))
         .alert("Unable to continue", isPresented: Binding(
@@ -85,8 +90,10 @@ struct MobileContentView: View {
         }
         .onChange(of: session.isActive) { wasActive, isActive in
             model.setStreaming(isActive)
+            let cancelledLaunch = cancelledPendingLaunch
+            if !isActive { cancelledPendingLaunch = false }
             if wasActive, !isActive, let error = session.errorMessage { launchMessage = error }
-            if wasActive, !isActive, scenePhase == .active, launchTask == nil,
+            if wasActive, !isActive, scenePhase == .active, launchTask == nil, !cancelledLaunch,
                session.errorMessage == nil, model.remoteApplicationAction == nil {
                 // Disconnect is local; refresh to show the host app still running.
                 model.refresh()
@@ -296,8 +303,11 @@ struct MobileContentView: View {
         let showStatistics = model.showStatisticsByDefault
         launchGeneration &+= 1
         let generation = launchGeneration
+        // The connecting Cancel retires this caller too, not only the session.
+        cancelledPendingLaunch = false
+        session.cancelLaunchOwner = { cancelledPendingLaunch = true; cancelLaunch() }
         launchTask = Task {
-            defer { if launchGeneration == generation { launchTask = nil } }
+            defer { if launchGeneration == generation { launchTask = nil; session.cancelLaunchOwner = nil } }
             do {
                 try Task.checkCancellation()
                 try await session.start(client: client, host: host, app: app, settings: settings,
@@ -323,6 +333,7 @@ struct MobileContentView: View {
         launchGeneration &+= 1
         launchTask?.cancel()
         launchTask = nil
+        session.cancelLaunchOwner = nil
         model.cancelLaunchPreparation()
     }
 }
@@ -500,4 +511,15 @@ private struct MobilePairingView: View {
     }
 }
 
+private extension View {
+    /// Form-sized sheets on iOS/iPadOS 18 and later. iOS 17 has no sizing API and keeps the
+    /// system's default sheet size; that older-OS presentation has not been run.
+    @ViewBuilder func formSheetSizing() -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.form)
+        } else {
+            self
+        }
+    }
+}
 #endif

@@ -2,23 +2,26 @@ import Foundation
 import CoreVideo
 import Metal
 import MoonlightAppleVideo
-import CNativeVideoABI
+import MoonlightAppleDecoder
 import CPyrowaveBridge
+
+/// The decoder package's neutral color value. Swiftlight keeps its Codable
+/// diagnostic-export representation below.
+public typealias VideoColor = MoonlightAppleDecoder.VideoColor
 
 public enum VideoCodec: String, Codable, Sendable, CaseIterable {
     case hevc, av1, pyrowave
-    var native: mav_codec {
+    /// The decoder package codec for HEVC/AV1; PyroWave uses its direct Metal backend.
+    var decoderCodec: Codec {
         switch self {
-        case .hevc: MAV_CODEC_HEVC
-        case .av1: MAV_CODEC_AV1
+        case .hevc: .hevc
+        case .av1: .av1
         case .pyrowave: preconditionFailure("PyroWave uses its direct Metal backend")
         }
     }
     public var hardwareCandidate: Bool {
         if self == .pyrowave { return sp_device_is_supported() != 0 }
-        var value = mav_capability()
-        value.struct_size = UInt32(MemoryLayout<mav_capability>.size); value.version = UInt32(MAV_ABI_VERSION)
-        return mav_query_capability(native, &value) == MAV_OK && value.hardware_decode_candidate != 0
+        return MoonlightAppleDecoder.VideoDecoder.capability(for: decoderCodec).hardwareDecodeCandidate
     }
     /// Probes the requested profile through the native decoder's bounded hardware
     /// decode check. Call off the UI actor; generic codec support does not establish
@@ -26,10 +29,9 @@ public enum VideoCodec: String, Codable, Sendable, CaseIterable {
     public func hardwareProfileCandidate(bitDepth: Int, chromaFormat: Int) -> Bool {
         guard [8, 10].contains(bitDepth), [1, 3].contains(chromaFormat) else { return false }
         if self == .pyrowave { return sp_device_is_supported() != 0 }
-        var value = mav_capability()
-        value.struct_size = UInt32(MemoryLayout<mav_capability>.size); value.version = UInt32(MAV_ABI_VERSION)
-        return mav_query_profile_capability(native, UInt32(bitDepth), UInt32(chromaFormat), &value) == MAV_OK &&
-            value.api_available != 0 && value.hardware_decode_candidate != 0
+        let query = ProfileQuery(codec: decoderCodec, bitDepth: bitDepth, chromaFormat: chromaFormat == 3 ? .yuv444 : .yuv420)
+        guard let value = try? MoonlightAppleDecoder.VideoDecoder.profileCapability(query) else { return false }
+        return value.apiAvailable && value.hardwareDecodeCandidate
     }
 }
 
@@ -38,6 +40,7 @@ public struct VideoFailure: Error, CustomStringConvertible, Sendable {
     public let code: UInt32
     public var description: String { "\(operation): \(String(cString: mav_result_string(mav_result(rawValue: code)))) (\(code))" }
     init(_ operation: String, _ result: mav_result) { self.operation = operation; code = result.rawValue }
+    init(_ operation: String, _ error: DecoderError) { self.operation = operation; code = error.code.nativeResult }
 }
 
 public struct CompressedFrame: Sendable {
@@ -77,12 +80,17 @@ public struct PyrowavePacketFragment: Sendable {
     }
 }
 
-/// Immutable GPU output. The retained C lease prevents pooled textures from being reused
+/// Immutable GPU output from Swiftlight's direct PyroWave bridge, exposed through the
+/// decoder package's neutral `GPUFrameLease`. It remains a distinct owner over
+/// `sp_gpu_frame`: the retained C lease prevents pooled textures from being reused
 /// until the last mailbox/render owner releases it, including after decoder destruction.
-final class PyrowaveGPUFrame: @unchecked Sendable {
+final class PyrowaveGPUFrame: GPUFrameLease, @unchecked Sendable {
     let handle: OpaquePointer?
-    let planes: [MTLTexture]
+    let planes: [any MTLTexture]
+    /// The bridge's raw chroma value; the renderer rejects anything except 1 or 3.
     let chromaFormat: UInt32
+    var device: any MTLDevice { planes[0].device }
+    var chroma: Chroma { chromaFormat == 3 ? .yuv444 : .yuv420 }
     init?(_ handle: OpaquePointer) {
         sp_gpu_frame_retain(handle)
         var planes: [MTLTexture] = []
@@ -97,6 +105,7 @@ final class PyrowaveGPUFrame: @unchecked Sendable {
     }
     /// Validation constructs immutable planes without a decoder pool.
     init(planes: [MTLTexture], chromaFormat: UInt32) {
+        precondition(!planes.isEmpty, "a GPU frame needs planes")
         handle = nil; self.planes = planes; self.chromaFormat = chromaFormat
     }
     deinit { if let handle { sp_gpu_frame_release(handle) } }
@@ -106,52 +115,9 @@ public enum SubmissionResult: Sendable, Equatable {
     case accepted, wouldBlock, needsRandomAccess, rejected(UInt32)
 }
 
-public struct VideoColor: Codable, Sendable, Equatable {
-    public var primaries: UInt16
-    public var transfer: UInt16
-    public var matrix: UInt16
-    public var fullRange: Bool
-    public var chromaLocation: UInt8
-    public var mastering: [UInt8]
-    public var contentLight: [UInt8]
-    public var hasColorDescription: Bool
-    public var hasRange: Bool
-    public var hasChromaLocation: Bool
-    public init(primaries: UInt16 = 1, transfer: UInt16 = 1, matrix: UInt16 = 1, fullRange: Bool = false,
-                chromaLocation: UInt8 = 0, mastering: [UInt8] = [], contentLight: [UInt8] = [],
-                hasColorDescription: Bool = true, hasRange: Bool = true, hasChromaLocation: Bool = true) {
-        self.primaries = primaries; self.transfer = transfer; self.matrix = matrix; self.fullRange = fullRange
-        self.chromaLocation = chromaLocation; self.mastering = mastering; self.contentLight = contentLight
-        self.hasColorDescription = hasColorDescription; self.hasRange = hasRange; self.hasChromaLocation = hasChromaLocation
-    }
-    init(_ value: mav_color) {
-        let described = value.valid & UInt32(MAV_COLOR_DESCRIPTION) != 0
-        hasColorDescription = described; hasRange = value.valid & UInt32(MAV_COLOR_RANGE) != 0
-        hasChromaLocation = value.valid & UInt32(MAV_COLOR_CHROMA_LOCATION) != 0
-        primaries = described ? value.primaries : 1; transfer = described ? value.transfer : 1
-        matrix = described ? value.matrix : 1; fullRange = value.valid & UInt32(MAV_COLOR_RANGE) != 0 && value.full_range != 0
-        chromaLocation = hasChromaLocation ? value.chroma_location : 0
-        var source = value
-        mastering = value.valid & UInt32(MAV_COLOR_MASTERING) != 0 ? withUnsafeBytes(of: &source.mastering) { Array($0) } : []
-        contentLight = value.valid & UInt32(MAV_COLOR_CONTENT_LIGHT) != 0 ? withUnsafeBytes(of: &source.content_light) { Array($0) } : []
-    }
-    var native: mav_color {
-        var value = mav_color()
-        if hasChromaLocation { value.valid |= UInt32(MAV_COLOR_CHROMA_LOCATION) }
-        if hasColorDescription { value.valid |= UInt32(MAV_COLOR_DESCRIPTION) }
-        if hasRange { value.valid |= UInt32(MAV_COLOR_RANGE) }
-        value.primaries = primaries; value.transfer = transfer; value.matrix = matrix
-        value.full_range = fullRange ? 1 : 0; value.chroma_location = chromaLocation
-        if mastering.count == 24 {
-            value.valid |= UInt32(MAV_COLOR_MASTERING)
-            withUnsafeMutableBytes(of: &value.mastering) { $0.copyBytes(from: mastering) }
-        }
-        if contentLight.count == 4 {
-            value.valid |= UInt32(MAV_COLOR_CONTENT_LIGHT)
-            withUnsafeMutableBytes(of: &value.content_light) { $0.copyBytes(from: contentLight) }
-        }
-        return value
-    }
+/// Diagnostic exports keep Swiftlight's existing keys. Values serialized before
+/// `hasChromaLocation` existed always supplied their stored siting to the ABI.
+extension VideoColor: @retroactive Decodable, @retroactive Encodable {
     private enum CodingKeys: String, CodingKey {
         case primaries, transfer, matrix, fullRange, chromaLocation, mastering, contentLight
         case hasColorDescription, hasRange, hasChromaLocation
@@ -167,8 +133,16 @@ public struct VideoColor: Codable, Sendable, Equatable {
             contentLight: try values.decode([UInt8].self, forKey: .contentLight),
             hasColorDescription: try values.decode(Bool.self, forKey: .hasColorDescription),
             hasRange: try values.decode(Bool.self, forKey: .hasRange),
-            // Prior serialized values always supplied their stored siting to the ABI.
             hasChromaLocation: try values.decodeIfPresent(Bool.self, forKey: .hasChromaLocation) ?? true)
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(primaries, forKey: .primaries); try values.encode(transfer, forKey: .transfer)
+        try values.encode(matrix, forKey: .matrix); try values.encode(fullRange, forKey: .fullRange)
+        try values.encode(chromaLocation, forKey: .chromaLocation); try values.encode(mastering, forKey: .mastering)
+        try values.encode(contentLight, forKey: .contentLight)
+        try values.encode(hasColorDescription, forKey: .hasColorDescription)
+        try values.encode(hasRange, forKey: .hasRange); try values.encode(hasChromaLocation, forKey: .hasChromaLocation)
     }
 }
 
@@ -214,40 +188,36 @@ public struct DecodeStageTiming: Codable, Sendable {
     public let gpuEndToCallbackMilliseconds: Double?
     public let admissionToCallbackMilliseconds: Double?
 
-    init?(trace: mav_trace, backend: sva_decode_trace?, internalSamples: UInt32, showExisting: Bool) {
+    /// `trace` is nil when the decoder's optional stage tail is absent or partial;
+    /// preparation stages remain available from `timing` in that case.
+    init?(timing: CompletionTiming, trace: DecodeTrace?, internalSamples: Int, showExisting: Bool) {
         func interval(_ start: UInt64?, _ end: UInt64?) -> Double? {
             guard let start, let end, start != 0, end >= start else { return nil }
             return Double(end - start) / 1_000_000
         }
-        let admission = trace.admission_ns
-        let callback = trace.valid & UInt32(MAV_TRACE_CALLBACK) != 0 ? trace.callback_ns : 0
+        let admission = timing.admissionNanoseconds
+        let callback = timing.callbackNanoseconds ?? 0
         func bounded(_ value: UInt64) -> UInt64? {
             guard admission != 0, value >= admission, value != 0,
                   callback == 0 || value <= callback else { return nil }
             return value
         }
-        let prepared = trace.valid & UInt32(MAV_TRACE_PREPARATION) != 0
-        let preparationStart = prepared ? bounded(trace.preparation_start_ns) : nil
-        let preparationEnd = prepared ? bounded(trace.preparation_end_ns) : nil
+        let preparationStart = timing.preparationStartNanoseconds.flatMap(bounded)
+        let preparationEnd = timing.preparationEndNanoseconds.flatMap(bounded)
         let validPreparation = interval(preparationStart, preparationEnd) != nil
         preparationStartNanoseconds = validPreparation ? preparationStart : nil
         preparationEndNanoseconds = validPreparation ? preparationEnd : nil
         // Multi-sample and show-existing completions do not describe one new GPU
         // decode. Preparation remains meaningful; backend stages stay unavailable.
-        let backend = internalSamples == 1 && !showExisting ? backend.flatMap {
-            $0.version == UInt32(SVA_TRACE_VERSION) && $0.struct_size >= UInt32(MemoryLayout<sva_decode_trace>.size) ? $0 : nil
-        } : nil
-        func stage(_ flag: UInt32, _ value: UInt64?) -> UInt64? {
-            guard let backend, backend.valid & flag != 0, let value else { return nil }
-            return bounded(value)
-        }
-        backendStartNanoseconds = stage(UInt32(SVA_BACKEND_START), backend?.backend_start_ns)
-        backendSubmitNanoseconds = stage(UInt32(SVA_BACKEND_SUBMIT), backend?.backend_submit_ns)
-        backendReturnNanoseconds = stage(UInt32(SVA_BACKEND_RETURN), backend?.backend_return_ns)
-        gpuCommitNanoseconds = stage(UInt32(SVA_GPU_COMMIT), backend?.gpu_commit_ns)
-        let start = stage(UInt32(SVA_GPU_EXECUTION), backend?.gpu_start_ns)
-        let end = stage(UInt32(SVA_GPU_EXECUTION), backend?.gpu_end_ns)
-        let uncertainty = backend?.gpu_clock_uncertainty_ns
+        let backend = internalSamples == 1 && !showExisting ? trace : nil
+        func stage(_ value: UInt64?) -> UInt64? { value.flatMap(bounded) }
+        backendStartNanoseconds = stage(backend?.backendStartNanoseconds)
+        backendSubmitNanoseconds = stage(backend?.backendSubmitNanoseconds)
+        backendReturnNanoseconds = stage(backend?.backendReturnNanoseconds)
+        gpuCommitNanoseconds = stage(backend?.gpuCommitNanoseconds)
+        let start = stage(backend?.gpuStartNanoseconds)
+        let end = stage(backend?.gpuEndNanoseconds)
+        let uncertainty = backend?.gpuClockUncertaintyNanoseconds
         let followsCommit = gpuCommitNanoseconds == nil || interval(gpuCommitNanoseconds, start) != nil
         let validGPU = followsCommit && interval(start, end) != nil && uncertainty.map { $0 <= 1_000_000 } == true
         gpuStartNanoseconds = validGPU ? start : nil; gpuEndNanoseconds = validGPU ? end : nil
@@ -269,13 +239,21 @@ public struct DecodeStageTiming: Codable, Sendable {
     }
 }
 
-/// Immutable after construction. ARC acquires the borrowed callback buffer on assignment.
-/// Decoder output pixels are immutable; only CoreVideo/Metal read them. Passing this
-/// owner between the locked mailbox and render queue is safe, never raw plane pointers.
+/// Immutable after construction. Output storage is the decoder package's neutral
+/// `VideoFrame`, already retained before the decoder callback returned. Decoder output
+/// pixels are immutable; only CoreVideo/Metal read them. Passing this owner between the
+/// locked mailbox and render queue is safe, never raw plane pointers.
 public final class DecodedFrame: @unchecked Sendable {
     private static let ownership = FrameOwnership()
-    public let pixelBuffer: CVPixelBuffer?
-    let gpuFrame: PyrowaveGPUFrame?
+    /// Output storage (pixel buffer or GPU planes); nil for metadata-only frames.
+    public let videoFrame: (any VideoFrame)?
+    public var pixelBuffer: CVPixelBuffer? {
+        if case .pixelBuffer(let buffer)? = videoFrame?.storage { buffer } else { nil }
+    }
+    /// Swiftlight's direct PyroWave lease, when the GPU storage came from that bridge.
+    var gpuFrame: PyrowaveGPUFrame? {
+        if case .gpuPlanes(let lease)? = videoFrame?.storage { lease as? PyrowaveGPUFrame } else { nil }
+    }
     public let id: UInt64
     public let generation: UInt64
     public let width: Int
@@ -284,10 +262,16 @@ public final class DecodedFrame: @unchecked Sendable {
     public let color: VideoColor
     /// Identified from actual storage and plane geometry rather than the request.
     public var chromaFormat: UInt32? {
-        if let gpuFrame { return [UInt32(1), 3].contains(gpuFrame.chromaFormat) ? gpuFrame.chromaFormat : nil }
-        guard let pixelBuffer, let layout = try? CanonicalVideoBufferLayout.validated(buffer: pixelBuffer,
-            width: width, height: height, bitDepth: bitDepth) else { return nil }
-        return layout.chromaDivisor == 1 ? 3 : 1
+        switch videoFrame?.storage {
+        case .gpuPlanes(let lease)?:
+            let raw = (lease as? PyrowaveGPUFrame)?.chromaFormat ?? lease.chroma.nativeFormat
+            return [UInt32(1), 3].contains(raw) ? raw : nil
+        case .pixelBuffer(let pixelBuffer)?:
+            guard let layout = try? CanonicalVideoBufferLayout.validated(buffer: pixelBuffer,
+                width: width, height: height, bitDepth: bitDepth) else { return nil }
+            return layout.chromaDivisor == 1 ? 3 : 1
+        case nil: return nil
+        }
     }
     public let callbackNanoseconds: UInt64
     /// Zero means unavailable. These share mav_monotonic_time_ns's clock domain.
@@ -301,34 +285,41 @@ public final class DecodedFrame: @unchecked Sendable {
     public let hostProcessingMilliseconds: Double?
     public let hardwareAccelerated: Bool
     /// Visible source pixels, with top-left origin to match input coordinates and Metal.
-    public var contentRect: CGRect {
-        guard let pixelBuffer else { return CGRect(x: 0, y: 0, width: width, height: height) }
-        let raw = CVImageBufferGetCleanRect(pixelBuffer)
-        let physical = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer))
-        let fallback = CGRect(x: 0, y: 0, width: min(width, CVPixelBufferGetWidth(pixelBuffer)), height: min(height, CVPixelBufferGetHeight(pixelBuffer)))
-        let converted = CGRect(x: raw.minX, y: CGFloat(CVPixelBufferGetHeight(pixelBuffer)) - raw.maxY, width: raw.width, height: raw.height)
-        // Clean aperture is in buffer coordinates. Clipping it to visible stream
-        // dimensions would crop a padded buffer twice when its aperture is offset.
-        let clipped = converted.intersection(physical)
-        return clipped.isEmpty || clipped.isNull || clipped == physical ? fallback : clipped
-    }
+    public var contentRect: CGRect { videoFrame?.contentRect ?? CGRect(x: 0, y: 0, width: width, height: height) }
     public convenience init(pixelBuffer: CVPixelBuffer?, id: UInt64, generation: UInt64 = 0, width: Int, height: Int,
                 bitDepth: Int, color: VideoColor, callbackNanoseconds: UInt64 = 0, hardwareAccelerated: Bool = false,
                 firstPacketNanoseconds: UInt64 = 0, admissionNanoseconds: UInt64 = 0,
                 hostProcessingMilliseconds: Double? = nil,
                 scheduledArrivalNanoseconds: UInt64 = 0, vtSubmitNanoseconds: UInt64 = 0,
                 decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil) {
-        self.init(pixelBuffer: pixelBuffer, gpuFrame: nil, id: id, generation: generation, width: width, height: height,
+        self.init(videoFrame: pixelBuffer.map { DecodedVideoFrame(pixelBuffer: $0, width: width, height: height, bitDepth: bitDepth, color: color) },
+            id: id, generation: generation, width: width, height: height,
             bitDepth: bitDepth, color: color, callbackNanoseconds: callbackNanoseconds, hardwareAccelerated: hardwareAccelerated,
             firstPacketNanoseconds: firstPacketNanoseconds, admissionNanoseconds: admissionNanoseconds,
             hostProcessingMilliseconds: hostProcessingMilliseconds, scheduledArrivalNanoseconds: scheduledArrivalNanoseconds,
             vtSubmitNanoseconds: vtSubmitNanoseconds, decodeStages: decodeStages, transportStages: transportStages)
     }
-    init(pixelBuffer: CVPixelBuffer?, gpuFrame: PyrowaveGPUFrame?, id: UInt64, generation: UInt64, width: Int, height: Int,
+    /// PyroWave and validation frames with GPU planes.
+    convenience init(pixelBuffer: CVPixelBuffer?, gpuFrame: PyrowaveGPUFrame?, id: UInt64, generation: UInt64, width: Int, height: Int,
          bitDepth: Int, color: VideoColor, callbackNanoseconds: UInt64, hardwareAccelerated: Bool,
          firstPacketNanoseconds: UInt64, admissionNanoseconds: UInt64, hostProcessingMilliseconds: Double?,
          scheduledArrivalNanoseconds: UInt64, vtSubmitNanoseconds: UInt64, decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil) {
-        self.pixelBuffer = pixelBuffer; self.gpuFrame = gpuFrame
+        let storage: (any VideoFrame)? = if let gpuFrame {
+            DecodedVideoFrame(lease: gpuFrame, width: width, height: height, bitDepth: bitDepth, color: color)
+        } else {
+            pixelBuffer.map { DecodedVideoFrame(pixelBuffer: $0, width: width, height: height, bitDepth: bitDepth, color: color) }
+        }
+        self.init(videoFrame: storage, id: id, generation: generation, width: width, height: height, bitDepth: bitDepth,
+            color: color, callbackNanoseconds: callbackNanoseconds, hardwareAccelerated: hardwareAccelerated,
+            firstPacketNanoseconds: firstPacketNanoseconds, admissionNanoseconds: admissionNanoseconds,
+            hostProcessingMilliseconds: hostProcessingMilliseconds, scheduledArrivalNanoseconds: scheduledArrivalNanoseconds,
+            vtSubmitNanoseconds: vtSubmitNanoseconds, decodeStages: decodeStages, transportStages: transportStages)
+    }
+    init(videoFrame: (any VideoFrame)?, id: UInt64, generation: UInt64, width: Int, height: Int,
+         bitDepth: Int, color: VideoColor, callbackNanoseconds: UInt64, hardwareAccelerated: Bool,
+         firstPacketNanoseconds: UInt64, admissionNanoseconds: UInt64, hostProcessingMilliseconds: Double?,
+         scheduledArrivalNanoseconds: UInt64, vtSubmitNanoseconds: UInt64, decodeStages: DecodeStageTiming?, transportStages: TransportStageTiming?) {
+        self.videoFrame = videoFrame
         self.id = id; self.generation = generation; self.width = width; self.height = height
         self.bitDepth = bitDepth; self.color = color; self.callbackNanoseconds = callbackNanoseconds; self.hardwareAccelerated = hardwareAccelerated
         self.firstPacketNanoseconds = firstPacketNanoseconds; self.admissionNanoseconds = admissionNanoseconds
@@ -416,10 +407,12 @@ public struct DecoderStatistics: Codable, Sendable {
     }
 }
 
-/// One extra retain is transferred to the C terminal callback only for accepted AUs.
-/// Synchronous rejection releases it in submit. No buffer or compressed bytes live
-/// here, and the decoder's bounded admission limits pending instances.
-private final class SubmissionMetadata: Sendable {
+/// Per-submit metadata. HEVC/AV1 pass it as the decoder package's per-submit context,
+/// which returns it exactly once with the terminal completion and drops it on
+/// synchronous rejection. PyroWave transfers one retain to its C terminal callback
+/// only for accepted AUs. No buffer or compressed bytes live here, and bounded
+/// admission limits pending instances.
+final class SubmissionMetadata: Sendable {
     let hostProcessingMilliseconds: Double?
     let color: VideoColor?
     let arrivalNanoseconds: UInt64
@@ -433,97 +426,115 @@ private final class SubmissionMetadata: Sendable {
     }
 }
 
+/// One terminal completion in the mailbox's codec-neutral vocabulary, normalized from
+/// the decoder package's `DecodeCompletion` (HEVC/AV1) or the direct PyroWave bridge.
+struct TerminalRecord {
+    var frameID: UInt64
+    var generation: UInt64
+    var status: DecodeCompletion.Status
+    /// Native `mav_result` raw value; 0 is OK.
+    var result: UInt32
+    var backendStatus: Int32
+    var frame: (any VideoFrame)?
+    var width: Int, height: Int, bitDepth: Int
+    var color: VideoColor
+    var hardwareAccelerated: Bool
+    var internalSamples: Int
+    var showExisting: Bool
+    var timing: CompletionTiming
+    var trace: DecodeTrace?
+    var metadata: SubmissionMetadata?
+    var pyrowave: Bool
+
+    init(_ completion: DecodeCompletion) {
+        frameID = completion.frameID; generation = completion.generation; status = completion.status
+        result = completion.error?.code.nativeResult ?? MAV_OK.rawValue; backendStatus = completion.backendStatus
+        frame = completion.frame; width = completion.width; height = completion.height; bitDepth = completion.bitDepth
+        color = completion.color; hardwareAccelerated = completion.hardwareAccelerated
+        internalSamples = completion.internalSamples; showExisting = completion.showExistingFrame
+        timing = completion.timing; trace = completion.trace
+        metadata = completion.context as? SubmissionMetadata; pyrowave = false
+    }
+    init(frameID: UInt64, generation: UInt64, status: DecodeCompletion.Status, result: UInt32, backendStatus: Int32,
+         frame: (any VideoFrame)?, width: Int, height: Int, bitDepth: Int, color: VideoColor, hardwareAccelerated: Bool,
+         internalSamples: Int, showExisting: Bool, timing: CompletionTiming, trace: DecodeTrace?,
+         metadata: SubmissionMetadata?, pyrowave: Bool) {
+        self.frameID = frameID; self.generation = generation; self.status = status; self.result = result
+        self.backendStatus = backendStatus; self.frame = frame; self.width = width; self.height = height
+        self.bitDepth = bitDepth; self.color = color; self.hardwareAccelerated = hardwareAccelerated
+        self.internalSamples = internalSamples; self.showExisting = showExisting; self.timing = timing
+        self.trace = trace; self.metadata = metadata; self.pyrowave = pyrowave
+    }
+}
+
 /// Callback state has a single lock, held only while manipulating fixed/bounded data.
 /// No decoder/control call or external closure executes under this lock.
-private final class CompletionMailbox: @unchecked Sendable {
+final class CompletionMailbox: @unchecked Sendable {
     let lock = NSLock()
     var latest: DecodedFrame?
     var statistics = DecoderStatistics()
     var suppressOutput = false
     var frameAvailableHandler: (@Sendable () -> Void)?
-    func complete(_ value: mav_completion, gpuFrame: PyrowaveGPUFrame? = nil, backendTrace: sva_decode_trace? = nil) {
-        let metadata = value.caller_context.map { Unmanaged<SubmissionMetadata>.fromOpaque($0).takeRetainedValue() }
-        // takeUnretainedValue does not consume decoder ownership. DecodedFrame's strong
-        // property performs ARC retention before returning through the C callback.
-        var copied = value, backend = sva_decode_trace()
-        backend.struct_size = UInt32(MemoryLayout<sva_decode_trace>.size); backend.version = UInt32(SVA_TRACE_VERSION)
-        let hasBackend = backendTrace == nil && sva_completion_get_decode_trace(&copied, &backend) == MAV_OK
-        let frame = value.pixel_buffer != nil || gpuFrame != nil ? DecodedFrame(pixelBuffer: value.pixel_buffer?.takeUnretainedValue(),
-            gpuFrame: gpuFrame, id: value.frame_id,
-            generation: value.generation, width: Int(value.width), height: Int(value.height), bitDepth: Int(value.bit_depth),
-            color: VideoColor(value.color),
-            callbackNanoseconds: value.trace.valid & UInt32(MAV_TRACE_CALLBACK) != 0 ? value.trace.callback_ns : 0,
-            hardwareAccelerated: value.hardware_accelerated != 0,
-            firstPacketNanoseconds: value.trace.valid & UInt32(MAV_TRACE_FIRST_PACKET) != 0 ? value.trace.first_packet_ns : 0,
-            admissionNanoseconds: value.trace.admission_ns, hostProcessingMilliseconds: metadata?.hostProcessingMilliseconds,
-            scheduledArrivalNanoseconds: value.trace.valid & UInt32(MAV_TRACE_ARRIVAL) != 0 ? value.trace.scheduled_arrival_ns : 0,
-            vtSubmitNanoseconds: value.trace.valid & UInt32(MAV_TRACE_VT_SUBMIT) != 0 && value.internal_samples == 1 && value.show_existing_frame == 0 ? value.trace.vt_submit_ns : 0,
-            decodeStages: DecodeStageTiming(trace: value.trace, backend: backendTrace ?? (hasBackend ? backend : nil),
-                internalSamples: value.internal_samples, showExisting: value.show_existing_frame != 0),
+    func complete(_ value: TerminalRecord) {
+        let metadata = value.metadata, timing = value.timing
+        let singleSample = value.internalSamples == 1 && !value.showExisting
+        // The output is already retained by the decoder package (or the PyroWave lease).
+        let frame = value.frame.map { output in DecodedFrame(videoFrame: output, id: value.frameID,
+            generation: value.generation, width: value.width, height: value.height, bitDepth: value.bitDepth,
+            color: value.color, callbackNanoseconds: timing.callbackNanoseconds ?? 0,
+            hardwareAccelerated: value.hardwareAccelerated,
+            firstPacketNanoseconds: timing.firstPacketNanoseconds ?? 0,
+            admissionNanoseconds: timing.admissionNanoseconds, hostProcessingMilliseconds: metadata?.hostProcessingMilliseconds,
+            scheduledArrivalNanoseconds: timing.scheduledArrivalNanoseconds ?? 0,
+            vtSubmitNanoseconds: singleSample ? timing.vtSubmitNanoseconds ?? 0 : 0,
+            decodeStages: DecodeStageTiming(timing: timing, trace: value.trace,
+                internalSamples: value.internalSamples, showExisting: value.showExisting),
             transportStages: metadata.flatMap { metadata in
                 metadata.transportTiming.map { TransportStageTiming($0, firstPacket: metadata.firstPacketNanoseconds,
-                    enqueue: metadata.arrivalNanoseconds, admission: value.trace.admission_ns) }
-            }) : nil
+                    enqueue: metadata.arrivalNanoseconds, admission: timing.admissionNanoseconds) }
+            }) }
         var available: (@Sendable () -> Void)?
         lock.lock()
         statistics.completed += 1
-        let recoverableDrop = value.status == MAV_COMPLETION_DROPPED && value.result == MAV_MALFORMED_INPUT
-        if !recoverableDrop && (value.result != MAV_OK || value.backend_status != 0) {
-            statistics.lastBackendStatus = value.backend_status; statistics.lastResult = value.result.rawValue
+        let recoverableDrop = value.status == .dropped && value.result == MAV_MALFORMED_INPUT.rawValue
+        if !recoverableDrop && (value.result != MAV_OK.rawValue || value.backendStatus != 0) {
+            statistics.lastBackendStatus = value.backendStatus; statistics.lastResult = value.result
         }
-        statistics.internalSamples += UInt64(value.internal_samples)
-        statistics.showExisting += UInt64(value.show_existing_frame)
+        statistics.internalSamples += UInt64(value.internalSamples)
+        statistics.showExisting += value.showExisting ? 1 : 0
         if statistics.terminalIDs.count == 256 { statistics.terminalIDs.removeFirst() }
-        statistics.terminalIDs.append(value.frame_id)
-        if value.trace.valid & UInt32(MAV_TRACE_CALLBACK) != 0,
-           value.trace.callback_ns >= value.trace.admission_ns && value.trace.admission_ns != 0 {
+        statistics.terminalIDs.append(value.frameID)
+        if let callback = timing.callbackNanoseconds, callback >= timing.admissionNanoseconds, timing.admissionNanoseconds != 0 {
             if statistics.admissionToTerminalMilliseconds.count == 1024 { statistics.admissionToTerminalMilliseconds.removeFirst() }
-            statistics.admissionToTerminalMilliseconds.append(Double(value.trace.callback_ns - value.trace.admission_ns) / 1_000_000)
+            statistics.admissionToTerminalMilliseconds.append(Double(callback - timing.admissionNanoseconds) / 1_000_000)
         }
-        if value.trace.valid & UInt32(MAV_TRACE_CALLBACK | MAV_TRACE_VT_SUBMIT) == UInt32(MAV_TRACE_CALLBACK | MAV_TRACE_VT_SUBMIT),
-           value.internal_samples == 1, value.show_existing_frame == 0,
-           value.trace.callback_ns >= value.trace.vt_submit_ns && value.trace.vt_submit_ns != 0 {
+        if let callback = timing.callbackNanoseconds, let submit = timing.vtSubmitNanoseconds, singleSample,
+           callback >= submit, submit != 0 {
             if statistics.singleSampleVTSubmitToCallbackMilliseconds.count == 1024 { statistics.singleSampleVTSubmitToCallbackMilliseconds.removeFirst() }
-            statistics.singleSampleVTSubmitToCallbackMilliseconds.append(Double(value.trace.callback_ns - value.trace.vt_submit_ns) / 1_000_000)
+            statistics.singleSampleVTSubmitToCallbackMilliseconds.append(Double(callback - submit) / 1_000_000)
         }
         switch value.status {
-        case MAV_COMPLETION_OUTPUT:
+        case .output:
             statistics.output += 1
-            if gpuFrame != nil, value.trace.valid & UInt32(MAV_TRACE_CALLBACK) != 0 {
-                statistics.recordPyrowaveDecodeTime(admissionNanoseconds: value.trace.admission_ns,
-                    callbackNanoseconds: value.trace.callback_ns)
+            if value.pyrowave, value.frame != nil, let callback = timing.callbackNanoseconds {
+                statistics.recordPyrowaveDecodeTime(admissionNanoseconds: timing.admissionNanoseconds,
+                    callbackNanoseconds: callback)
             }
-            statistics.hardwareValidated = statistics.hardwareValidated || value.hardware_accelerated != 0
+            statistics.hardwareValidated = statistics.hardwareValidated || value.hardwareAccelerated
             if suppressOutput { statistics.staleOutput += 1 }
             else if let frame {
                 if latest != nil { statistics.skippedForPresentation += 1 }
                 latest = frame; statistics.mailboxHighWater = 1
                 available = frameAvailableHandler
             }
-        case MAV_COMPLETION_NO_DISPLAY: statistics.noDisplay += 1
-        case MAV_COMPLETION_FAILED: statistics.failed += 1
-        case MAV_COMPLETION_CANCELLED: statistics.cancelled += 1
-        case MAV_COMPLETION_DROPPED: statistics.dropped += 1
-        default: statistics.failed += 1
+        case .noDisplay: statistics.noDisplay += 1
+        case .failed: statistics.failed += 1
+        case .cancelled: statistics.cancelled += 1
+        case .dropped: statistics.dropped += 1
         }
         lock.unlock()
         available?()
     }
-}
-
-/// Copy only the producer's declared metadata prefix. Output references remain
-/// borrowed during callback, including with the published ABI-1 VT package.
-func copyBorrowedDecoderCompletion(_ source: UnsafePointer<mav_completion>) -> mav_completion? {
-    var value = mav_completion()
-    value.struct_size = UInt32(MemoryLayout<mav_completion>.size); value.version = UInt32(MAV_ABI_VERSION)
-    guard sva_completion_copy(source, &value) == MAV_OK else { return nil }
-    return value
-}
-
-private func decoderCompletion(_ context: UnsafeMutableRawPointer?, _ completion: UnsafePointer<mav_completion>?) {
-    guard let context, let completion else { return }
-    guard let value = copyBorrowedDecoderCompletion(completion) else { return }
-    Unmanaged<CompletionMailbox>.fromOpaque(context).takeUnretainedValue().complete(value)
 }
 
 private func nativeResult(_ result: sp_result) -> mav_result {
@@ -543,49 +554,50 @@ private func nativeResult(_ result: sp_result) -> mav_result {
 private func pyrowaveCompletion(_ context: UnsafeMutableRawPointer?, _ completion: UnsafePointer<sp_completion>?) {
     guard let context, let completion else { return }
     let source = completion.pointee
-    let metadata = source.context.map { Unmanaged<SubmissionMetadata>.fromOpaque($0).takeUnretainedValue() }
-    var value = mav_completion()
-    value.frame_id = source.frame_id; value.generation = source.generation; value.caller_context = source.context
-    value.result = nativeResult(source.result); value.backend_status = source.backend_status
+    // Consumes the single retain transferred at admission.
+    let metadata = source.context.map { Unmanaged<SubmissionMetadata>.fromOpaque($0).takeRetainedValue() }
+    let status: DecodeCompletion.Status
+    var result = nativeResult(source.result)
     switch source.status {
-    case SP_OUTPUT: value.status = MAV_COMPLETION_OUTPUT
-    case SP_CANCELLED: value.status = MAV_COMPLETION_CANCELLED; value.result = MAV_OK
-    case SP_DROPPED: value.status = MAV_COMPLETION_DROPPED
-    default: value.status = MAV_COMPLETION_FAILED
+    case SP_OUTPUT: status = .output
+    case SP_CANCELLED: status = .cancelled; result = MAV_OK
+    case SP_DROPPED: status = .dropped
+    default: status = .failed
     }
-    value.width = source.width; value.height = source.height; value.bit_depth = source.bit_depth
-    value.hardware_accelerated = source.status == SP_OUTPUT ? 1 : 0; value.internal_samples = 1
-    value.color = (metadata?.color ?? VideoColor()).native
-    value.trace.valid = UInt32(MAV_TRACE_PREPARATION | MAV_TRACE_CALLBACK)
-    value.trace.admission_ns = source.admission_ns
-    value.trace.preparation_start_ns = source.preparation_start_ns; value.trace.preparation_end_ns = source.preparation_end_ns
-    value.trace.callback_ns = source.callback_ns
-    if let metadata {
-        if metadata.arrivalNanoseconds != 0 { value.trace.valid |= UInt32(MAV_TRACE_ARRIVAL); value.trace.scheduled_arrival_ns = metadata.arrivalNanoseconds }
-        if metadata.firstPacketNanoseconds != 0 { value.trace.valid |= UInt32(MAV_TRACE_FIRST_PACKET); value.trace.first_packet_ns = metadata.firstPacketNanoseconds }
+    // Normalized through the native representation, as the C ABI would.
+    let color = VideoColor((metadata?.color ?? VideoColor()).native)
+    let width = Int(source.width), height = Int(source.height), bitDepth = Int(source.bit_depth)
+    let timing = CompletionTiming(
+        firstPacketNanoseconds: metadata.flatMap { $0.firstPacketNanoseconds != 0 ? $0.firstPacketNanoseconds : nil },
+        scheduledArrivalNanoseconds: metadata.flatMap { $0.arrivalNanoseconds != 0 ? $0.arrivalNanoseconds : nil },
+        admissionNanoseconds: source.admission_ns,
+        preparationStartNanoseconds: source.preparation_start_ns, preparationEndNanoseconds: source.preparation_end_ns,
+        callbackNanoseconds: source.callback_ns)
+    let execution = source.gpu_start_ns != 0 && source.gpu_end_ns != 0
+    let trace = DecodeTrace(backendStartNanoseconds: source.backend_start_ns, backendSubmitNanoseconds: source.backend_submit_ns,
+        backendReturnNanoseconds: source.backend_return_ns, gpuCommitNanoseconds: source.gpu_commit_ns,
+        gpuStartNanoseconds: execution ? source.gpu_start_ns : nil, gpuEndNanoseconds: execution ? source.gpu_end_ns : nil,
+        gpuClockUncertaintyNanoseconds: execution ? source.gpu_clock_uncertainty_ns : nil)
+    let frame: (any VideoFrame)? = source.gpu_frame.flatMap { PyrowaveGPUFrame($0) }.map {
+        DecodedVideoFrame(lease: $0, width: width, height: height, bitDepth: bitDepth, color: color)
     }
-    var trace = sva_decode_trace()
-    trace.struct_size = UInt32(MemoryLayout<sva_decode_trace>.size); trace.version = UInt32(SVA_TRACE_VERSION)
-    trace.valid = UInt32(SVA_BACKEND_START | SVA_BACKEND_SUBMIT | SVA_BACKEND_RETURN | SVA_GPU_COMMIT)
-    trace.backend_start_ns = source.backend_start_ns; trace.backend_submit_ns = source.backend_submit_ns
-    trace.backend_return_ns = source.backend_return_ns; trace.gpu_commit_ns = source.gpu_commit_ns
-    if source.gpu_start_ns != 0 && source.gpu_end_ns != 0 {
-        trace.valid |= UInt32(SVA_GPU_EXECUTION)
-        trace.gpu_start_ns = source.gpu_start_ns; trace.gpu_end_ns = source.gpu_end_ns
-        trace.gpu_clock_uncertainty_ns = source.gpu_clock_uncertainty_ns
-    }
-    Unmanaged<CompletionMailbox>.fromOpaque(context).takeUnretainedValue().complete(value,
-        gpuFrame: source.gpu_frame.flatMap { PyrowaveGPUFrame($0) }, backendTrace: trace)
+    Unmanaged<CompletionMailbox>.fromOpaque(context).takeUnretainedValue().complete(TerminalRecord(
+        frameID: source.frame_id, generation: source.generation, status: status, result: result.rawValue,
+        backendStatus: source.backend_status, frame: frame, width: width, height: height, bitDepth: bitDepth,
+        color: color, hardwareAccelerated: source.status == SP_OUTPUT, internalSamples: 1, showExisting: false,
+        timing: timing, trace: trace, metadata: metadata, pyrowave: true))
 }
 
-/// Every C submit/control operation runs synchronously on worker; callers must not call
-/// from that private queue. C callbacks only touch mailbox. close joins destruction
-/// before mailbox can deinitialize. No pointer is exposed outside this owner.
+/// Every submit/control operation runs synchronously on worker; callers must not call
+/// from that private queue. HEVC/AV1 go through the decoder package facade, whose
+/// completions only touch the mailbox; PyroWave uses its direct bridge. close joins
+/// destruction before the mailbox can deinitialize. No pointer is exposed outside this owner.
 public final class VideoDecoder: @unchecked Sendable {
     public let codec: VideoCodec
     private let worker = DispatchQueue(label: "net.swiftlight.video.decoder", qos: .userInteractive)
     private let mailbox = CompletionMailbox()
-    private var handle: OpaquePointer?
+    // Mutated only on worker.
+    private var native: MoonlightAppleDecoder.VideoDecoder?
     private var pyrowaveHandle: OpaquePointer?
     private let fallbackColor: VideoColor?
     public init(codec: VideoCodec, maxFramesInFlight: Int = 2, width: Int = 0, height: Int = 0,
@@ -603,19 +615,23 @@ public final class VideoDecoder: @unchecked Sendable {
             guard result == SP_OK else { throw VideoFailure("create PyroWave Metal decoder", nativeResult(result)) }
             return
         }
-        var config = mav_config(); mav_config_default(&config, codec.native)
-        config.max_frames_in_flight = UInt32(max(1, min(maxFramesInFlight, 16)))
-        config.hardware_policy = MAV_HARDWARE_REQUIRED
         guard width >= 0, height >= 0, width <= 16384, height <= 16384,
               bitDepth == 0 || bitDepth == 8 || bitDepth == 10,
               chromaFormat == 0 || chromaFormat == 1 || chromaFormat == 3 else { throw VideoFailure("configure decoder", MAV_INVALID_ARGUMENT) }
-        config.width = UInt32(width); config.height = UInt32(height); config.bit_depth = UInt32(bitDepth)
-        if chromaFormat != 0 { config.chroma_format = chromaFormat }
-        if let fallbackColor { config.fallback_color = fallbackColor.native }
-        config.completion = decoderCompletion
-        config.context = Unmanaged.passUnretained(mailbox).toOpaque()
-        let result = mav_decoder_create(&config, &handle)
-        guard result == MAV_OK else { throw VideoFailure("create hardware \(codec.rawValue) decoder", result) }
+        var configuration = DecoderConfiguration(codec: codec.decoderCodec)
+        configuration.maxFramesInFlight = max(1, min(maxFramesInFlight, 16))
+        configuration.hardwarePolicy = .required
+        configuration.width = width; configuration.height = height; configuration.bitDepth = bitDepth
+        configuration.chromaFormat = switch chromaFormat { case 1: .yuv420; case 3: .yuv444; default: .inferred }
+        configuration.fallbackColor = fallbackColor
+        // The facade owns completion delivery; its closure keeps the mailbox alive until
+        // the last terminal completion, including after this owner is released.
+        let mailbox = self.mailbox
+        do {
+            native = try MoonlightAppleDecoder.VideoDecoder(configuration, onCompletion: { mailbox.complete(TerminalRecord($0)) })
+        } catch {
+            throw VideoFailure("create hardware \(codec.rawValue) decoder", error)
+        }
     }
     deinit { _ = try? close() }
 
@@ -624,39 +640,34 @@ public final class VideoDecoder: @unchecked Sendable {
     }
 
     public func submit(_ frame: CompressedFrame) -> SubmissionResult {
-        worker.sync {
+        worker.sync { () -> SubmissionResult in
             if codec == .pyrowave { return submitPyrowave(frame) }
-            guard let handle else { return .rejected(MAV_CLOSED.rawValue) }
+            guard let native else { return .rejected(MAV_CLOSED.rawValue) }
             guard !frame.bytes.isEmpty, frame.bytes.count <= 64 * 1024 * 1024 else {
                 mailbox.lock.lock(); mailbox.statistics.rejected += 1; mailbox.lock.unlock()
                 return .rejected(MAV_INVALID_ARGUMENT.rawValue)
             }
-            let metadata = Unmanaged.passRetained(SubmissionMetadata(frame))
-            let result = frame.bytes.withUnsafeBytes { bytes -> mav_result in
-                var span = mav_span(data: bytes.bindMemory(to: UInt8.self).baseAddress, size: bytes.count)
-                return withUnsafePointer(to: &span) { pointer in
-                    var unit = mav_access_unit(); mav_access_unit_default(&unit, codec.native)
-                    unit.spans = pointer; unit.span_count = 1; unit.frame_id = frame.id
-                    unit.caller_context = metadata.toOpaque()
-                    unit.pts = mav_time(value: frame.presentationTimeNanoseconds, timescale: 1_000_000_000, valid: 1)
-                    unit.flags = frame.randomAccess ? UInt32(MAV_INPUT_RANDOM_ACCESS) : 0
-                    unit.scheduled_arrival_ns = frame.arrivalNanoseconds; unit.first_packet_ns = frame.firstPacketNanoseconds
-                    if let color = frame.color { unit.color = color.native }
-                    return mav_decoder_submit_copy(handle, &unit)
-                }
+            var unit = AccessUnit(frame.bytes, frameID: frame.id, presentationTime: .nanoseconds(frame.presentationTimeNanoseconds))
+            unit.randomAccess = frame.randomAccess
+            unit.scheduledArrivalNanoseconds = frame.arrivalNanoseconds; unit.firstPacketNanoseconds = frame.firstPacketNanoseconds
+            unit.color = frame.color
+            let result: mav_result
+            do throws(DecoderError) {
+                // The facade returns the metadata context exactly once with the terminal
+                // completion, and drops it on wouldBlock or synchronous rejection.
+                result = try native.submit(unit, context: SubmissionMetadata(frame)) == .accepted ? MAV_OK : MAV_WOULD_BLOCK
+            } catch {
+                result = mav_result(rawValue: error.code.nativeResult)
             }
-            if result != MAV_OK { metadata.release() }
             // An inline terminal may already be recorded. Never hold the mailbox lock
             // across submit; update accepted after return and reconcile under the lock.
-            var nativeMetrics = mav_metrics()
-            nativeMetrics.struct_size = UInt32(MemoryLayout<mav_metrics>.size); nativeMetrics.version = UInt32(MAV_ABI_VERSION)
-            _ = mav_decoder_get_metrics(handle, &nativeMetrics)
+            let peakOutstanding = native.metrics()?.peakOutstanding ?? 0
             mailbox.lock.lock(); defer { mailbox.lock.unlock() }
             if result == MAV_OK { mailbox.statistics.accepted += 1 }
             else if result == MAV_WOULD_BLOCK { mailbox.statistics.wouldBlock += 1 }
             else { mailbox.statistics.rejected += 1 }
             mailbox.statistics.outstanding = mailbox.statistics.accepted >= mailbox.statistics.completed ? mailbox.statistics.accepted - mailbox.statistics.completed : 0
-            mailbox.statistics.outstandingHighWater = max(mailbox.statistics.outstandingHighWater, nativeMetrics.peak_outstanding)
+            mailbox.statistics.outstandingHighWater = max(mailbox.statistics.outstandingHighWater, peakOutstanding)
             switch result {
             case MAV_OK: return .accepted
             case MAV_WOULD_BLOCK: return .wouldBlock
@@ -694,40 +705,71 @@ public final class VideoDecoder: @unchecked Sendable {
         }
     }
 
-    /// Event-driven C condition wait; use a bounded timeout on the video worker.
+    /// Event-driven capacity wait; use a bounded timeout on the video worker.
     /// A wake is not a reservation. Retry the same unconsumed access unit.
     public func waitForCapacity(timeoutNanoseconds: UInt64 = 50_000_000) throws {
-        try control("wait for capacity", native: { mav_decoder_wait_for_capacity($0, timeoutNanoseconds) }, pyrowave: { sp_decoder_wait_for_capacity($0, timeoutNanoseconds) })
+        try worker.sync {
+            if let pyrowaveHandle {
+                let result = nativeResult(sp_decoder_wait_for_capacity(pyrowaveHandle, timeoutNanoseconds))
+                guard result == MAV_OK else { throw VideoFailure("wait for capacity", result) }
+                return
+            }
+            guard let native else { throw VideoFailure("wait for capacity", MAV_CLOSED) }
+            let timeout = Duration.nanoseconds(Int64(clamping: timeoutNanoseconds))
+            let available: Bool
+            do throws(DecoderError) { available = try native.waitForCapacity(timeout: timeout) }
+            catch { throw VideoFailure("wait for capacity", error) }
+            guard available else { throw VideoFailure("wait for capacity", MAV_TIMEOUT) }
+        }
     }
-    public func drain() throws { try control("drain", native: mav_decoder_drain, pyrowave: sp_decoder_drain) }
+    public func drain() throws {
+        try worker.sync {
+            if let pyrowaveHandle {
+                let result = nativeResult(sp_decoder_drain(pyrowaveHandle))
+                guard result == MAV_OK else { throw VideoFailure("drain", result) }
+                return
+            }
+            guard let native else { throw VideoFailure("drain", MAV_CLOSED) }
+            do throws(DecoderError) { try native.drain() } catch { throw VideoFailure("drain", error) }
+        }
+    }
     public func reset() throws {
         try worker.sync {
-            guard handle != nil || pyrowaveHandle != nil else { throw VideoFailure("reset", MAV_CLOSED) }
+            guard native != nil || pyrowaveHandle != nil else { throw VideoFailure("reset", MAV_CLOSED) }
             mailbox.lock.lock(); mailbox.suppressOutput = true
             if mailbox.latest != nil { mailbox.statistics.skippedForPresentation += 1 }
             mailbox.latest = nil; mailbox.lock.unlock()
-            let result = pyrowaveHandle.map { nativeResult(sp_decoder_reset($0)) } ?? mav_decoder_reset(handle!)
-            mailbox.lock.lock(); mailbox.suppressOutput = false; mailbox.lock.unlock()
-            guard result == MAV_OK else { throw VideoFailure("reset", result) }
+            defer { mailbox.lock.lock(); mailbox.suppressOutput = false; mailbox.lock.unlock() }
+            if let pyrowaveHandle {
+                let result = nativeResult(sp_decoder_reset(pyrowaveHandle))
+                guard result == MAV_OK else { throw VideoFailure("reset", result) }
+                return
+            }
+            do throws(DecoderError) { try native!.reset() } catch { throw VideoFailure("reset", error) }
         }
     }
     public func close() throws {
         try worker.sync {
-            guard handle != nil || pyrowaveHandle != nil else { return }
+            guard native != nil || pyrowaveHandle != nil else { return }
             mailbox.lock.lock(); mailbox.suppressOutput = true
             mailbox.frameAvailableHandler = nil
             if mailbox.latest != nil { mailbox.statistics.skippedForPresentation += 1 }
             mailbox.latest = nil; mailbox.lock.unlock()
-            let result = pyrowaveHandle.map { nativeResult(sp_decoder_destroy($0)) } ?? mav_decoder_destroy(handle!)
-            if result != MAV_WOULD_BLOCK && result != MAV_REENTRANT_CALL { self.handle = nil; self.pyrowaveHandle = nil }
-            guard result == MAV_OK else { throw VideoFailure("destroy", result) }
-        }
-    }
-    private func control(_ name: String, native: (OpaquePointer) -> mav_result, pyrowave: (OpaquePointer) -> sp_result) throws {
-        try worker.sync {
-            guard handle != nil || pyrowaveHandle != nil else { throw VideoFailure(name, MAV_CLOSED) }
-            let result = pyrowaveHandle.map { nativeResult(pyrowave($0)) } ?? native(handle!)
-            guard result == MAV_OK else { throw VideoFailure(name, result) }
+            if let pyrowaveHandle {
+                let result = nativeResult(sp_decoder_destroy(pyrowaveHandle))
+                if result != MAV_WOULD_BLOCK && result != MAV_REENTRANT_CALL { self.pyrowaveHandle = nil }
+                guard result == MAV_OK else { throw VideoFailure("destroy", result) }
+                return
+            }
+            do throws(DecoderError) {
+                try native!.close()
+                native = nil
+            } catch {
+                // busy/reentrantCall: nothing happened and the decoder stays open. Any
+                // other result means the native decoder is gone (C destroy rule).
+                if error.code != .busy && error.code != .reentrantCall { native = nil }
+                throw VideoFailure("destroy", error)
+            }
         }
     }
     public func takeLatestFrame() -> DecodedFrame? {

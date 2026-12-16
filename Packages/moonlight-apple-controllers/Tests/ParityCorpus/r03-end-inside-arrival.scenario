@@ -1,0 +1,12 @@
+@runners both
+# Row 3: end from inside an arrival call; final releases follow that call.
+manager
+begin s1
+sink s1 on-arrival end
+ready s1
+src s1 connected 1 puck
+src s1 input 1 a
+drain
+src s1 stop-complete
+drain
+query s1

@@ -2,7 +2,8 @@
 import Combine
 import Foundation
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamDiscovery
+import MoonlightGameStreamHost
 
 
 /// Main-actor host control. Retiring an operation prevents a cancelled request

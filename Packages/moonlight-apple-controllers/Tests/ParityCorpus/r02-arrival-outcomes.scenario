@@ -1,0 +1,21 @@
+@runners both
+# Row 2: an arrival the sink blocks is offered again; unsupported is not retried.
+manager
+begin s1
+sink s1 arrival blocked accepted
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+drain
+src s1 connected 2 usb
+sink s1 arrival unsupported
+src s1 input 2 none
+drain
+src s1 input 2 a
+drain
+end s1
+src s1 stop-complete
+drain
+query s1

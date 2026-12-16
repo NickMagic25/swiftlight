@@ -1,0 +1,10 @@
+[c] sink s1 retire
+[c] options s1 dispose
+[c] notify s1 n1 -> OK
+[c] notify s1 n2 -> OK
+[c] notification n1 fire
+[c] cancel n1 inside fire -> ALREADY_FIRED
+[c] cancel n2 inside n1 fire -> OK
+[c] notification n1 dispose
+[c] notification n2 dispose
+[c] cancel n2 -> INVALID_HANDLE

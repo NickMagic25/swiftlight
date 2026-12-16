@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import MoonlightAppleDecoder
 import QuartzCore
 import CoreVideo
 import simd
@@ -749,18 +750,22 @@ public final class MetalVideoRenderer: @unchecked Sendable {
             }
         }
         let tenBit = frame.bitDepth == 10
-        let planar = frame.gpuFrame != nil
-        var chromaDivisor = frame.gpuFrame?.chromaFormat == 3 ? 1 : 2
+        // Neutral decoder-package storage: GPU planes (PyroWave lease) or a CVPixelBuffer.
+        let storage = frame.videoFrame?.storage
+        var gpuLease: (any GPUFrameLease)?
+        if case .gpuPlanes(let lease)? = storage { gpuLease = lease }
+        let planar = gpuLease != nil
+        var chromaDivisor = frame.chromaFormat == 3 ? 1 : 2
         guard [UInt16(1), 5, 6, 9].contains(frame.color.matrix), [UInt16(1), 6, 13, 16].contains(frame.color.transfer),
               [UInt16(1), 9].contains(frame.color.primaries) else {
             throw RendererFailure.unsupportedColor("matrix \(frame.color.matrix), transfer \(frame.color.transfer), primaries \(frame.color.primaries)")
         }
         var wrappers: [CVMetalTexture] = []
         var textures: [MTLTexture] = []
-        if let gpu = frame.gpuFrame {
+        if let gpu = gpuLease {
             let format: MTLPixelFormat = tenBit ? .r16Unorm : .r8Unorm
             guard frame.bitDepth == 8 || tenBit, gpu.planes.count == 3,
-                  gpu.chromaFormat == 1 || gpu.chromaFormat == 3,
+                  frame.chromaFormat != nil, gpu.device.registryID == device.registryID,
                   gpu.planes.allSatisfy({ $0.device.registryID == device.registryID && $0.pixelFormat == format }),
                   gpu.planes[0].width >= frame.width, gpu.planes[0].height >= frame.height,
                   gpu.planes[1].width * chromaDivisor >= frame.width, gpu.planes[1].height * chromaDivisor >= frame.height,
@@ -768,7 +773,7 @@ public final class MetalVideoRenderer: @unchecked Sendable {
                 throw RendererFailure.unavailable("Invalid PyroWave output planes or Metal device")
             }
             textures = gpu.planes
-        } else if let pixelBuffer = frame.pixelBuffer {
+        } else if case .pixelBuffer(let pixelBuffer)? = storage {
             let layout = try CanonicalVideoBufferLayout.validated(buffer: pixelBuffer,
                 width: frame.width, height: frame.height, bitDepth: frame.bitDepth)
             chromaDivisor = layout.chromaDivisor

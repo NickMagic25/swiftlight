@@ -1,0 +1,20 @@
+@runners both
+# Row 9: begin while a session is active ends it; the old owner cleans up beside the new one.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+drain
+begin s2
+query s1
+query s2
+drain
+src s1 stop-complete
+drain
+query s1
+end s2
+drain
+query s2

@@ -1,0 +1,14 @@
+factory s1
+source s1 start
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A1
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+sink s1 state slot=0 slots=1 buttons=0x1000 -> accepted
+[c] thread-call s1 -> WRONG_THREAD untouched=1
+query s1 active=1 quiescent=0
+source s1 stop
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+s1 stop completed
+[c] source s1 dispose
+[c] sink s1 retire
+[c] options s1 dispose

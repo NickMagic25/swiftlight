@@ -1,0 +1,291 @@
+diff --git a/src/Limelight.h b/src/Limelight.h
+--- a/src/Limelight.h
++++ b/src/Limelight.h
+@@ -1238,8 +1238,18 @@ uint32_t LiGetHostFeatureFlags(void);
+ #define LI_ROUTE_STAGE_RESOLUTION_FAILED    2
+ #define LI_ROUTE_STAGE_LOCAL_ADDRESS_FAILED 3
+ 
++#define LI_ROUTE_EGRESS_NOT_EVALUATED 0 // no route policy was active for this pass
++#define LI_ROUTE_EGRESS_WIRED         1
++#define LI_ROUTE_EGRESS_OTHER         2 // a classified interface that is not wired
++#define LI_ROUTE_EGRESS_UNKNOWN       3 // no system route, or the interface was not classified
++
++#define LI_ROUTE_POLICY_SYSTEM_ORDER  0 // resolver order (the default)
++#define LI_ROUTE_POLICY_WIRED_FIRST   1 // test wired-egress candidates first, then the rest
++
+ typedef struct _LI_ROUTE_CANDIDATE {
+     uint8_t family, kind, outcome;
++    uint8_t egress;      // LI_ROUTE_EGRESS_*
++    uint8_t testOrder;   // 1-based order of its TCP test or untested keep, 0 if neither; saturates
+     uint32_t scopeIndex; // IPv6 scope interface index, 0 when unscoped
+ } LI_ROUTE_CANDIDATE;
+ 
+@@ -1250,6 +1260,7 @@ typedef struct _LI_ROUTE_PASS {
+     uint8_t candidatesRecorded;   // at most LI_ROUTE_MAX_CANDIDATES
+     uint16_t candidateTotal;      // saturates at UINT16_MAX
+     uint16_t selectedPosition;    // 1-based resolver position, 0 when none
++    uint8_t policy;               // LI_ROUTE_POLICY_* applied to this pass
+     LI_ROUTE_CANDIDATE candidates[LI_ROUTE_MAX_CANDIDATES];
+ } LI_ROUTE_PASS;
+ 
+@@ -1269,6 +1280,21 @@ void LiSetRouteDiagnosticsEnabled(bool enabled);
+ // after it returns. Returns false when collection was disabled for the latest start.
+ bool LiGetRouteDiagnostics(LI_ROUTE_DIAGNOSTICS* diagnostics);
+ 
++// Swiftlight: classify the interface a candidate would leave through. scopeIndex is
++// its sin6_scope_id (0 if none). local is the source address the system route picks
++// for it, found by a UDP connect that sends nothing, or NULL when there is no route.
++// Returns LI_ROUTE_EGRESS_*. Called synchronously on the start thread.
++struct sockaddr;
++typedef int (*LI_ROUTE_EGRESS_CLASSIFIER)(uint32_t scopeIndex, const struct sockaddr* local, void* context);
++// Call on the thread that calls LiStartConnection*, before it; applies to that start's
++// name resolution only. With LI_ROUTE_POLICY_WIRED_FIRST and a classifier, each pass
++// TCP-tests candidates whose egress is wired first, both groups in resolver order,
++// keeping the existing tests, timeouts and first-success rule. Candidates beyond
++// LI_ROUTE_POLICY_LIMIT keep resolver order after them. Other policies, or a NULL
++// classifier, keep resolver order.
++#define LI_ROUTE_POLICY_LIMIT 32
++void LiSetRoutePolicy(int policy, LI_ROUTE_EGRESS_CLASSIFIER classifier, void* context);
++
+ #ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
+ // Test-only: substitute resolution and the TCP test inside resolveHostName().
+ struct addrinfo;
+diff --git a/src/PlatformSockets.c b/src/PlatformSockets.c
+--- a/src/PlatformSockets.c
++++ b/src/PlatformSockets.c
+@@ -676,6 +676,14 @@ static LI_ROUTE_DIAGNOSTICS RouteRecord;
+ static bool RouteCollected;
+ static _Thread_local LI_ROUTE_DIAGNOSTICS* RouteActive;
+ 
++// Swiftlight route policy: requested before a start, active on the start thread only
++// between routeDiagnosticsBegin and routeDiagnosticsEnd of that start.
++static int RoutePolicyRequested;
++static LI_ROUTE_EGRESS_CLASSIFIER RouteClassifierRequested;
++static void* RouteClassifierContextRequested;
++static _Thread_local LI_ROUTE_EGRESS_CLASSIFIER RouteClassifierActive;
++static _Thread_local void* RouteClassifierContextActive;
++
+ #ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
+ static LI_ROUTE_SELF_TEST_HOOKS RouteSelfTestHooks;
+ void LiRouteDiagnosticsSelfTestSetHooks(const LI_ROUTE_SELF_TEST_HOOKS* hooks) {
+@@ -699,6 +707,12 @@ void LiSetRouteDiagnosticsEnabled(bool enabled) {
+     RouteEnabled = enabled;
+ }
+ 
++void LiSetRoutePolicy(int policy, LI_ROUTE_EGRESS_CLASSIFIER classifier, void* context) {
++    RoutePolicyRequested = policy;
++    RouteClassifierRequested = classifier;
++    RouteClassifierContextRequested = context;
++}
++
+ bool LiGetRouteDiagnostics(LI_ROUTE_DIAGNOSTICS* diagnostics) {
+     if (!RouteCollected) {
+         memset(diagnostics, 0, sizeof(*diagnostics));
+@@ -812,6 +826,8 @@ void routeDiagnosticsReset(void) {
+     memset(&RouteRecord, 0, sizeof(RouteRecord));
+     RouteCollected = RouteEnabled;
+     RouteActive = NULL;
++    RouteClassifierActive = NULL;
++    RouteClassifierContextActive = NULL;
+ }
+ 
+ void routeDiagnosticsBegin(const char* host) {
+@@ -819,6 +835,10 @@ void routeDiagnosticsBegin(const char* host) {
+         RouteRecord.inputKind = routeInputKind(host);
+         RouteActive = &RouteRecord;
+     }
++    if (RoutePolicyRequested == LI_ROUTE_POLICY_WIRED_FIRST && RouteClassifierRequested != NULL) {
++        RouteClassifierActive = RouteClassifierRequested;
++        RouteClassifierContextActive = RouteClassifierContextRequested;
++    }
+ }
+ 
+ void routeDiagnosticsEnd(int stage) {
+@@ -826,6 +846,8 @@ void routeDiagnosticsEnd(int stage) {
+         RouteActive->stage = (uint8_t)stage;
+         RouteActive = NULL;
+     }
++    RouteClassifierActive = NULL;
++    RouteClassifierContextActive = NULL;
+ }
+ 
+ static LI_ROUTE_PASS* routePassBegin(int family, int tcpTestPort) {
+@@ -869,13 +891,21 @@ static void routePassCandidates(LI_ROUTE_PASS* pass, const struct addrinfo* list
+     }
+ }
+ 
+-static void routePassOutcome(LI_ROUTE_PASS* pass, unsigned int index, uint8_t outcome) {
++static void routePassOutcome(LI_ROUTE_PASS* pass, unsigned int index, uint8_t outcome, unsigned int testOrder) {
+     if (pass != NULL && index < pass->candidatesRecorded) {
+         pass->candidates[index].outcome = outcome;
++        pass->candidates[index].testOrder = testOrder < UINT8_MAX ? (uint8_t)testOrder : UINT8_MAX;
++    }
++}
++
++static void routePassEgress(LI_ROUTE_PASS* pass, unsigned int index, uint8_t egress) {
++    if (pass != NULL && index < pass->candidatesRecorded) {
++        pass->candidates[index].egress = egress;
+     }
+ }
+ 
+-static void routePassSelected(LI_ROUTE_PASS* pass, unsigned int index, const struct sockaddr* address) {
++static void routePassSelected(LI_ROUTE_PASS* pass, unsigned int index, const struct sockaddr* address,
++                              uint8_t egress, unsigned int testOrder) {
+     if (RouteActive == NULL) {
+         return;
+     }
+@@ -885,16 +915,73 @@ static void routePassSelected(LI_ROUTE_PASS* pass, unsigned int index, const str
+     }
+     // Classified from the address the stage actually keeps, even beyond either cap.
+     routeClassify(address, &RouteActive->selected);
++    RouteActive->selected.egress = egress;
++    RouteActive->selected.testOrder = testOrder < UINT8_MAX ? (uint8_t)testOrder : UINT8_MAX;
+     RouteActive->selectedAvailable = true;
+ }
+ 
++// Classifies where a candidate would leave without sending anything: its scope, and the
++// source address a UDP connect picks (the same helper that later derives LocalAddr).
++static uint8_t routeEgress(const struct addrinfo* candidate) {
++    struct sockaddr_storage target, local;
++    SOCKADDR_LEN localLength;
++    uint32_t scope = 0;
++    int egress;
++
++    if (RouteClassifierActive == NULL || candidate->ai_addrlen > sizeof(target)) {
++        return LI_ROUTE_EGRESS_UNKNOWN;
++    }
++    memset(&target, 0, sizeof(target));
++    memcpy(&target, candidate->ai_addr, candidate->ai_addrlen);
++#ifdef AF_INET6
++    if (target.ss_family == AF_INET6) {
++        scope = ((struct sockaddr_in6*)&target)->sin6_scope_id;
++    }
++#endif
++    bool routed = getLocalAddressByUdpConnect(&target, (SOCKADDR_LEN)candidate->ai_addrlen, RtspPortNumber,
++                                              &local, &localLength) == 0;
++    egress = RouteClassifierActive(scope, routed ? (const struct sockaddr*)&local : NULL, RouteClassifierContextActive);
++    return egress == LI_ROUTE_EGRESS_WIRED || egress == LI_ROUTE_EGRESS_OTHER ? (uint8_t)egress : LI_ROUTE_EGRESS_UNKNOWN;
++}
++
++// Tests (when required) and keeps one candidate. Returns true when it was kept.
++static bool routeTryCandidate(const struct addrinfo* candidate, unsigned int index, bool test, int tcpTestPort,
++                              LI_ROUTE_PASS* routePass, uint8_t egress, unsigned int* testOrder,
++                              struct sockaddr_storage* addr, SOCKADDR_LEN* addrLen) {
++    ++*testOrder;
++    if (test) {
++        SOCKET testSocket = ROUTE_CONNECT((struct sockaddr_storage*)candidate->ai_addr,
++                                          (SOCKADDR_LEN)candidate->ai_addrlen,
++                                          tcpTestPort & TCP_PORT_MASK,
++                                          TEST_PORT_TIMEOUT_SEC);
++        if (testSocket == INVALID_SOCKET) {
++            // connectTcpSocket() sets the error last, after its own logging.
++            routePassOutcome(routePass, index,
++                             LastSocketError() == ETIMEDOUT ? LI_ROUTE_OUTCOME_TIMED_OUT : LI_ROUTE_OUTCOME_REJECTED,
++                             *testOrder);
++            return false;
++        }
++        closeSocket(testSocket);
++        routePassOutcome(routePass, index, LI_ROUTE_OUTCOME_ACCEPTED, *testOrder);
++    }
++    else {
++        routePassOutcome(routePass, index, LI_ROUTE_OUTCOME_NOT_TESTED, *testOrder);
++    }
++
++    memcpy(addr, candidate->ai_addr, candidate->ai_addrlen);
++    *addrLen = (SOCKADDR_LEN)candidate->ai_addrlen;
++    routePassSelected(routePass, index, candidate->ai_addr, egress, *testOrder);
++    return true;
++}
++
+ int resolveHostName(const char* host, int family, int tcpTestPort, struct sockaddr_storage* addr, SOCKADDR_LEN* addrLen)
+ {
+     struct addrinfo hints, *res, *currentAddr;
+     int err;
+     bool needsFallbackV4 = false;
+     LI_ROUTE_PASS* routePass = routePassBegin(family, tcpTestPort);
+-    unsigned int candidateIndex;
++    unsigned int candidateIndex, testOrder;
++    bool test;
+ 
+     memset(&hints, 0, sizeof(hints));
+     hints.ai_family = family;
+@@ -938,38 +1025,50 @@ int resolveHostName(const char* host, int family, int tcpTestPort, struct sockad
+     }
+ #endif
+ 
+-    for (currentAddr = res, candidateIndex = 0; currentAddr != NULL; currentAddr = currentAddr->ai_next, candidateIndex++) {
+-        // Use the test port to ensure this address is working if:
+-        // a) We have multiple addresses
+-        // b) The caller asked us to test even with a single address
+-        // c) We got an IPv6 address synthesized from an IPv4 address
+-        if (tcpTestPort != 0 && (res->ai_next != NULL || (tcpTestPort & TCP_PORT_FLAG_ALWAYS_TEST) || needsFallbackV4)) {
+-            SOCKET testSocket = ROUTE_CONNECT((struct sockaddr_storage*)currentAddr->ai_addr,
+-                                              (SOCKADDR_LEN)currentAddr->ai_addrlen,
+-                                              tcpTestPort & TCP_PORT_MASK,
+-                                              TEST_PORT_TIMEOUT_SEC);
+-            if (testSocket == INVALID_SOCKET) {
+-                // connectTcpSocket() sets the error last, after its own logging.
+-                routePassOutcome(routePass, candidateIndex,
+-                                 LastSocketError() == ETIMEDOUT ? LI_ROUTE_OUTCOME_TIMED_OUT : LI_ROUTE_OUTCOME_REJECTED);
+-                // Try the next address
+-                continue;
+-            }
+-            else {
+-                closeSocket(testSocket);
+-                routePassOutcome(routePass, candidateIndex, LI_ROUTE_OUTCOME_ACCEPTED);
++    // Use the test port to ensure an address is working if:
++    // a) We have multiple addresses
++    // b) The caller asked us to test even with a single address
++    // c) We got an IPv6 address synthesized from an IPv4 address
++    test = tcpTestPort != 0 && (res->ai_next != NULL || (tcpTestPort & TCP_PORT_FLAG_ALWAYS_TEST) || needsFallbackV4);
++    testOrder = 0;
++    currentAddr = res;
++    candidateIndex = 0;
++    if (RouteClassifierActive != NULL) {
++        // Wired first: classify the leading candidates, then test the wired group and the
++        // rest, each in resolver order. Tests, timeouts and first success are unchanged.
++        const struct addrinfo* nodes[LI_ROUTE_POLICY_LIMIT];
++        uint8_t egress[LI_ROUTE_POLICY_LIMIT];
++        unsigned int count = 0, group;
++
++        if (routePass != NULL) {
++            routePass->policy = LI_ROUTE_POLICY_WIRED_FIRST;
++        }
++        for (; currentAddr != NULL && count < LI_ROUTE_POLICY_LIMIT; currentAddr = currentAddr->ai_next, count++) {
++            nodes[count] = currentAddr;
++            egress[count] = routeEgress(currentAddr);
++            routePassEgress(routePass, count, egress[count]);
++        }
++        for (group = 0; group < 2; group++) {
++            unsigned int i;
++            for (i = 0; i < count; i++) {
++                if ((egress[i] == LI_ROUTE_EGRESS_WIRED) != (group == 0)) {
++                    continue;
++                }
++                if (routeTryCandidate(nodes[i], i, test, tcpTestPort, routePass, egress[i], &testOrder, addr, addrLen)) {
++                    ROUTE_FREEADDRINFO(res);
++                    return 0;
++                }
+             }
+         }
+-        else {
+-            routePassOutcome(routePass, candidateIndex, LI_ROUTE_OUTCOME_NOT_TESTED);
++        // Any candidates past the limit follow in resolver order, unclassified.
++        candidateIndex = count;
++    }
++    for (; currentAddr != NULL; currentAddr = currentAddr->ai_next, candidateIndex++) {
++        if (routeTryCandidate(currentAddr, candidateIndex, test, tcpTestPort, routePass,
++                              LI_ROUTE_EGRESS_NOT_EVALUATED, &testOrder, addr, addrLen)) {
++            ROUTE_FREEADDRINFO(res);
++            return 0;
+         }
+-
+-        memcpy(addr, currentAddr->ai_addr, currentAddr->ai_addrlen);
+-        *addrLen = (SOCKADDR_LEN)currentAddr->ai_addrlen;
+-        routePassSelected(routePass, candidateIndex, currentAddr->ai_addr);
+-
+-        ROUTE_FREEADDRINFO(res);
+-        return 0;
+     }
+ 
+     ROUTE_FREEADDRINFO(res);

@@ -1,28 +1,20 @@
 import XCTest
-import MoonlightAppleVideo
-import CNativeVideoABI
+import MoonlightAppleDecoder
 @testable import SwiftlightVideo
 
 final class DecodeStageTimingTests: XCTestCase {
-    private func traces() -> (mav_trace, sva_decode_trace) {
-        var trace = mav_trace()
-        trace.valid = UInt32(MAV_TRACE_PREPARATION | MAV_TRACE_CALLBACK)
-        trace.admission_ns = 10_000_000; trace.preparation_start_ns = 10_000_000
-        trace.preparation_end_ns = 11_000_000; trace.callback_ns = 20_000_000
-        var backend = sva_decode_trace()
-        backend.struct_size = UInt32(MemoryLayout<sva_decode_trace>.size); backend.version = UInt32(SVA_TRACE_VERSION)
-        backend.valid = UInt32(SVA_BACKEND_START | SVA_BACKEND_SUBMIT |
-            SVA_BACKEND_RETURN | SVA_GPU_COMMIT | SVA_GPU_EXECUTION)
-        backend.backend_start_ns = 12_000_000; backend.backend_submit_ns = 13_000_000
-        backend.backend_return_ns = 14_000_000; backend.gpu_commit_ns = 15_000_000
-        backend.gpu_start_ns = 16_000_000; backend.gpu_end_ns = 18_000_000
-        backend.gpu_clock_uncertainty_ns = 25
+    private func traces() -> (CompletionTiming, DecodeTrace) {
+        let trace = CompletionTiming(admissionNanoseconds: 10_000_000, preparationStartNanoseconds: 10_000_000,
+            preparationEndNanoseconds: 11_000_000, callbackNanoseconds: 20_000_000)
+        let backend = DecodeTrace(backendStartNanoseconds: 12_000_000, backendSubmitNanoseconds: 13_000_000,
+            backendReturnNanoseconds: 14_000_000, gpuCommitNanoseconds: 15_000_000,
+            gpuStartNanoseconds: 16_000_000, gpuEndNanoseconds: 18_000_000, gpuClockUncertaintyNanoseconds: 25)
         return (trace, backend)
     }
 
     func testSameFrameDecodeStagesReconcileAndReachBothRendererPopulations() throws {
         let (trace, backend) = traces()
-        let stages = try XCTUnwrap(DecodeStageTiming(trace: trace, backend: backend, internalSamples: 1, showExisting: false))
+        let stages = try XCTUnwrap(DecodeStageTiming(timing: trace, trace: backend, internalSamples: 1, showExisting: false))
         let decodePath = [stages.admissionToPreparationStartMilliseconds, stages.preparationMilliseconds,
             stages.preparationEndToBackendStartMilliseconds, stages.backendPreparationMilliseconds,
             stages.backendCallMilliseconds, stages.backendReturnToGPUCommitMilliseconds,
@@ -66,64 +58,77 @@ final class DecodeStageTimingTests: XCTestCase {
     }
 
     func testMissingValidityFlagsDoNotExposePopulatedTimestampBytes() {
-        var (trace, backend) = traces()
-        trace.valid = 0; backend.valid = 0
-        XCTAssertNil(DecodeStageTiming(trace: trace, backend: backend, internalSamples: 1, showExisting: false))
+        // Absent validity flags arrive from the decoder package as nil fields.
+        let trace = CompletionTiming(admissionNanoseconds: 10_000_000)
+        let backend = DecodeTrace()
+        XCTAssertNil(DecodeStageTiming(timing: trace, trace: backend, internalSamples: 1, showExisting: false))
     }
 
     func testInvertedOutOfBoundsAndUncertainStagesRemainUnavailable() throws {
         var (trace, backend) = traces()
-        trace.preparation_end_ns = trace.preparation_start_ns - 1
-        backend.backend_return_ns = backend.backend_submit_ns - 1
-        backend.gpu_start_ns = backend.gpu_end_ns + 1
-        var stages = try XCTUnwrap(DecodeStageTiming(trace: trace, backend: backend, internalSamples: 1, showExisting: false))
+        trace.preparationEndNanoseconds = trace.preparationStartNanoseconds! - 1
+        backend.backendReturnNanoseconds = backend.backendSubmitNanoseconds! - 1
+        backend.gpuStartNanoseconds = backend.gpuEndNanoseconds! + 1
+        var stages = try XCTUnwrap(DecodeStageTiming(timing: trace, trace: backend, internalSamples: 1, showExisting: false))
         XCTAssertNil(stages.preparationMilliseconds)
         XCTAssertNil(stages.backendCallMilliseconds)
         XCTAssertNil(stages.gpuExecutionMilliseconds)
         XCTAssertNil(stages.gpuClockUncertaintyNanoseconds)
-        (trace, backend) = traces(); backend.gpu_clock_uncertainty_ns = 1_000_001
-        stages = try XCTUnwrap(DecodeStageTiming(trace: trace, backend: backend, internalSamples: 1, showExisting: false))
+        (trace, backend) = traces(); backend.gpuClockUncertaintyNanoseconds = 1_000_001
+        stages = try XCTUnwrap(DecodeStageTiming(timing: trace, trace: backend, internalSamples: 1, showExisting: false))
         XCTAssertNil(stages.gpuStartNanoseconds)
         XCTAssertNil(stages.gpuEndToCallbackMilliseconds)
-        (trace, backend) = traces(); backend.backend_start_ns = trace.admission_ns - 1
-        backend.backend_return_ns = trace.callback_ns + 1
-        backend.gpu_start_ns = backend.gpu_commit_ns - 1
-        stages = try XCTUnwrap(DecodeStageTiming(trace: trace, backend: backend, internalSamples: 1, showExisting: false))
+        (trace, backend) = traces(); backend.backendStartNanoseconds = trace.admissionNanoseconds - 1
+        backend.backendReturnNanoseconds = trace.callbackNanoseconds! + 1
+        backend.gpuStartNanoseconds = backend.gpuCommitNanoseconds! - 1
+        stages = try XCTUnwrap(DecodeStageTiming(timing: trace, trace: backend, internalSamples: 1, showExisting: false))
         XCTAssertNil(stages.backendStartNanoseconds)
         XCTAssertNil(stages.backendReturnNanoseconds)
         XCTAssertNil(stages.gpuExecutionMilliseconds)
-        (trace, backend) = traces(); backend.version = 0
-        stages = try XCTUnwrap(DecodeStageTiming(trace: trace, backend: backend, internalSamples: 1, showExisting: false))
-        XCTAssertEqual(stages.preparationMilliseconds, 1)
-        XCTAssertNil(stages.backendStartNanoseconds)
-        backend.version = UInt32(SVA_TRACE_VERSION); backend.struct_size = 8
-        stages = try XCTUnwrap(DecodeStageTiming(trace: trace, backend: backend, internalSamples: 1, showExisting: false))
-        XCTAssertNil(stages.backendStartNanoseconds)
     }
 
     func testAggregateAndShowExistingCompletionsPreserveOnlyPreparation() throws {
         let (trace, backend) = traces()
-        for (count, existing) in [(UInt32(2), false), (UInt32(1), true)] {
-            let stages = try XCTUnwrap(DecodeStageTiming(trace: trace, backend: backend, internalSamples: count, showExisting: existing))
+        for (count, existing) in [(2, false), (1, true)] {
+            let stages = try XCTUnwrap(DecodeStageTiming(timing: trace, trace: backend, internalSamples: count, showExisting: existing))
             XCTAssertEqual(stages.preparationMilliseconds, 1)
             XCTAssertNil(stages.backendCallMilliseconds)
             XCTAssertNil(stages.gpuExecutionMilliseconds)
         }
     }
 
-    func testCompletionCopyRejectsShortMetadataAndIgnoresTrailingBytes() throws {
-        var source = mav_completion()
-        source.struct_size = UInt32(MemoryLayout<mav_completion>.size); source.version = UInt32(MAV_ABI_VERSION)
-        source.frame_id = 31; source.generation = 9
-        let pointer = UnsafeMutableRawPointer.allocate(byteCount: MemoryLayout<mav_completion>.size + 64,
-            alignment: MemoryLayout<mav_completion>.alignment)
-        defer { pointer.deallocate() }
-        pointer.initializeMemory(as: UInt8.self, repeating: 0xa5, count: MemoryLayout<mav_completion>.size + 64)
-        withUnsafeBytes(of: source) { pointer.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
-        let copied = try XCTUnwrap(copyBorrowedDecoderCompletion(pointer.assumingMemoryBound(to: mav_completion.self)))
-        XCTAssertEqual(copied.struct_size, source.struct_size)
-        XCTAssertEqual(copied.frame_id, 31); XCTAssertEqual(copied.generation, 9)
-        source.struct_size = 8
-        withUnsafePointer(to: &source) { XCTAssertNil(copyBorrowedDecoderCompletion($0)) }
+    /// Behaviour change pinned with the retirement of CNativeVideoABI: the decoder
+    /// package reads the stage tail with mav_completion_get_decode_trace, so an absent
+    /// or partial (shorter, wrong-version) ABI-2 tail arrives as `trace == nil`
+    /// instead of an adapter-copied partial struct. Swiftlight keeps preparation
+    /// stages from the completion prefix and reports no backend or GPU stages.
+    func testPartialOrAbsentStageTailKeepsPreparationOnly() throws {
+        let (trace, _) = traces()
+        let stages = try XCTUnwrap(DecodeStageTiming(timing: trace, trace: nil, internalSamples: 1, showExisting: false))
+        XCTAssertEqual(stages.preparationMilliseconds, 1)
+        XCTAssertEqual(stages.admissionToCallbackMilliseconds, 10)
+        XCTAssertNil(stages.backendStartNanoseconds)
+        XCTAssertNil(stages.backendCallMilliseconds)
+        XCTAssertNil(stages.gpuExecutionMilliseconds)
+        // The mailbox carries the same nil tail through to the decoded frame.
+        let mailbox = CompletionMailbox()
+        let buffer = try XCTUnwrap(Self.pixelBuffer())
+        mailbox.complete(TerminalRecord(frameID: 31, generation: 9, status: .output, result: 0, backendStatus: 0,
+            frame: DecodedVideoFrame(pixelBuffer: buffer, width: 16, height: 16, bitDepth: 8, color: VideoColor()),
+            width: 16, height: 16, bitDepth: 8, color: VideoColor(), hardwareAccelerated: true, internalSamples: 1,
+            showExisting: false, timing: trace, trace: nil, metadata: nil, pyrowave: false))
+        let frame = try XCTUnwrap(mailbox.latest)
+        XCTAssertEqual(frame.decodeStages?.preparationMilliseconds, 1)
+        XCTAssertNil(frame.decodeStages?.backendStartNanoseconds)
+        XCTAssertTrue(frame.pixelBuffer === buffer)
+        XCTAssertEqual(frame.contentRect, CGRect(x: 0, y: 0, width: 16, height: 16))
+        XCTAssertEqual(mailbox.statistics.output, 1)
+        XCTAssertEqual(mailbox.statistics.admissionToTerminalMilliseconds, [10])
+    }
+
+    private static func pixelBuffer() -> CVPixelBuffer? {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(kCFAllocatorDefault, 16, 16, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &buffer)
+        return buffer
     }
 }

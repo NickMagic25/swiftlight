@@ -1,5 +1,5 @@
 import SwiftUI
-import SwiftlightHost
+import MoonlightGameStreamHost
 
 /// Artwork is content; glass appears only on the active cover and its controls.
 /// Mobile titles remain visible because touch does not provide a hover state.
@@ -122,7 +122,10 @@ private struct AppCoverButton: View {
         }
         .buttonStyle(CoverPressStyle())
         .focusEffectDisabled()
+        #if !os(tvOS)
+        // tvOS has no pointer hover; its focus presentation is Phase 2 design work.
         .onHover { hovered = $0 }
+        #endif
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
         .accessibilityLabel("\(isRunning ? "Resume" : "Launch") \(app.name)")
         .accessibilityValue(isRunning ? "Running" : "")

@@ -100,6 +100,15 @@ typedef struct mav_completion {
      * Use mav_completion_get_decode_trace to read this optional size-tagged tail. */
     mav_decode_trace decode_trace;
 } mav_completion;
+/* Callback threads. A terminal completion runs on whichever thread finalizes
+ * its submission: the thread inside mav_decoder_submit_copy (inline completion,
+ * before submit returns), a backend/VideoToolbox/Metal completion thread, or the
+ * thread calling mav_decoder_drain, mav_decoder_reset or mav_decoder_destroy
+ * (resolved and cancelled work completes on the control caller's thread before
+ * that control returns). Do not assume a callback thread or queue.
+ * The capacity callback is a nonterminal hint delivered on the same thread
+ * immediately after each terminal completion, still inside the callback scope;
+ * the same REENTRANT_CALL rules apply to both callbacks. */
 typedef void (*mav_completion_callback)(void *context, const mav_completion *completion);
 typedef void (*mav_capacity_callback)(void *context);
 typedef struct mav_config {

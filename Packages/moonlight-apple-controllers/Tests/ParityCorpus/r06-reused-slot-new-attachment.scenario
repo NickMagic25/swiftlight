@@ -1,0 +1,18 @@
+@runners both
+# Row 6: a reused slot gets a new attachment; feedback to the departed one is detached.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 removed 1
+drain
+src s1 connected 2 puck
+src s1 input 2 none
+drain
+feedback s1 att A1 rumble 1 1
+feedback s1 att A2 rumble 1 1
+end s1
+src s1 stop-complete
+drain

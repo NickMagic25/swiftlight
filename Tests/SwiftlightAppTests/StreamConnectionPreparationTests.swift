@@ -3,7 +3,7 @@ import SwiftlightCore
 import SwiftlightTransport
 import Testing
 @testable import SwiftlightApp
-@testable import SwiftlightHost
+@testable import MoonlightGameStreamHost
 
 struct StreamConnectionPreparationTests {
     @Test func serverCodecBitsProduceOnlyTheSelectedTransportFormat() throws {
@@ -185,8 +185,14 @@ struct StreamConnectionPreparationTests {
     }
 
     private func configuration(_ prepared: StreamConnectionPreparation) -> TransportConfiguration {
-        prepared.transportConfiguration(address: "fixture.invalid", sessionURL: "rtsp://fixture.invalid/session",
-                                        displayRefreshHz: 119.88)
+        let address = try! HostAddress("fixture.invalid")
+        let info = HostInfo(id: "fixture", name: "Fixture", appVersion: "7.1", gfeVersion: "3.2",
+            httpsPort: 47984, isPaired: true, currentAppID: 0, codecSupport: 0, permissions: nil, rawFields: [:])
+        let route = StreamConnectionRoute(client: HostClient(address: address), address: address, info: info,
+            boundInterface: nil, resolverOrder: .systemOrder,
+            preparation: RoutePreparation(preference: .automatic, endpoint: .saved, resolverOrder: .systemOrder))
+        return prepared.transportConfiguration(route: route, sessionURL: "rtsp://fixture.invalid/session",
+                                               displayRefreshHz: 119.88)
     }
 
     private func expectSettingsError(_ message: String, operation: () throws -> Void) {

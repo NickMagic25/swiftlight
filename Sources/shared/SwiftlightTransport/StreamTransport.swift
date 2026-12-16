@@ -18,10 +18,20 @@ public struct TransportConfiguration: Sendable {
     public let displayRefreshHz: Double
     public let audioChannels: AudioChannelConfiguration
     public let audioOutput: AudioOutputMode
+    /// Opt-in route-selection classes for this attempt (`RouteSelectionDiagnostics`).
+    public let routeDiagnostics: Bool
+    /// The order in which name resolution tests the host's addresses (`RouteSelectionPolicy`).
+    public let routePolicy: RouteSelectionPolicy
+    /// When set, every common-c socket of this stream is bound to this interface or fails.
+    public let boundInterface: BoundInterface?
+    /// How the app chose this endpoint; carried into route diagnostics only.
+    public let routePreparation: RoutePreparation?
     public init(address: String, appVersion: String, gfeVersion: String? = nil, rtspURL: String?,
                 serverCodecSupport: UInt32, width: Int, height: Int, fps: Int, bitrateKbps: Int,
                 supportedVideoFormats: UInt32, inputKey: Data, inputKeyID: UInt32, hdr: Bool = false, permissions: UInt32? = nil, displayRefreshHz: Double = 0,
-                audioChannels: AudioChannelConfiguration = .stereo, audioOutput: AudioOutputMode = .direct) {
+                audioChannels: AudioChannelConfiguration = .stereo, audioOutput: AudioOutputMode = .direct,
+                routeDiagnostics: Bool = false, routePolicy: RouteSelectionPolicy = .systemOrder,
+                boundInterface: BoundInterface? = nil, routePreparation: RoutePreparation? = nil) {
         self.address = address; self.appVersion = appVersion; self.gfeVersion = gfeVersion; self.rtspURL = rtspURL
         self.serverCodecSupport = serverCodecSupport; self.width = width; self.height = height; self.fps = fps
         self.bitrateKbps = bitrateKbps; self.supportedVideoFormats = supportedVideoFormats
@@ -29,6 +39,10 @@ public struct TransportConfiguration: Sendable {
         self.permissions = permissions; self.displayRefreshHz = displayRefreshHz
         self.audioChannels = audioChannels
         self.audioOutput = audioChannels == .stereo ? .direct : audioOutput
+        self.routeDiagnostics = routeDiagnostics
+        self.routePolicy = routePolicy
+        self.boundInterface = boundInterface
+        self.routePreparation = routePreparation
     }
 }
 
@@ -222,6 +236,7 @@ public enum TransportError: Error, LocalizedError {
         case .invalidConfiguration: "Invalid video or audio stream configuration, or input encryption key."
         case .connectionFailed(-20003): "The host's PyroWave bitstream revision is incompatible with this client. Update both to matching codec versions."
         case .connectionFailed(-20004): "The host does not support the selected PyroWave profile."
+        case .connectionFailed(-20005): "The Ethernet connection changed before the stream could start. Try again."
         case .connectionFailed(let code): "Streaming connection failed (code \(code)). Check the host and network."
         }
     }
@@ -239,6 +254,8 @@ private final class CallbackOwner: Sendable {
 public final class StreamTransport: @unchecked Sendable {
     private let pointer: OpaquePointer
     private let owner: CallbackOwner
+    private let routeDiagnosticsRequested: Bool
+    private let routePreparation: RoutePreparation?
     private let lifecycleQueue = DispatchQueue(label: "net.swiftlight.transport.lifecycle", qos: .userInitiated)
 
     public static var launchQueryParameters: String { String(cString: sf_stream_launch_query()) }
@@ -256,6 +273,8 @@ public final class StreamTransport: @unchecked Sendable {
               (1...1000).contains(configuration.fps), (500...maximumBitrate).contains(configuration.bitrateKbps)
         else { throw TransportError.invalidConfiguration }
         owner = CallbackOwner(callbacks)
+        routeDiagnosticsRequested = configuration.routeDiagnostics
+        routePreparation = configuration.routePreparation
         var c = SFStreamConfiguration()
         let address = strdup(configuration.address), version = strdup(configuration.appVersion)
         let gfe = configuration.gfeVersion.flatMap { strdup($0) }, rtsp = configuration.rtspURL.flatMap { strdup($0) }
@@ -269,6 +288,15 @@ public final class StreamTransport: @unchecked Sendable {
         c.bitrate_kbps = Int32(configuration.bitrateKbps); c.input_key_id = configuration.inputKeyID; c.hdr = configuration.hdr
         c.audio_channels = Int32(configuration.audioChannels.rawValue)
         c.spatial_audio = configuration.audioOutput == .systemSpatial
+        c.route_diagnostics = configuration.routeDiagnostics
+        c.route_policy = configuration.routePolicy.native
+        if let bound = configuration.boundInterface {
+            c.bound_interface_index = bound.index
+            withUnsafeMutableBytes(of: &c.bound_interface_name) { destination in
+                let name = Array(bound.name.utf8)
+                destination.copyBytes(from: name.prefix(destination.count - 1))
+            }
+        }
         _ = withUnsafeMutableBytes(of: &c.input_key) { destination in configuration.inputKey.copyBytes(to: destination) }
         var cCallbacks = SFStreamCallbacks()
         cCallbacks.setup = { context, raw in
@@ -357,6 +385,26 @@ public final class StreamTransport: @unchecked Sendable {
             audioQueuedFrames: value.audio_queued_frames, audioUnderrunFrames: value.audio_underrun_frames,
             audioOverrunFrames: value.audio_overrun_frames, localAddress: local, interfaceName: interface,
             video: VideoTransportStatistics(value.video))
+    }
+    /// nil unless the configuration opted in. Each read is a snapshot: `.inProgress` while
+    /// an opted-in start runs with nothing captured yet, `.unavailable` when no start entered
+    /// common-c, and the record once captured. A failure before streaming is captured before
+    /// it is reported, so a report finalized on that failure carries the record.
+    public var routeSelection: RouteSelectionDiagnostics? {
+        guard routeDiagnosticsRequested else { return nil }
+        var value = SFRouteDiagnostics()
+        let state = sf_stream_route_diagnostics(pointer, &value)
+        var diagnostics = RouteSelectionDiagnostics.snapshot(state: state, record: value)
+        diagnostics.boundInterface = boundInterfaceStatus
+        diagnostics.preparation = routePreparation
+        return diagnostics
+    }
+    /// The interface binding of this stream's connection, as of its start's return and
+    /// again after its connection stopped. Classes and counts only.
+    public var boundInterfaceStatus: BoundInterfaceStatus {
+        var raw = SFBoundInterfaceStatus()
+        sf_stream_bound_interface_status(pointer, &raw)
+        return BoundInterfaceStatus(raw)
     }
     public func requestKeyFrame() { sf_stream_request_idr(pointer) }
     /// Releases held input and neutralizes attached controllers. Returns false while a gyro zero

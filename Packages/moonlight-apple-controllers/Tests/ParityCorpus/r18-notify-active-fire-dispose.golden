@@ -1,0 +1,19 @@
+factory s1
+source s1 start
+sink s1 arrival slot=0 slots=1 route=puck kind=0 -> accepted
+event attached slot=0 A1
+sink s1 state slot=0 slots=1 buttons=0x0 -> accepted
+[c] notify s1 n1 -> OK
+[c] destroy -> BUSY
+source s1 stop
+sink s1 state slot=0 slots=0 buttons=0x0 -> accepted
+[c] destroy -> BUSY
+s1 stop completed
+[c] source s1 dispose
+[c] sink s1 retire
+[c] notification n1 fire
+[c] cancel n1 inside fire -> ALREADY_FIRED
+[c] notification n1 dispose
+[c] options s1 dispose
+[c] destroy -> OK
+[c] manager dispose

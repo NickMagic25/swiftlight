@@ -1,0 +1,308 @@
+diff --git a/src/ControlStream.c b/src/ControlStream.c
+--- a/src/ControlStream.c
++++ b/src/ControlStream.c
+@@ -1923,6 +1923,41 @@ bool LiGetEstimatedRttInfo(uint32_t* estimatedRtt, uint32_t* estimatedRttVarianc
+     return ret;
+ }
+ 
++ENetHost* createConnectionEnetHost(int addressFamily, const ENetAddress* localAddress, size_t peerCount, size_t channelLimit) {
++    ENetHost* host = enet_host_create(addressFamily, localAddress, peerCount, channelLimit, 0, 0);
++
++    if (host == NULL) {
++        return NULL;
++    }
++    // Bound before any datagram is sent: enet_host_connect only queues the connect.
++    if (bindSocketToConnectionInterface(host->socket, addressFamily, LI_BOUND_SOCKET_ENET) != 0) {
++        int err = LastSocketError();
++        enet_host_destroy(host);
++        SetLastSocketError(err);
++        return NULL;
++    }
++    return host;
++}
++
++#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
++int LiBoundSelfTestCreateEnetHost(int addressFamily, unsigned int* boundIndex) {
++    ENetHost* host = createConnectionEnetHost(addressFamily, NULL, 1, 1);
++    int value = 0;
++    socklen_t length = sizeof(value);
++
++    *boundIndex = 0;
++    if (host == NULL) {
++        return -1;
++    }
++    if (getsockopt(host->socket, addressFamily == AF_INET6 ? IPPROTO_IPV6 : IPPROTO_IP,
++                   addressFamily == AF_INET6 ? IPV6_BOUND_IF : IP_BOUND_IF, &value, &length) == 0) {
++        *boundIndex = (unsigned int)value;
++    }
++    enet_host_destroy(host);
++    return 0;
++}
++#endif
++
+ // Starts the control stream
+ int startControlStream(void) {
+     int err;
+@@ -1944,10 +1979,10 @@ int startControlStream(void) {
+         enet_address_set_address(&remoteAddress, (struct sockaddr *)&RemoteAddr, AddrLen);
+         enet_address_set_port(&remoteAddress, ControlPortNumber);
+ 
+-        // Create a client
+-        client = enet_host_create(RemoteAddr.ss_family,
+-                                  LocalAddr.ss_family != 0 ? &localAddress : NULL,
+-                                  1, CTRL_CHANNEL_COUNT, 0, 0);
++        // Create a client, bound to the connection's interface when one is set
++        client = createConnectionEnetHost(RemoteAddr.ss_family,
++                                          LocalAddr.ss_family != 0 ? &localAddress : NULL,
++                                          1, CTRL_CHANNEL_COUNT);
+         if (client == NULL) {
+             stopping = true;
+             return -1;
+diff --git a/src/Limelight-internal.h b/src/Limelight-internal.h
+--- a/src/Limelight-internal.h
++++ b/src/Limelight-internal.h
+@@ -13,6 +13,10 @@
+ 
+ #include <enet/enet.h>
+ 
++// enet_host_create, bound to the connection's interface when one is set. Returns NULL
++// with the socket error set if the host or its binding fails.
++ENetHost* createConnectionEnetHost(int addressFamily, const ENetAddress* localAddress, size_t peerCount, size_t channelLimit);
++
+ // Common globals
+ extern char* RemoteAddrString;
+ extern struct sockaddr_storage RemoteAddr;
+diff --git a/src/Limelight.h b/src/Limelight.h
+--- a/src/Limelight.h
++++ b/src/Limelight.h
+@@ -1329,6 +1329,46 @@ void LiRouteDiagnosticsSelfTestSetHooks(const LI_ROUTE_SELF_TEST_HOOKS* hooks);
+ int LiRouteSelfTestBindVideoSocket(const struct sockaddr_storage* local, int localLength, int requested);
+ #endif
+ 
++// Swiftlight: bind every socket of the next connection to one network interface.
++//
++// While an interface is set, each socket common-c creates (TCP, UDP and both ENet
++// hosts) is bound to it with IP_BOUND_IF or IPV6_BOUND_IF before first use. Each
++// socket first checks that the interface's name still has the same index, so an
++// interface that disappears, or reappears under another index, fails that socket
++// rather than leaving it unbound. A socket that cannot be bound is never used.
++//
++// Set and clear only while no connection exists: before LiStartConnection, and after
++// LiStartConnection returns a failure or LiStopConnection returns. Socket counts and
++// the first failure are kept until the next set or clear.
++#define LI_BOUND_FAILURE_NONE              0
++#define LI_BOUND_FAILURE_INTERFACE_GONE    1 // the interface's name no longer has an index
++#define LI_BOUND_FAILURE_INTERFACE_CHANGED 2 // the name now has a different index
++#define LI_BOUND_FAILURE_OPTION            3 // the system rejected the binding option
++#define LI_BOUND_FAILURE_UNSUPPORTED       4 // address family or platform cannot bind
++
++typedef struct _LI_BOUND_INTERFACE_STATUS {
++    uint32_t index;          // the bound interface, 0 when none is set
++    uint32_t tcpSockets;     // sockets bound, by kind
++    uint32_t udpSockets;
++    uint32_t enetSockets;
++    uint32_t failures;       // sockets refused because they could not be bound
++    uint8_t firstFailure;    // LI_BOUND_FAILURE_*
++} LI_BOUND_INTERFACE_STATUS;
++
++// Returns 0, or -1 when index is 0, the name is empty or too long, or the name does
++// not currently have this index (nothing is set then).
++int LiSetBoundInterface(uint32_t index, const char* name);
++void LiClearBoundInterface(void);
++void LiGetBoundInterfaceStatus(LI_BOUND_INTERFACE_STATUS* status);
++
++#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
++// Replaces if_nametoindex for the bound interface's check (NULL restores it).
++void LiBoundSelfTestSetNameToIndex(unsigned int (*nameToIndex)(const char* name));
++// Creates a real ENet client host through common-c's bound creation path, reports the
++// socket's bound interface (getsockopt) and destroys it. Returns 0 if created.
++int LiBoundSelfTestCreateEnetHost(int addressFamily, unsigned int* boundIndex);
++#endif
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/PlatformSockets.c b/src/PlatformSockets.c
+--- a/src/PlatformSockets.c
++++ b/src/PlatformSockets.c
+@@ -1,5 +1,12 @@
+ #include "Limelight-internal.h"
+ 
++#ifndef _WIN32
++#include <net/if.h>
++#endif
++#ifndef IF_NAMESIZE
++#define IF_NAMESIZE 16
++#endif
++
+ #define TEST_PORT_TIMEOUT_SEC 3
+ 
+ #define RCV_BUFFER_SIZE_MIN  32767
+@@ -436,6 +443,121 @@ int setSocketNonBlocking(SOCKET s, bool enabled) {
+ #endif
+ }
+ 
++// The connection's bound interface. Written only while no connection exists (see
++// LiSetBoundInterface); the index is atomic so every socket-creating thread reads a
++// whole value, and the name is published before any connection thread starts.
++static _Atomic uint32_t BoundIndex;
++static char BoundName[IF_NAMESIZE];
++static _Atomic uint32_t BoundTcp, BoundUdp, BoundEnet, BoundFailures;
++static _Atomic uint8_t BoundFirstFailure;
++#ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
++static unsigned int (*BoundNameToIndex)(const char* name);
++#define BOUND_NAME_TO_INDEX(n) (BoundNameToIndex ? BoundNameToIndex(n) : if_nametoindex(n))
++void LiBoundSelfTestSetNameToIndex(unsigned int (*nameToIndex)(const char* name)) {
++    BoundNameToIndex = nameToIndex;
++}
++#else
++#define BOUND_NAME_TO_INDEX(n) if_nametoindex(n)
++#endif
++
++static void boundResetCounts(void) {
++    atomic_store(&BoundTcp, 0);
++    atomic_store(&BoundUdp, 0);
++    atomic_store(&BoundEnet, 0);
++    atomic_store(&BoundFailures, 0);
++    atomic_store(&BoundFirstFailure, LI_BOUND_FAILURE_NONE);
++}
++
++int LiSetBoundInterface(uint32_t index, const char* name) {
++    size_t length = name != NULL ? strlen(name) : 0;
++
++    LiClearBoundInterface();
++    if (index == 0 || length == 0 || length >= sizeof(BoundName) || BOUND_NAME_TO_INDEX(name) != index) {
++        return -1;
++    }
++    memcpy(BoundName, name, length + 1);
++    atomic_store(&BoundIndex, index);
++    return 0;
++}
++
++void LiClearBoundInterface(void) {
++    atomic_store(&BoundIndex, 0);
++    memset(BoundName, 0, sizeof(BoundName));
++    boundResetCounts();
++}
++
++void LiGetBoundInterfaceStatus(LI_BOUND_INTERFACE_STATUS* status) {
++    memset(status, 0, sizeof(*status));
++    status->index = atomic_load(&BoundIndex);
++    status->tcpSockets = atomic_load(&BoundTcp);
++    status->udpSockets = atomic_load(&BoundUdp);
++    status->enetSockets = atomic_load(&BoundEnet);
++    status->failures = atomic_load(&BoundFailures);
++    status->firstFailure = atomic_load(&BoundFirstFailure);
++}
++
++int bindSocketToConnectionInterface(SOCKET s, int addressFamily, int kind) {
++    uint32_t index = atomic_load(&BoundIndex);
++    uint8_t failure = LI_BOUND_FAILURE_NONE;
++    uint8_t none = LI_BOUND_FAILURE_NONE;
++    unsigned int current;
++    int err = 0;
++
++    if (index == 0) {
++        return 0;
++    }
++
++    // The name pins the interface's identity: an index alone could be reused by a
++    // different interface after a disconnect.
++    current = BOUND_NAME_TO_INDEX(BoundName);
++    if (current == 0) {
++        failure = LI_BOUND_FAILURE_INTERFACE_GONE;
++        err = ENXIO;
++    }
++    else if (current != index) {
++        failure = LI_BOUND_FAILURE_INTERFACE_CHANGED;
++        err = ENXIO;
++    }
++    else {
++#if defined(IP_BOUND_IF) && defined(IPV6_BOUND_IF)
++        int value = (int)index;
++        int result;
++
++        if (addressFamily == AF_INET) {
++            result = setsockopt(s, IPPROTO_IP, IP_BOUND_IF, (char*)&value, sizeof(value));
++        }
++        else if (addressFamily == AF_INET6) {
++            result = setsockopt(s, IPPROTO_IPV6, IPV6_BOUND_IF, (char*)&value, sizeof(value));
++        }
++        else {
++            result = -1;
++            failure = LI_BOUND_FAILURE_UNSUPPORTED;
++            err = EAFNOSUPPORT;
++        }
++        if (result != 0 && failure == LI_BOUND_FAILURE_NONE) {
++            err = LastSocketError();
++            failure = LI_BOUND_FAILURE_OPTION;
++        }
++#else
++        (void)s;
++        (void)addressFamily;
++        failure = LI_BOUND_FAILURE_UNSUPPORTED;
++        err = EAFNOSUPPORT;
++#endif
++    }
++
++    if (failure != LI_BOUND_FAILURE_NONE) {
++        atomic_fetch_add(&BoundFailures, 1);
++        atomic_compare_exchange_strong(&BoundFirstFailure, &none, failure);
++        Limelog("Unable to bind socket to the connection's interface (category %d)\n", failure);
++        SetLastSocketError(err != 0 ? err : EINVAL);
++        return -1;
++    }
++
++    atomic_fetch_add(kind == LI_BOUND_SOCKET_ENET ? &BoundEnet : kind == LI_BOUND_SOCKET_TCP ? &BoundTcp : &BoundUdp, 1);
++    return 0;
++}
++
+ SOCKET createSocket(int addressFamily, int socketType, int protocol, bool nonBlocking) {
+     SOCKET s;
+ 
+@@ -445,6 +567,14 @@ SOCKET createSocket(int addressFamily, int socketType, int protocol, bool nonBlo
+         return INVALID_SOCKET;
+     }
+ 
++    if (bindSocketToConnectionInterface(s, addressFamily,
++                                        socketType == SOCK_STREAM ? LI_BOUND_SOCKET_TCP : LI_BOUND_SOCKET_UDP) != 0) {
++        int err = LastSocketError();
++        closeSocket(s);
++        SetLastSocketError(err);
++        return INVALID_SOCKET;
++    }
++
+ #ifdef LC_DARWIN
+     {
+         // Disable SIGPIPE on iOS
+diff --git a/src/PlatformSockets.h b/src/PlatformSockets.h
+--- a/src/PlatformSockets.h
++++ b/src/PlatformSockets.h
+@@ -126,6 +126,12 @@ int getLocalAddressByUdpConnect(const struct sockaddr_storage* targetAddr, SOCKA
+                                 struct sockaddr_storage* localAddr, SOCKADDR_LEN* localAddrLen);
+ int sendMtuSafe(SOCKET s, char* buffer, int size);
+ SOCKET bindUdpSocket(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize, int socketQosType);
++// Binds s to the connection's interface, if one is set. Returns 0, or -1 with the
++// socket error set; the caller must then close s and not use it.
++#define LI_BOUND_SOCKET_TCP  0
++#define LI_BOUND_SOCKET_UDP  1
++#define LI_BOUND_SOCKET_ENET 2
++int bindSocketToConnectionInterface(SOCKET s, int addressFamily, int kind);
+ // bindUdpSocket, also reporting the SO_RCVBUF size setsockopt accepted (0 if none).
+ SOCKET bindUdpSocketReporting(int addressFamily, struct sockaddr_storage* localAddr, SOCKADDR_LEN addrLen, int bufferSize,
+                               int socketQosType, int* acceptedBufferSize);
+diff --git a/src/RtspConnection.c b/src/RtspConnection.c
+--- a/src/RtspConnection.c
++++ b/src/RtspConnection.c
+@@ -1067,8 +1067,9 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
+         enet_address_set_address(&address, (struct sockaddr *)&RemoteAddr, AddrLen);
+         enet_address_set_port(&address, RtspPortNumber);
+ 
+-        // Create a client that can use 1 outgoing connection and 1 channel
+-        client = enet_host_create(RemoteAddr.ss_family, NULL, 1, 1, 0, 0);
++        // Create a client that can use 1 outgoing connection and 1 channel, bound to
++        // the connection's interface when one is set
++        client = createConnectionEnetHost(RemoteAddr.ss_family, NULL, 1, 1);
+         if (client == NULL) {
+             return -1;
+         }

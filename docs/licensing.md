@@ -19,7 +19,7 @@ Swiftlight's existing repository LICENSE is GPL-3.0. This is a GPL source distri
 | Opus | 1.5.2 | BSD-style COPYING in downloaded source; statically built, audio only |
 | OpenSSL | 3.6.4 | Apache-2.0 LICENSE.txt in downloaded source; statically built crypto |
 
-Bootstrap verifies pinned archive hashes before compilation. Preserve Opus/OpenSSL license copies when distributing the built app. The app bundle build copies notices into Resources. Apple system frameworks are linked through public SDKs. No FFmpeg, Qt, SDL, copied upstream client video decoder, software video decoder or alternative VideoToolbox path is linked into Swiftlight.
+Bootstrap verifies pinned archive hashes before compilation and stages the same OpenSSL build for the first-party host package (`Packages/moonlight-apple-host`), whose standalone `prepare-native.sh` uses the same pinned version and hash. Preserve Opus/OpenSSL license copies when distributing the built app. The app bundle build copies notices into Resources. Apple system frameworks are linked through public SDKs. No FFmpeg, Qt, SDL, copied upstream client video decoder, software video decoder or alternative VideoToolbox path is linked into Swiftlight.
 
 The direct PyroWave submodule references a published immutable fork commit.
 Its production Metal decoder is built by `CMetalPyrowave` and exposed through

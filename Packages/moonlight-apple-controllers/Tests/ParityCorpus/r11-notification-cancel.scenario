@@ -1,0 +1,18 @@
+@runners c
+# Row 11: a cancelled notification never fires, is disposed once, and cleanup continues.
+manager
+begin s1
+ready s1
+src s1 connected 1 puck
+src s1 input 1 none
+drain
+src s1 input 1 a
+drain
+c: notify s1 n1
+end s1
+c: cancel n1
+c: cancel n1
+drain
+src s1 stop-complete
+drain
+query s1

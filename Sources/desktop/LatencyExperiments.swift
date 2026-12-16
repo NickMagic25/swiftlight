@@ -2,7 +2,7 @@
 #if DEBUG
 import Foundation
 import SwiftlightCore
-import SwiftlightHost
+import MoonlightGameStreamHost
 import os
 
 extension ClientModel {
