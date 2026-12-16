@@ -35,38 +35,37 @@ import MoonlightAppleControllers
         #expect(ControllerHub.capabilities(device, hidden, family: .playStation) == 0, "a touchpad not presented is not advertised")
     }
 
-    /// Host trigger blocks decode per valid side; anything without an equivalent turns that
-    /// trigger off instead of leaving an old effect or approximating.
-    @Test func hostAdaptiveTriggerBlocksDecodeEachValidSide() {
-        let weapon: [UInt8] = [0x44, 0, 4, 0, 0, 0, 0, 0, 0, 0], zero = [UInt8](repeating: 0, count: 10)
-        let expected = AdaptiveTriggerEffect.weapon(start: Float(2) / 9, end: Float(6) / 9, strength: 0.625)
+    /// Host trigger blocks go to the package unchanged, per valid side; a block that is not an
+    /// effect (a wrong length or a calibration mode) turns that trigger off.
+    @Test func hostAdaptiveTriggerBlocksPassThroughPerValidSide() throws {
+        let weapon: [UInt8] = [0x44, 0, 4, 0, 0, 0, 0, 0, 0, 0]
+        let program = try #require(DualSenseHID.TriggerProgram(mode: 0x25, parameters: weapon))
         #expect(ControllerHub.adaptiveTriggers(flags: 0x08, leftType: 0x25, left: weapon, rightType: 0x25, right: weapon)
-                == .adaptiveTriggers(left: expected, right: nil))
+                == .dualSenseTriggers(left: program, right: nil))
+        let bow = try #require(DualSenseHID.TriggerProgram(mode: 0x22, parameters: weapon))
         #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: 0x22, left: weapon, rightType: 0x25, right: weapon)
-                == .adaptiveTriggers(left: .off, right: expected), "bow has no equivalent")
-        #expect(ControllerHub.adaptiveTriggers(flags: 0x04, leftType: 0x25, left: weapon, rightType: 0x21, right: [0, 4] + zero.dropLast(2))
-                == .adaptiveTriggers(left: nil, right: .off), "a malformed block")
+                == .dualSenseTriggers(left: bow, right: program), "bow is relayed as sent")
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x04, leftType: 0x25, left: weapon, rightType: 0x21, right: Array(weapon.prefix(9)))
+                == .dualSenseTriggers(left: nil, right: .off), "a short block")
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x04, leftType: 0x25, left: weapon, rightType: 0xFC, right: weapon)
+                == .dualSenseTriggers(left: nil, right: .off), "a calibration mode is never relayed")
         #expect(ControllerHub.adaptiveTriggers(flags: 0x03, leftType: 0x25, left: weapon, rightType: 0x25, right: weapon) == nil)
     }
 
     /// The effect blocks ModdedZone's controller tester writes (mz-controller-tester.js
     /// `effStiff`, `effClick`, `effBuzz`: a type byte, then the 10-byte payload), as the host
-    /// relays them to both triggers.
-    @Test func theTestersStiffAndBuzzPlayAndItsClickIsTurnedOff() {
-        func block(_ bytes: [UInt8]) -> (UInt8, [UInt8]) {
+    /// relays them to both triggers, reach the package byte for byte, Click included.
+    @Test func theTestersStiffClickAndBuzzBlocksPassThroughExactly() throws {
+        func block(_ bytes: [UInt8]) throws -> (UInt8, [UInt8], DualSenseHID.TriggerProgram) {
             let full = bytes + [UInt8](repeating: 0, count: 11 - bytes.count)
-            return (full[0], Array(full[1...]))
+            let program = try #require(DualSenseHID.TriggerProgram(mode: full[0], parameters: Array(full[1...])))
+            return (full[0], Array(full[1...]), program)
         }
-        let stiff = block([0x01, 0x00, 0xFF]), click = block([0x02, 0x50, 0xA0])
-        let buzz = block([0x26, 0xFF, 0x03, 0xFF, 0xFF, 0xFF, 0x3F, 0, 0, 40])
-        let full = AdaptiveTriggerEffect.feedback(strengths: [Float](repeating: 1, count: 10))
-        #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: stiff.0, left: stiff.1, rightType: stiff.0, right: stiff.1)
-                == .adaptiveTriggers(left: full, right: full), "Stiff: full force over the whole travel")
-        #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: buzz.0, left: buzz.1, rightType: buzz.0, right: buzz.1)
-                == .adaptiveTriggers(left: .vibration(amplitudes: [Float](repeating: 1, count: 10), frequency: Float(40) / 255),
-                                     right: .vibration(amplitudes: [Float](repeating: 1, count: 10), frequency: Float(40) / 255)))
-        #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: click.0, left: click.1, rightType: click.0, right: click.1)
-                == .adaptiveTriggers(left: .off, right: .off), "Click (simple weapon) has no evidenced equivalent")
+        for bytes: [UInt8] in [[0x01, 0x00, 0xFF], [0x02, 0x50, 0xA0], [0x26, 0xFF, 0x03, 0xFF, 0xFF, 0xFF, 0x3F, 0, 0, 40], [0x05]] {
+            let (type, payload, program) = try block(bytes)
+            #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: type, left: payload, rightType: type, right: payload)
+                    == .dualSenseTriggers(left: program, right: program))
+        }
     }
 
     /// Share and paddles reach the host arrival as the controller reports them.

@@ -25,7 +25,8 @@ extension StreamTransport: SteamControllerOutput {}
 /// controllers as the user's chosen host profile, drives local menu navigation, and keeps the
 /// app's diagnostics and failure presentation.
 @MainActor final class ControllerHub: ObservableObject {
-    static let shared = ControllerHub()
+    /// The app's hub: the only one that holds a DualSense's own HID interface (macOS).
+    static let shared = ControllerHub(platformDualSenseHID: true)
     private let manager: ControllerManager
     private let rumbleDiagnostics: RumbleDiagnostics
     private let controllerDiagnostics: ControllerDiagnostics
@@ -35,6 +36,7 @@ extension StreamTransport: SteamControllerOutput {}
     @Published private(set) var steamAccessDenied = false
     @Published private(set) var lastSteamProfile: MacControllerProfile?
     private let steamLog = Logger(subsystem: "net.edrisil.swiftlight", category: "SteamController")
+    private let dualSenseLog = Logger(subsystem: "net.edrisil.swiftlight", category: "DualSense")
     /// Creates this platform's native source for one session, or nil where none is available.
     private let nativeSourceFactory: @MainActor (RumbleDiagnostics, @escaping @Sendable (NativeSteamControllerEvent) -> Void)
         -> (any NativeSteamControllerSource)?
@@ -56,8 +58,10 @@ extension StreamTransport: SteamControllerOutput {}
          output: @escaping @MainActor (StreamTransport) -> any SteamControllerOutput = { $0 },
          inputAvailable: @escaping @MainActor (StreamTransport) -> Bool = { $0.controllerInputAvailable },
          releaseInputs: @escaping @MainActor (StreamTransport) -> Bool = { $0.releaseAllInputs() },
-         pausedRetryDelays: [Double] = [0.05, 0.1, 0.2, 0.4, 0.8, 1, 1, 1, 1, 1]) {
-        manager = ControllerManager(controllerProvider: controllerProvider, neutralizationRetryDelays: pausedRetryDelays)
+         pausedRetryDelays: [Double] = [0.05, 0.1, 0.2, 0.4, 0.8, 1, 1, 1, 1, 1],
+         platformDualSenseHID: Bool = false) {
+        manager = ControllerManager(controllerProvider: controllerProvider, neutralizationRetryDelays: pausedRetryDelays,
+                                    platformDualSenseHID: platformDualSenseHID)
         self.releaseInputs = releaseInputs
         self.nativeSourceFactory = nativeSourceFactory
         self.output = output
@@ -245,7 +249,8 @@ extension StreamTransport: SteamControllerOutput {}
         let route: RumbleDiagnostics.Route = switch session?.feedback(slot: index, .rumble(low: low, high: high)) ?? .ended {
         case .accepted(.nativeSteam(let connection)): .steamHID(connection: connection)
         case .accepted(.gameController): .gameController
-        case .paused, .unsupported, .invalid, .detached: .noOutput
+        // Rumble never takes the DualSense HID route; it carries trigger effects only.
+        case .accepted(.nativeDualSense), .paused, .unsupported, .invalid, .detached: .noOutput
         case .ended: .noStream
         }
         rumbleDiagnostics.received(index: index, low: low, high: high, route: route)
@@ -270,17 +275,18 @@ extension StreamTransport: SteamControllerOutput {}
     }
 
     /// The feedback for a host adaptive-trigger update, or nil when it marks neither trigger.
-    /// An effect this route cannot render (a type with no equivalent, or a malformed block)
-    /// turns that trigger off rather than leaving an earlier effect in place or approximating.
+    /// The blocks go to the controller package as the host sent them: a DualSense whose own HID
+    /// interface is held receives them unchanged, and any other route decodes them there. A
+    /// block that is not an effect (a wrong length, or a mode such as calibration) turns that
+    /// trigger off rather than leaving an earlier effect in place.
     static func adaptiveTriggers(flags: UInt8, leftType: UInt8, left: [UInt8], rightType: UInt8, right: [UInt8]) -> ControllerFeedback? {
-        func effect(_ type: UInt8, _ payload: [UInt8]) -> AdaptiveTriggerEffect {
-            if case .effect(let effect) = AdaptiveTriggerEffect.dualSense(type: type, payload: payload) { return effect }
-            return .off
+        func program(_ type: UInt8, _ payload: [UInt8]) -> DualSenseHID.TriggerProgram {
+            DualSenseHID.TriggerProgram(mode: type, parameters: payload) ?? .off
         }
-        let leftEffect = flags & 0x08 != 0 ? effect(leftType, left) : nil
-        let rightEffect = flags & 0x04 != 0 ? effect(rightType, right) : nil
-        guard leftEffect != nil || rightEffect != nil else { return nil }
-        return .adaptiveTriggers(left: leftEffect, right: rightEffect)
+        let leftProgram = flags & 0x08 != 0 ? program(leftType, left) : nil
+        let rightProgram = flags & 0x04 != 0 ? program(rightType, right) : nil
+        guard leftProgram != nil || rightProgram != nil else { return nil }
+        return .dualSenseTriggers(left: leftProgram, right: rightProgram)
     }
 
     // MARK: Package facts
@@ -302,6 +308,17 @@ extension StreamTransport: SteamControllerOutput {}
             rumbleDiagnostics.haptics(slot: slot, route: route.rawValue, failureCode: code)
         case .hapticsRoute(let slot, let route):
             rumbleDiagnostics.haptics(slot: slot, route: route.rawValue, failureCode: nil)
+        case .dualSenseNative(let slot, let status):
+            controllerDiagnostics.dualSenseNative(slot: slot, status)
+            // Failures are always visible; the GameController route keeps serving the controller.
+            switch status {
+            case .openFailed(let code):
+                dualSenseLog.error("Opening the DualSense HID interface at player index \(slot, privacy: .public) returned IOReturn \(code, privacy: .public); using GameController")
+            case .outputFailed(let code):
+                dualSenseLog.error("A DualSense trigger write at player index \(slot, privacy: .public) returned IOReturn \(code, privacy: .public); later trigger effects use GameController")
+            case .bound, .unmatched, .removed:
+                break
+            }
         }
     }
 
@@ -409,8 +426,10 @@ extension StreamTransport: SteamControllerOutput {}
         return result
     }
     func touch(slot: UInt8, _ touch: ControllerTouch) -> ControllerDelivery {
-        output.controllerTouch(index: slot, phase: touch.phase.rawValue, pad: touch.surface, finger: touch.finger,
-                               x: touch.x, y: touch.y, pressure: touch.pressure)
+        let result = output.controllerTouch(index: slot, phase: touch.phase.rawValue, pad: touch.surface, finger: touch.finger,
+                                            x: touch.x, y: touch.y, pressure: touch.pressure)
+        diagnostics.touch(slot: slot, phase: touch.phase, result: result)
+        return result
     }
     func motion(slot: UInt8, _ sample: MotionSample) -> ControllerDelivery {
         output.controllerMotion(index: slot, sensor: sample.sensor, x: sample.x, y: sample.y, z: sample.z)
