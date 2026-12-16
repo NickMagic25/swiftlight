@@ -109,4 +109,50 @@ The native command compiles owned code and the generated upstream transport with
 
 The native harness uses an always-on CHECK macro; `NDEBUG` applies only to common-c's ordinary release assertions and cannot eliminate test expressions or thread creation.
 
+### Bounded native runner diagnostics
+
+The native script gives preparation, every compilation and every child execution
+its own deadline (180 seconds by default). Set
+`SWIFTLIGHT_NATIVE_TIMEOUT_SECONDS=60` to select another positive finite deadline
+in seconds. A deadline is a failed/incomplete check, never a passing substitute
+for an assertion. ASan/UBSan and TSan remain separate invocations.
+
+Each invocation creates a unique `.build/native-transport-tests/run.*` directory.
+Its per-stage JSON receipts contain actual argv, UTC start/end, elapsed time,
+selected source and executable/artifact hashes, child exit, runner outcome and
+process-group cleanup acknowledgement. Standard output and error are retained
+separately beside each receipt. The primary harness writes flushed stage names
+to stderr; inspect its last marker to locate an incomplete child. A marker only
+identifies the stage entered, not a deadlock or its cause. Receipts do not collect
+the process environment. These local logs/receipts are developer artifacts and
+can include checkout paths; they are not sanitized diagnostic exports.
+
+Timeout, interruption, setup failure, nonzero child exit, remaining descendants
+or unacknowledged cleanup all return nonzero. The runner first sends TERM, then
+KILL if needed, and independently checks group disappearance even if the leader
+has already exited. A child that handles TERM and exits zero still timed out.
+Children must stay in the inherited group; detached daemons and external SIGKILL
+of the runner are outside this cleanup guarantee. An unfinished initial receipt
+is incomplete, never PASS. If the environment denies group queries or signals,
+the runner attempts bounded direct-child termination/reaping and still reports
+group cleanup as unverified (`cleanup_incomplete`). Prior compatibility result files are preserved inside
+the new run directory; fresh results publish only after the selected run finishes.
+
+For a narrower ordinary diagnostic, use:
+
+```sh
+scripts/validate-transport-native.sh --local-only
+SWIFTLIGHT_SANITIZERS=thread scripts/validate-transport-native.sh --local-only
+python3 -m unittest discover -s Tests/NativeRunner -v
+```
+
+`--local-only` compiles the primary harness and executes its fixed synthetic
+prefix through HDR publication. It retains all assertions and stress counts in
+that prefix. It excludes connection starts, route/binding/probe cases, the
+independent network/audio binaries and audio-device smoke. It executes local
+control, SDP and RTP parsing, but no RTSP reply parsing. Its result is labelled
+`scope: local-only` at `local-only-results.json`; it does not produce the full
+`results.json` or establish full native, live-host/device or performance acceptance.
+Without this option, the script retains the full existing suite selection.
+
 PyroWave's no-host native cases additionally exercise the actual SDP for every profile, exact mutual-profile selection, bitstream-revision parsing, short-header stripping, last-payload trimming, record-start and lost-fragment preservation, critical count, malformed-header rejection followed by an independent frame, and partial RTP delivery across single and multiple FEC blocks. They verify that a missing first packet or entire FEC block still drops the frame. These checks exercise the production transport; live host interoperability and decoder/presentation performance require separate acceptance.

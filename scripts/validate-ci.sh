@@ -17,6 +17,7 @@ HOST_PACKAGE_NATIVE_PREFIX="$PWD/.build/dependencies" scripts/validate-host-pack
 python3 docs/dev/host-otp-vectors.py
 python3 -m unittest discover -s Tests/DependencyPreparation -v
 python3 -m unittest discover -s Tests/Release -v
+python3 -m unittest discover -s Tests/NativeRunner -v
 python3 Tests/BuildPackaging/test_build_app.py --output artifacts/build-packaging.json
 scripts/validate-transport-native.sh
 cp .build/native-transport-tests/*results.json artifacts/
