@@ -228,13 +228,13 @@ A client opts in with `ControllerManager(platformDualSenseHID: true)`; the
 default is false, so a manager built for tests or another client never opens a
 device. During a session the manager then opens the DualSense's HID interface
 beside its GameController view, without seizing it (`kIOHIDOptionsTypeNone`):
-GameController and other apps keep receiving its input, and the controller still
-reaches the host once, through one slot.
+GameController remains responsible for the other input, and the controller
+still reaches the host once, through one slot.
 
 - **Which controller.** GameController names no HID interface, so a view is
   linked only when it is the one DualSense view not already linked and exactly
-  one non-synthetic USB or Bluetooth interface is not already held. With two
-  DualSense controllers connected, or any other ambiguity, each stays on the
+  one non-synthetic USB or Bluetooth interface is not already held. When the remaining
+  views and interfaces cannot be matched unambiguously, the view stays on the
   GameController route; the session reports `unmatched`, `openFailed`,
   `outputFailed` or `removed` through `Event.dualSenseNative`, without device
   identity.

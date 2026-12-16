@@ -334,4 +334,3 @@ import MoonlightControllerCore
     func touch(_ contacts: TouchContacts) { onTouch?(contacts) }
     func remove() { onRemoved?() }
 }
-
