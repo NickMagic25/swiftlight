@@ -127,11 +127,11 @@ They contact no external host and read no stored credential or real Keychain ite
 The example is an independent client over the public API with memory storage and
 synthetic addresses; it makes no network request.
 
-Artwork validation asks whether the image's type conforms to `UTType.image`, which
-needs the system type database served by LaunchServices. Run the tests where that
-service is reachable. A command sandbox that denies it (Codex's default seatbelt
-does) makes the system report no image types, and the artwork tests that accept
-PNG/JPEG covers then fail on that stated prerequisite.
+Artwork validation requires the system to report that the image's type conforms
+to `UTType.image`. In validation, one command sandbox reported no image supertypes
+for valid PNG and JPEG data, while normal execution of the same tests passed. The
+artwork tests that accept PNG/JPEG covers check this first and name the missing
+prerequisite; run them where the system reports image-type conformance.
 
 From a Swiftlight checkout, `scripts/validate-host-package.sh` copies only this
 directory outside the checkout and prepares its native input there. It checks that

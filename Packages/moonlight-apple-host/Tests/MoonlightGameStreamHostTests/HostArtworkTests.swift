@@ -82,11 +82,10 @@ import UniformTypeIdentifiers
     #expect(await peer.requests.filter { $0.url.path == "/appasset" }.count == 1)
 }
 
-/// HostArtwork requires the image source's type to conform to `UTType.image`. That
-/// conformance comes from the system type database, which LaunchServices serves. A
-/// command sandbox that denies the service (Codex's default seatbelt does) leaves even
-/// `UTType.png` without supertypes, so every valid cover is rejected. Fail with that
-/// prerequisite rather than a misleading `.invalidArtwork`.
+/// HostArtwork requires the image source's type to conform to `UTType.image`. Where the
+/// system reports no image-type conformance (observed in one command sandbox during
+/// validation), every valid cover is rejected. Fail with that prerequisite rather than
+/// a misleading `.invalidArtwork`.
 private func requireSystemImageTypes() throws {
     try #require(UTType.png.conforms(to: .image) && UTType.jpeg.conforms(to: .image),
         "System type conformance is unavailable (e.g. a command sandbox without LaunchServices); run the host tests outside it")
