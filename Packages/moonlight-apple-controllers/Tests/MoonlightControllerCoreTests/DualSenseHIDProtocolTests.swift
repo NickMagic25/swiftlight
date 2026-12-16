@@ -175,4 +175,52 @@ struct DualSenseHIDProtocolTests {
         let wrapped = DualSenseHID.TouchRecord(present: true, trackingID: 0, x: 1000, y: 500)
         #expect(tracker.update([wrapped, none]).count == 2, "the seven-bit ID wraps to a new finger")
     }
+
+    // MARK: Typed effects as factory blocks
+
+    /// The tester's Buzz block is exactly the typed vibration at full amplitude and frequency
+    /// byte 0x28: the encoder writes the controller's own fields, literal for literal.
+    @Test func typedEffectsBecomeTheControllersFactoryBlocks() throws {
+        let full = [Float](repeating: 1, count: 10)
+        let buzz = try #require(DualSenseHID.TriggerProgram(.vibration(amplitudes: full, frequency: Float(0x28) / 255)))
+        #expect(buzz.bytes == [0x26, 0xFF, 0x03, 0xFF, 0xFF, 0xFF, 0x3F, 0x00, 0x00, 0x28, 0x00])
+        let feedback = try #require(DualSenseHID.TriggerProgram(.feedback(strengths: full)))
+        #expect(feedback.bytes == [0x21, 0xFF, 0x03, 0xFF, 0xFF, 0xFF, 0x3F, 0, 0, 0, 0])
+        let weapon = try #require(DualSenseHID.TriggerProgram(.weapon(start: 2.0 / 9, end: 8.0 / 9, strength: 1)))
+        #expect(weapon.bytes == [0x25, 0x04, 0x01, 0x07, 0, 0, 0, 0, 0, 0, 0])
+        #expect(DualSenseHID.TriggerProgram(.off) == .off)
+    }
+
+    @Test func eachEncodedBlockDecodesToItsEffectAtTheBlocksResolution() throws {
+        let effects: [AdaptiveTriggerEffect] = [
+            .feedback(strengths: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1, 0]),
+            .vibration(amplitudes: [1, 0, 0.5, 0, 0, 0, 0, 0, 0, 0.25], frequency: 1),
+            .weapon(start: 3.0 / 9, end: 6.0 / 9, strength: 0.5)
+        ]
+        for effect in effects {
+            let program = try #require(DualSenseHID.TriggerProgram(effect))
+            #expect(AdaptiveTriggerEffect.dualSense(type: program.mode, payload: program.parameters) == .effect(effect))
+        }
+        // A small nonzero strength stays nonzero: the first level, never off.
+        let faint = try #require(DualSenseHID.TriggerProgram(.feedback(strengths: [0.01] + [Float](repeating: 0, count: 9))))
+        #expect(Array(faint.parameters.prefix(3)) == [0x01, 0x00, 0x00])
+    }
+
+    @Test func anEffectTheBlockCannotHoldIsNotEncoded() {
+        #expect(DualSenseHID.TriggerProgram(.weapon(start: 0.05, end: 0.5, strength: 1)) == nil, "start zone 0")
+        #expect(DualSenseHID.TriggerProgram(.weapon(start: 0.5, end: 1, strength: 1)) == nil, "end zone 9")
+        #expect(DualSenseHID.TriggerProgram(.feedback(strengths: [1, 1])) == nil)
+        #expect(DualSenseHID.TriggerProgram(.feedback(strengths: [1.5] + [Float](repeating: 0, count: 9))) == nil)
+        #expect(DualSenseHID.TriggerProgram(.vibration(amplitudes: [Float](repeating: 1, count: 10), frequency: .nan)) == nil)
+    }
+
+    /// SDL classifies report 0x01 of 78 bytes as Bluetooth's simple report: its bytes at the
+    /// record offsets are not contact records, so it is never decoded as touch.
+    @Test func theSimpleBluetoothReportOf78BytesCarriesNoTouchInformation() {
+        let simple = [UInt8(0x01)] + [UInt8](repeating: 0, count: 77)
+        #expect(DualSenseHID.touchRecords(simple) == nil)
+        #expect(DualSenseHID.touchpadClick(simple) == nil)
+        #expect(DualSenseHID.touchRecords(DualSenseHID.frame(reportID: 0x01, [UInt8](repeating: 0, count: 77))) == nil)
+        #expect(DualSenseHID.touchRecords([UInt8(0x01)] + [UInt8](repeating: 0x80, count: 63)) != nil, "USB's 64 still decodes")
+    }
 }

@@ -30,6 +30,8 @@ import MoonlightControllerCore
     /// One-shot client code run inside the next arrival or state call (for example, `end()`).
     var onArrival: (() -> Void)?
     var onState: (() -> Void)?
+    /// Client code run inside every touch call, after its result is recorded.
+    var onTouch: ((ControllerTouch) -> Void)?
     /// Client code run inside every state call (persistent), with the offered frame.
     var onEachState: ((Frame) -> Void)?
     /// Client code run inside every motion call; a non-nil result overrides `motionResult`.
@@ -64,8 +66,10 @@ import MoonlightControllerCore
     }
     func touch(slot: UInt8, _ touch: ControllerTouch) -> ControllerDelivery {
         if ended { callsAfterEnd.append("touch \(slot) \(touch.phase)") }
-        if touchResult.isAccepted { touches.append(.init(slot: slot, touch: touch)) }
-        return touchResult
+        let result = touchResult
+        if result.isAccepted { touches.append(.init(slot: slot, touch: touch)) }
+        onTouch?(touch)
+        return result
     }
     func motion(slot: UInt8, _ sample: MotionSample) -> ControllerDelivery {
         if ended { callsAfterEnd.append("motion \(slot)") }

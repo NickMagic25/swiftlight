@@ -44,6 +44,47 @@ public enum DualSenseHID {
         public var isOff: Bool { mode == 0x00 || mode == 0x05 }
 
         var bytes: [UInt8] { [mode] + parameters }
+
+        /// The controller's own factory block for a typed effect, the inverse of
+        /// `AdaptiveTriggerEffect.dualSense(type:payload:)`: off (0x05), feedback (0x21),
+        /// weapon (0x25) and vibration (0x26). The block holds no finer value than its fields:
+        /// each nonzero strength or amplitude becomes the nearest of its eight levels (at least
+        /// the first), a position the nearest of its ten zones and a frequency the nearest byte.
+        /// Nil for a value outside 0...1, a zone count other than ten, or a weapon whose zones
+        /// the block cannot hold (start 2...7, end after it and at most 8).
+        public init?(_ effect: AdaptiveTriggerEffect) {
+            let unit: (Float) -> Bool = { $0.isFinite && (0...1).contains($0) }
+            func level(_ value: Float) -> UInt32 { max(1, min(8, UInt32((value * 8).rounded()))) }
+            func zones(_ values: [Float]) -> [UInt8]? {
+                guard values.count == AdaptiveTriggerEffect.zoneCount, values.allSatisfy(unit) else { return nil }
+                var mask: UInt16 = 0, field: UInt32 = 0
+                for (zone, value) in values.enumerated() where value > 0 {
+                    mask |= 1 << zone
+                    field |= (level(value) - 1) << (3 * UInt32(zone))
+                }
+                return [UInt8(mask & 0xff), UInt8(mask >> 8),
+                        UInt8(field & 0xff), UInt8(field >> 8 & 0xff), UInt8(field >> 16 & 0xff), UInt8(field >> 24),
+                        0, 0, 0, 0]
+            }
+            switch effect {
+            case .off:
+                self = .off
+            case .feedback(let strengths):
+                guard let parameters = zones(strengths) else { return nil }
+                self.init(mode: 0x21, parameters: parameters)
+            case .vibration(let amplitudes, let frequency):
+                guard unit(frequency), var parameters = zones(amplitudes) else { return nil }
+                parameters[8] = UInt8((frequency * 255).rounded())
+                self.init(mode: 0x26, parameters: parameters)
+            case .weapon(let start, let end, let strength):
+                guard unit(start), unit(end), unit(strength) else { return nil }
+                let first = Int((start * 9).rounded()), last = Int((end * 9).rounded())
+                guard (2...7).contains(first), first < last, last <= 8 else { return nil }
+                let mask = UInt16(1) << first | UInt16(1) << last
+                self.init(mode: 0x25, parameters: [UInt8(mask & 0xff), UInt8(mask >> 8), UInt8(level(strength) - 1),
+                                                   0, 0, 0, 0, 0, 0, 0])
+            }
+        }
     }
 
     /// Length of the shared effects payload in both transports' output reports.
@@ -125,12 +166,13 @@ public enum DualSenseHID {
 
     /// Where the common state begins in a complete input frame, or nil for a frame that does
     /// not carry the extended state: USB report 0x01 of at least 64 bytes, or Bluetooth report
-    /// 0x31 of 78 bytes whose CRC (0xA1 followed by bytes 0...73) matches. A short report 0x01
-    /// (Bluetooth's simple report) carries no touch data; it says nothing about the fingers.
+    /// 0x31 of 78 bytes whose CRC (0xA1 followed by bytes 0...73) matches. Bluetooth's simple
+    /// report 0x01 (10 or 78 bytes, as SDL classifies it at the revision above) carries no
+    /// touch data; it says nothing about the fingers.
     static func stateOffset(_ frame: [UInt8]) -> Int? {
         guard let id = frame.first else { return nil }
         switch id {
-        case 0x01 where frame.count >= 64:
+        case 0x01 where frame.count >= 64 && frame.count != 78:
             return 1
         case 0x31 where frame.count == 78:
             let crc = crc32(prefix: 0xa1, frame[0..<74])

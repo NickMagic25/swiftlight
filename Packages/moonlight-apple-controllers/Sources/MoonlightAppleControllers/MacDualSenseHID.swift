@@ -29,7 +29,10 @@ import MoonlightControllerCore
     /// Opens the interface of `controller`, one of the `connected` views, if it can be named.
     static func link(for controller: GCController, connected: [GCController]) -> Outcome {
         let views = connected.filter { isDualSense($0) && !tied.contains(ObjectIdentifier($0)) }
-        let candidates = interfaces().filter { !held.contains($0.entry) }
+        let found = interfaces()
+        let candidates = found.filter { !held.contains($0.entry) }
+        // Each found service was retained for this call: those already held are released here.
+        for interface in found where held.contains(interface.entry) { IOObjectRelease(interface.service) }
         guard views.count == 1, views[0] === controller, candidates.count == 1 else {
             for candidate in candidates { IOObjectRelease(candidate.service) }
             return .unmatched(candidates: candidates.count)
@@ -120,20 +123,29 @@ import MoonlightControllerCore
         core.close(completion)
     }
 
-    fileprivate func deliverTouch(_ contacts: TouchContacts) { if !closed { onTouch?(contacts) } }
+    private(set) var deliveringPublication: UInt64?
+
+    func touchSnapshot() -> DualSenseTouchSnapshot? { core.publisher.snapshot() }
+
+    fileprivate func deliverTouch(_ contacts: TouchContacts, publication: UInt64) {
+        guard !closed, let onTouch else { return }
+        let outer = deliveringPublication
+        deliveringPublication = publication
+        onTouch(contacts)
+        deliveringPublication = outer
+    }
     fileprivate func deliverFailure(_ code: Int32) { if !closed { onOutputFailure?(code) } }
     fileprivate func deliverRemoval() { if !closed { onRemoved?() } }
 
     /// The queue's side. Every member is used on `queue` only, apart from `start`, which runs
-    /// before activation.
+    /// before activation, and the publisher's snapshot, which is locked.
     private final class Core: @unchecked Sendable {
         let device: IOHIDDevice
         let transport: DualSenseHID.Transport
         private var buffer: UnsafeMutablePointer<UInt8>
         private static let bufferSize = 128
         private var sequence: UInt8 = 0
-        private var tracker = DualSenseTouchTracker()
-        private var lastContacts: TouchContacts?
+        let publisher = DualSenseTouchPublisher()
         private var closing = false
         private var cancelled = false
         private var completions: [@Sendable () -> Void] = []
@@ -171,9 +183,11 @@ import MoonlightControllerCore
 
         private func receive(reportID: UInt32, _ bytes: [UInt8]) {
             guard !closing, let records = DualSenseHID.touchRecords(DualSenseHID.frame(reportID: reportID, bytes)) else { return }
-            for contacts in tracker.update(records) where contacts != lastContacts {
-                lastContacts = contacts
-                DispatchQueue.main.async { [weak link] in MainActor.assumeIsolated { link?.deliverTouch(contacts) } }
+            // Numbered as published, so the manager can tell these from a later epoch's.
+            for (publication, contacts) in publisher.publish(records) {
+                DispatchQueue.main.async { [weak link] in
+                    MainActor.assumeIsolated { link?.deliverTouch(contacts, publication: publication) }
+                }
             }
         }
 

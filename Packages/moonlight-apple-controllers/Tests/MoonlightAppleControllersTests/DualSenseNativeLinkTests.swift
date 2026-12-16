@@ -87,6 +87,7 @@ import MoonlightControllerCore
         let view = DualSenseView(touchSurfaces: false), link = FakeDualSenseLink()
         let h = Harness({ [view] }, links: [view: link], triggered: [])
         let session = h.manager.begin(sink: h.sink)
+        link.touch([:]) // The interface's first report: no finger is down.
         link.touch([0: .init(x: 0.25, y: 0.5)])
         link.touch([0: .init(x: 0.25, y: 0.5), 1: .init(x: 1, y: 0)])
         link.touch([0: .init(x: 0.5, y: 0.5), 1: .init(x: 1, y: 0)])
@@ -106,6 +107,7 @@ import MoonlightControllerCore
         press(view, 1)
         #expect(h.sink.frames.last?.state.buttons.rawValue == Self.touchpadClick)
         #expect(h.sink.touches.isEmpty, "a click is not a contact")
+        link.touch([:]) // The interface's first report: no finger is down.
         link.touch([0: .init(x: 0.5, y: 0.5)])
         press(view, 0)
         #expect(h.sink.frames.last?.state.buttons.rawValue == 0)
@@ -117,6 +119,7 @@ import MoonlightControllerCore
         let view = DualSenseView(touchSurfaces: false), link = FakeDualSenseLink()
         let h = Harness({ [view] }, links: [view: link], triggered: [])
         let session = h.manager.begin(sink: h.sink)
+        link.touch([:]) // The interface's first report: no finger is down.
         link.touch([0: .init(x: 0.5, y: 0.5)])
         session.pause()
         #expect(h.sink.touches.last?.touch == ended(0))
@@ -137,6 +140,7 @@ import MoonlightControllerCore
         let view = DualSenseView(touchSurfaces: false), link = FakeDualSenseLink()
         let h = Harness({ [view] }, links: [view: link], triggered: [])
         let session = h.manager.begin(sink: h.sink)
+        link.touch([:]) // The interface's first report: no finger is down.
         link.touch([0: .init(x: 0.5, y: 0.5)])
         h.sink.touchResult = .blocked
         link.touch([:])
@@ -152,6 +156,7 @@ import MoonlightControllerCore
         let view = DualSenseView(touchSurfaces: false), link = FakeDualSenseLink()
         let h = Harness({ [view] }, links: [view: link], triggered: [view])
         let session = h.manager.begin(sink: h.sink)
+        link.touch([:]) // The interface's first report: no finger is down.
         link.touch([1: .init(x: 0.5, y: 0.5)])
         link.remove()
         #expect(h.sink.touches.last?.touch == ended(1))
@@ -207,13 +212,14 @@ import MoonlightControllerCore
 
     @Test func aDepartingControllersTriggersAreTurnedOffBeforeItsLinkCloses() throws {
         let view = DualSenseView(touchSurfaces: false), link = FakeDualSenseLink()
-        var connected: [GCController] = [view]
-        let h = Harness({ connected }, links: [view: link], triggered: [view])
+        let connected = Box<[GCController]>([view])
+        let h = Harness({ connected.value }, links: [view: link], triggered: [view])
         let session = h.manager.begin(sink: h.sink)
         let attachment = try #require(session.attachment(slot: 0))
         _ = session.feedback(to: attachment, .dualSenseTriggers(left: nil, right: Self.click))
+        link.touch([:]) // The interface's first report: no finger is down.
         link.touch([0: .init(x: 0.5, y: 0.5)])
-        connected = []
+        connected.value = []
         NotificationCenter.default.post(name: .GCControllerDidDisconnect, object: view)
         #expect(link.log == ["write - 02", "write 05 05", "close"])
         #expect(h.sink.touches.last?.touch == ended(0))
@@ -256,16 +262,16 @@ import MoonlightControllerCore
 
     @Test func anEndedSessionsLinkIsClosedAndTheNextSessionLinksAgain() throws {
         let view = DualSenseView(touchSurfaces: false), first = FakeDualSenseLink(), second = FakeDualSenseLink()
-        var links: [GCController: FakeDualSenseLink] = [view: first]
+        let links = Box<[GCController: FakeDualSenseLink]>([view: first])
         let lab = OutputRecorder(lit: [], triggered: [])
         let manager = ControllerManager(controllerProvider: { [view] }, neutralizationRetryDelays: [5])
         manager.triggerOutputs = { lab.triggers(for: $0) }
-        manager.dualSenseLinks = { controller, _ in links[controller].map { .linked($0) } ?? .notApplicable }
+        manager.dualSenseLinks = { controller, _ in links.value[controller].map { .linked($0) } ?? .notApplicable }
         let sink = RecordingSink()
         let session = manager.begin(sink: sink)
         session.end()
         #expect(first.log == ["close"])
-        links = [view: second]
+        links.value = [view: second]
         let next = manager.begin(sink: RecordingSink())
         first.touch([0: .init(x: 0.5, y: 0.5)])
         #expect(sink.touches.isEmpty, "a closed link delivers nothing")
@@ -283,12 +289,19 @@ import MoonlightControllerCore
         let xboxArrival = try #require(h.sink.arrivals.first { $0.device.kind == .xbox })
         #expect(!xboxArrival.device.features.contains(.touchSurface))
         #expect(session.feedback(slot: Int(xboxArrival.slot), .dualSenseTriggers(left: Self.click, right: nil)) == .unsupported)
+        link.touch([:]) // The interface's first report: no finger is down.
         link.touch([0: .init(x: 0.5, y: 0.5)])
         #expect(h.sink.touches.map(\.slot) == [slot])
         #expect(link.writes.isEmpty)
         #expect(h.nativeStatuses == [.bound(.bluetooth)])
         session.end()
     }
+}
+
+/// A value a test changes after a provider captured it.
+@MainActor final class Box<Value> {
+    var value: Value
+    init(_ value: Value) { self.value = value }
 }
 
 /// A DualSense HID link that records what the manager asks of it. Closing it stops its

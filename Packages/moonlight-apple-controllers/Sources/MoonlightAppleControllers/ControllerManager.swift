@@ -159,6 +159,10 @@ import MoonlightControllerCore
     /// GameController slots whose host-held contacts differ from what it should hold after a
     /// refused touch event. Internal for tests.
     var touchOwed: Set<Int> = []
+    /// Fingers whose contact ended while the host still holds it (its end was refused or not yet
+    /// offered). The host is given that end before the same finger number begins or moves again,
+    /// so a later contact is never drawn as a continuation of the ended one.
+    private var touchEndOwed: [Int: Set<UInt32>] = [:]
     /// Lights this route colored, with each controller's own color to give back.
     private var lightRestore: [Int: (output: any LightOutput, rgb: [Float])] = [:]
     /// Slots whose adaptive triggers this route set to an effect other than off.
@@ -201,7 +205,13 @@ import MoonlightControllerCore
     private struct DualSenseBinding {
         let link: any DualSenseNativeLink
         let controller: GCController
-        var contacts: TouchContacts = [:]
+        /// The link's contacts as of this binding's latest epoch (its start, or the latest
+        /// admission reset); nil until an authoritative report says, which is then the baseline:
+        /// contacts it shows are held, not fresh.
+        var contacts: TouchContacts?
+        /// Deliveries the link numbered at or below this were published before the epoch began;
+        /// their effect is already in `contacts`, so they are not delivered again.
+        var publishedBefore: UInt64 = 0
         /// Set by a refused write: later trigger effects use the GameController route.
         var outputFailed = false
         /// This route wrote an effect other than off through the link.
@@ -885,9 +895,9 @@ import MoonlightControllerCore
             for player in (players.removeValue(forKey: index) ?? [:]).values { player.stop() }
             for engine in (engines.removeValue(forKey: index) ?? [:]).values { engine.stop() }
             hapticKnowledge[ObjectIdentifier(controller)] = nil
-            latestTouch[index] = nil; touchAdmission[index] = nil; touchOwed.remove(index)
+            latestTouch[index] = nil; touchAdmission[index] = nil; touchOwed.remove(index); touchEndOwed[index] = nil
             releaseTriggers(index, controller); restoreLight(index)
-            unbindDualSense(index); dualSenseTried.remove(ObjectIdentifier(controller))
+            unbindDualSense(index, cleanup: session); dualSenseTried.remove(ObjectIdentifier(controller))
             pendingDepartures.append(Departure(index: index, seeded: localSeeded.remove(index) != nil, host: host, owner: sink))
         }
         admissionWaiting = nil
@@ -933,7 +943,11 @@ import MoonlightControllerCore
             let current = ExtendedGamepadInput.state(pad)
             let contacts = touchContacts(index, pad)
             if streamAdmission[index] == nil { streamAdmission[index] = .init(held: current) }
-            if touchAdmission[index] == nil { touchAdmission[index] = .init(held: contacts) }
+            if touchAdmission[index] == nil {
+                // A new admission is a new epoch for the native contacts too.
+                let contacts = startNativeTouchEpoch(index) ?? contacts
+                touchAdmission[index] = .init(held: contacts)
+            }
             pad.valueChangedHandler = { [weak self] pad, _ in
                 // handlerQueue is explicitly main. Never retain a sink in this callback: a
                 // retired callback cannot target a new session.
@@ -958,7 +972,7 @@ import MoonlightControllerCore
                 streamAdmission[index] = admission
             }
             if streaming, var admission = touchAdmission[index] {
-                latestTouch[index] = admission.admit(contacts)
+                latestTouch[index] = admission.admit(touchContacts(index, pad))
                 touchAdmission[index] = admission
             }
             if session != nil, !announced.contains(index), !arrivalRefused.contains(index), !heldForNativeClaim(index) {
@@ -1208,7 +1222,7 @@ import MoonlightControllerCore
     /// A slot's contacts as its route knows them: from the DualSense's own interface while it
     /// is linked, otherwise from the GameController view.
     private func touchContacts(_ index: Int, _ pad: GCExtendedGamepad) -> TouchContacts {
-        if let binding = dualSense[index], binding.link.readsTouch { return binding.contacts }
+        if let binding = dualSense[index], binding.link.readsTouch { return binding.contacts ?? [:] }
         return ExtendedGamepadInput.touchContacts(pad)
     }
 
@@ -1250,11 +1264,16 @@ import MoonlightControllerCore
             guard let self, let link else { return }
             self.operation {
                 guard self.dualSense[index]?.link === link else { return }
-                // Its contacts end; the GameController route keeps the controller.
-                self.receiveNativeTouch([:], index: index, link: link, generation: self.generation)
+                // Retired before any client code runs: nothing a callback below does (ending,
+                // replacing or rebinding the session) can be undone by this removal, and the
+                // close stays this session's cleanup. The device is gone, so nothing is written.
                 self.dualSense[index]?.triggersEngaged = false
-                self.unbindDualSense(index)
+                self.unbindDualSense(index, cleanup: self.session)
+                let start = self.generation
                 self.emit(.dualSenseNative(slot: UInt8(index), .removed))
+                // Its contacts end; the GameController route keeps the controller.
+                guard self.generation == start else { return }
+                self.admitTouch([:], index: index)
             }
         }
     }
@@ -1265,20 +1284,50 @@ import MoonlightControllerCore
     private func receiveNativeTouch(_ contacts: TouchContacts, index: Int, link: any DualSenseNativeLink,
                                     generation callbackGeneration: UInt64) {
         operation {
-            guard dualSense[index]?.link === link else { return }
-            dualSense[index]?.contacts = contacts
+            guard var binding = dualSense[index], binding.link === link else { return }
+            // Published before this epoch began: already part of its baseline.
+            if let publication = link.deliveringPublication, publication <= binding.publishedBefore { return }
+            let baseline = binding.contacts == nil
+            binding.contacts = contacts
+            dualSense[index] = binding
             guard callbackGeneration == generation, session != nil, !paused, controllers[index] != nil,
-                  var touches = touchAdmission[index] else { return }
-            latestTouch[index] = touches.admit(contacts); touchAdmission[index] = touches
-            if announced.contains(index), touchOwed.contains(index) || latestTouch[index] != hostTouches(index) {
-                offerTouch(index: index)
-            }
-            noteObligations()
+                  touchAdmission[index] != nil else { return }
+            // The epoch's first authoritative report: fingers it shows were already down.
+            if baseline { touchAdmission[index] = .init(held: contacts) }
+            admitTouch(contacts, index: index)
         }
     }
 
-    /// Closes a slot's link after any trigger release it owes. An ending session waits for it.
-    private func unbindDualSense(_ index: Int, cleanup session: ControllerSession? = nil) {
+    /// Admits a slot's contacts and offers the host what changed, while input flows.
+    private func admitTouch(_ contacts: TouchContacts, index: Int) {
+        guard session != nil, !paused, controllers[index] != nil, var touches = touchAdmission[index] else { return }
+        latestTouch[index] = touches.admit(contacts); touchAdmission[index] = touches
+        if announced.contains(index), touchOwed.contains(index) || latestTouch[index] != hostTouches(index) {
+            offerTouch(index: index)
+        }
+        noteObligations()
+    }
+
+    /// Begins a new epoch for a slot's native contacts, when its admission starts again: what
+    /// the link published before now is its baseline, and its deliveries still queued are not
+    /// delivered again. A link that cannot number its contacts leaves the baseline unknown, so
+    /// its next delivery is the baseline. Nil without a touch-reading link.
+    private func startNativeTouchEpoch(_ index: Int) -> TouchContacts? {
+        guard var binding = dualSense[index], binding.link.readsTouch else { return nil }
+        if let snapshot = binding.link.touchSnapshot() {
+            binding.publishedBefore = snapshot.publication
+            binding.contacts = snapshot.contacts
+        } else {
+            binding.contacts = nil
+        }
+        dualSense[index] = binding
+        return binding.contacts ?? [:]
+    }
+
+    /// Closes a slot's link after any trigger release it owes. The session it served (if any)
+    /// counts the close as cleanup, wherever the link leaves from, so it is quiescent only once
+    /// the link can call nothing more.
+    private func unbindDualSense(_ index: Int, cleanup session: ControllerSession?) {
         guard let binding = dualSense.removeValue(forKey: index) else { return }
         if binding.triggersEngaged { binding.link.writeTriggers(left: .off, right: .off) }
         session?.beginCleanup()
@@ -1321,19 +1370,41 @@ import MoonlightControllerCore
     /// Offers the events that take the host's contacts for a slot to what it should hold. Each
     /// accepted event is recorded for that exact attachment, wherever the ledger then holds it;
     /// anything refused, or changed by a call, stays owed.
+    ///
+    /// A finger the host holds that should not be held has ended: its end is owed before that
+    /// finger number begins or moves again, even if a later contact took the number meanwhile.
     private func offerTouch(index: Int) {
-        guard let sink, let attachment = genericAttachment(index) else { touchOwed.remove(index); return }
+        guard let sink, let attachment = genericAttachment(index) else {
+            touchOwed.remove(index); touchEndOwed[index] = nil; return
+        }
         let start = phase
-        for touch in TouchSurface.transitions(from: hostTouches(index), to: desiredTouch(index)) {
-            let accepted = sink.touch(slot: UInt8(index), touch).isAccepted
-            if accepted {
-                sink.ledger.touch(index, attachment, finger: touch.finger,
-                                  touch.phase == .ended ? nil : TouchContact(x: touch.x, y: touch.y))
+        func owedEnds() -> Set<UInt32> {
+            let host = hostTouches(index), desired = desiredTouch(index)
+            var owed = (touchEndOwed[index] ?? []).filter { host[$0] != nil }
+            owed.formUnion(host.keys.filter { desired[$0] == nil })
+            return owed
+        }
+        // The owed ends first; once the host has let go of them, what should be held.
+        offering: for _ in 0..<2 {
+            let owed = owedEnds()
+            touchEndOwed[index] = owed.isEmpty ? nil : owed
+            let target = desiredTouch(index).filter { !owed.contains($0.key) }
+            let events = TouchSurface.transitions(from: hostTouches(index), to: target)
+            if events.isEmpty, owed.isEmpty { break }
+            for touch in events {
+                let accepted = sink.touch(slot: UInt8(index), touch).isAccepted
+                if accepted {
+                    sink.ledger.touch(index, attachment, finger: touch.finger,
+                                      touch.phase == .ended ? nil : TouchContact(x: touch.x, y: touch.y))
+                }
+                guard self.sink === sink, genericAttachment(index) == attachment, phase == start, accepted else { break offering }
             }
-            guard self.sink === sink, genericAttachment(index) == attachment, phase == start, accepted else { break }
+            if owed.isEmpty { break }
         }
         guard self.sink === sink, genericAttachment(index) == attachment else { return }
-        if hostTouches(index) == desiredTouch(index) { touchOwed.remove(index) } else { touchOwed.insert(index) }
+        let owed = owedEnds()
+        touchEndOwed[index] = owed.isEmpty ? nil : owed
+        if hostTouches(index) == desiredTouch(index), owed.isEmpty { touchOwed.remove(index) } else { touchOwed.insert(index) }
     }
 
     /// The device as this route describes it, with the light and adaptive triggers it can drive.
@@ -1599,8 +1670,18 @@ import MoonlightControllerCore
             }
             return routeFeedback(session, slot: index, .adaptiveTriggers(left: effect(left), right: effect(right)))
         case .adaptiveTriggers(let left, let right):
-            guard native == nil, announced.contains(index), let controller = controllers[index],
-                  let triggers = triggerOutputs(controller) else { return .unsupported }
+            guard native == nil, announced.contains(index), let controller = controllers[index] else { return .unsupported }
+            // While the controller's own interface accepts writes it owns these triggers: the
+            // same effects go there as the controller's factory blocks, never also through
+            // GameController. One the block cannot hold is refused, not approximated.
+            if let binding = dualSense[index], binding.controller === controller, !binding.outputFailed {
+                guard [left, right].allSatisfy({ $0?.isValid ?? true }) else { return .invalid }
+                let programs = (left.map(DualSenseHID.TriggerProgram.init), right.map(DualSenseHID.TriggerProgram.init))
+                if case .some(nil) = programs.0 { return .unsupported }
+                if case .some(nil) = programs.1 { return .unsupported }
+                return routeFeedback(session, slot: index, .dualSenseTriggers(left: programs.0 ?? nil, right: programs.1 ?? nil))
+            }
+            guard let triggers = triggerOutputs(controller) else { return .unsupported }
             guard [left, right].allSatisfy({ $0?.isValid ?? true }) else { return .invalid }
             let engages = [left, right].contains(where: { $0 != nil && $0 != .off })
             if paused, engages { return .paused }
@@ -1785,7 +1866,7 @@ import MoonlightControllerCore
         // Feedback is released while the controllers are still known.
         stopHaptics()
         restoreLights()
-        for index in dualSense.keys.sorted() { unbindDualSense(index) }
+        for index in dualSense.keys.sorted() { unbindDualSense(index, cleanup: nil) }
         for controller in controllers.values { controller.playerIndex = .indexUnset }
         controllers = [:]; streamAdmission = [:]; touchAdmission = [:]; localSeeded = []
         for observer in observers { NotificationCenter.default.removeObserver(observer) }; observers = []
@@ -1797,7 +1878,7 @@ import MoonlightControllerCore
     private func resetSessionState() {
         // The previous session's obligations end with it; they never fail a later one.
         retryTask?.cancel(); retryTask = nil
-        genericZeroOwed = []; stateOwed = []; touchOwed = []; releaseOwed = false
+        genericZeroOwed = []; stateOwed = []; touchOwed = []; touchEndOwed = [:]; releaseOwed = false
         latestTouch = [:]; touchAdmission = [:]
         arrivalsInFlight = []; nativeArrivalsInFlight = []
         arrivalOwed = []; arrivalRefused = []
