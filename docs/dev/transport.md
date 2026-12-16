@@ -144,6 +144,13 @@ the new run directory; fresh results publish only after the selected run finishe
 Cleanup receipts distinguish `group_term_sent`/`group_kill_sent` from
 `leader_term_sent`/`leader_kill_sent`; `term_sent`/`kill_sent` mean either scope.
 An accepted group signal remains recorded if a later group query is denied.
+An existence-query denial is unknown. The runner polls it only within the current
+TERM or KILL phase's existing grace budget (five seconds per phase by default),
+reaping the leader between observations. Only a confirmed absent group establishes
+cleanup. Persistent query denial still fails with group cleanup unverified; a
+denied TERM/KILL delivery goes directly to the failure fallback. Query retries
+never retry or authorize signal delivery. Receipts retain `group_query_denials`
+and `last_group_query_error_errno` even when a later query confirms absence.
 Interrupt handlers record a pending request without raising through child creation
 or receipt writes. Once waiting on an owned child, the loop uses waits of at most
 50ms between request checks, then performs bounded cleanup.

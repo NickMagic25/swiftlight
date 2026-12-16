@@ -20,6 +20,19 @@ REPO = Path(__file__).resolve().parents[2]
 RUNNER = REPO / "scripts" / "run-native-stage.py"
 
 
+class ManualClock:
+    def __init__(self):
+        self.now = 100.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        if seconds < 0:
+            raise AssertionError("negative observation sleep")
+        self.now += seconds
+
+
 @unittest.skipUnless(os.name == "posix", "the runner owns POSIX process groups")
 class NativeStageRunnerTests(unittest.TestCase):
     def setUp(self):
@@ -435,6 +448,152 @@ class NativeStageRunnerTests(unittest.TestCase):
         self.assertEqual(record["cleanup"]["error_type"], "PermissionError")
         self.assertEqual(record["cleanup"]["error_errno"], errno.EPERM)
         self.assertEqual(record["child_exit"], -signal.SIGTERM)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(record["pid"], 0)
+
+    def test_group_wait_retries_transient_query_denial_then_confirms_absence(self):
+        runner, clock = self.imported_runner(), ManualClock()
+        process = mock.Mock(pid=12345)
+        result = runner.cleanup_state()
+        deadline = clock.now + 0.05
+        with mock.patch.object(runner, "group_exists", side_effect=[PermissionError(errno.EPERM, "inert query denial"), False]), \
+                mock.patch.object(runner.time, "monotonic", side_effect=clock.monotonic), \
+                mock.patch.object(runner.time, "sleep", side_effect=clock.sleep):
+            gone = runner.wait_for_group(process, deadline, result)
+        self.assertTrue(gone)
+        self.assertEqual(result["group_query_denials"], 1)
+        self.assertEqual(result["last_group_query_error_errno"], errno.EPERM)
+        self.assertGreaterEqual(process.poll.call_count, 2)
+        self.assertLessEqual(clock.now, deadline + 1e-9)
+
+    def test_group_wait_persistent_query_denial_exhausts_same_absolute_deadline(self):
+        runner, clock = self.imported_runner(), ManualClock()
+        process = mock.Mock(pid=12345)
+        result = runner.cleanup_state()
+        deadline = clock.now + 0.05
+        with mock.patch.object(runner, "group_exists", side_effect=PermissionError(errno.EPERM, "persistent inert denial")), \
+                mock.patch.object(runner.time, "monotonic", side_effect=clock.monotonic), \
+                mock.patch.object(runner.time, "sleep", side_effect=clock.sleep):
+            with self.assertRaises(PermissionError) as failure:
+                runner.wait_for_group(process, deadline, result)
+        self.assertEqual(failure.exception.errno, errno.EPERM)
+        self.assertGreaterEqual(result["group_query_denials"], 2)
+        self.assertEqual(result["last_group_query_error_errno"], errno.EPERM)
+        self.assertFalse(result["process_group_gone"])
+        self.assertGreaterEqual(clock.now, deadline)
+        self.assertLessEqual(clock.now, deadline + 1e-9)
+
+    def test_success_tolerates_one_post_exit_query_denial_before_confirmed_absence(self):
+        runner, injected = self.imported_runner(), []
+        real_group_exists = runner.group_exists
+
+        def deny_once(pgid):
+            if not injected:
+                injected.append(pgid)
+                raise PermissionError(errno.EPERM, "one post-exit denial")
+            return real_group_exists(pgid)
+
+        args = self.inert_arguments()
+        args.command = [sys.executable, "-c", "pass"]
+        with mock.patch.object(runner, "group_exists", side_effect=deny_once):
+            code = runner.run(args)
+        record = json.loads(self.record.read_text())
+        self.stage_groups.add(record["pid"])
+        self.assertEqual(injected, [record["pid"]])
+        self.assertEqual(code, 0)
+        self.assertEqual(record["outcome"], "passed", record)
+        self.assertEqual(record["cleanup"]["group_query_denials"], 1)
+        self.assertEqual(record["cleanup"]["last_group_query_error_errno"], errno.EPERM)
+        self.assertFalse(record["cleanup"]["term_sent"])
+        self.assertNotIn("error_type", record["cleanup"])
+        self.assert_clean_leader(record)
+
+    def test_timeout_tolerates_transient_pre_signal_query_denial(self):
+        runner, injected = self.imported_runner(), []
+        real_group_exists = runner.group_exists
+
+        def deny_once(pgid):
+            if not injected:
+                injected.append(pgid)
+                raise PermissionError(errno.EPERM, "one pre-signal denial")
+            return real_group_exists(pgid)
+
+        args = self.inert_arguments()
+        args.timeout, args.grace = 0.1, 1
+        with mock.patch.object(runner, "group_exists", side_effect=deny_once):
+            code = runner.run(args)
+        record = json.loads(self.record.read_text())
+        self.stage_groups.add(record["pid"])
+        self.assertEqual(injected, [record["pid"]])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "timeout", record)
+        self.assertTrue(record["cleanup"]["group_term_sent"])
+        self.assertGreaterEqual(record["cleanup"]["group_query_denials"], 1)
+        self.assertNotIn("error_type", record["cleanup"])
+        self.assert_clean_leader(record)
+
+    def test_timeout_tolerates_query_denial_after_real_group_term(self):
+        runner, delivered, injected = self.imported_runner(), [], []
+        real_group_exists, real_killpg = runner.group_exists, os.killpg
+
+        def signal_group(pgid, signum):
+            result = real_killpg(pgid, signum)
+            if signum in (signal.SIGTERM, signal.SIGKILL):
+                delivered.append(signum)
+            return result
+
+        def deny_once_after_signal(pgid):
+            if delivered and not injected:
+                injected.append(pgid)
+                raise PermissionError(errno.EPERM, "one exiting-group denial")
+            return real_group_exists(pgid)
+
+        args = self.inert_arguments()
+        args.timeout, args.grace = 0.1, 1
+        with mock.patch.object(runner, "group_exists", side_effect=deny_once_after_signal), \
+                mock.patch.object(runner.os, "killpg", side_effect=signal_group):
+            code = runner.run(args)
+        record = json.loads(self.record.read_text())
+        self.stage_groups.add(record["pid"])
+        self.assertEqual(delivered, [signal.SIGTERM])
+        self.assertEqual(injected, [record["pid"]])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "timeout", record)
+        self.assertTrue(record["cleanup"]["term_sent"])
+        self.assertTrue(record["cleanup"]["group_term_sent"])
+        self.assertGreaterEqual(record["cleanup"]["group_query_denials"], 1)
+        self.assertNotIn("error_type", record["cleanup"])
+        self.assert_clean_leader(record)
+
+    def test_denied_group_signal_is_not_retried_as_a_query_or_claimed_clean(self):
+        runner, denied = self.imported_runner(), []
+        real_killpg = os.killpg
+
+        def deny_delivery(pgid, signum):
+            if signum:
+                denied.append(signum)
+                raise PermissionError(errno.EPERM, "inert signal delivery denied")
+            return real_killpg(pgid, signum)
+
+        args = self.inert_arguments()
+        args.timeout, args.grace = 0.1, 1
+        with mock.patch.object(runner.os, "killpg", side_effect=deny_delivery):
+            code = runner.run(args)
+        record = json.loads(self.record.read_text())
+        self.stage_groups.add(record["pid"])
+        self.assertEqual(denied, [signal.SIGTERM])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(record["outcome"], "cleanup_incomplete", record)
+        self.assertEqual(record["outcome_before_cleanup_failure"], "timeout")
+        self.assertFalse(record["cleanup"]["process_group_gone"])
+        self.assertFalse(record["cleanup"]["group_term_sent"])
+        self.assertFalse(record["cleanup"]["group_kill_sent"])
+        self.assertTrue(record["cleanup"]["leader_term_sent"])
+        self.assertTrue(record["cleanup"]["term_sent"])
+        self.assertTrue(record["cleanup"]["leader_reaped"])
+        self.assertEqual(record["cleanup"]["group_query_denials"], 0)
+        self.assertEqual(record["cleanup"]["error_type"], "PermissionError")
+        self.assertEqual(record["cleanup"]["error_errno"], errno.EPERM)
         with self.assertRaises(ProcessLookupError):
             os.kill(record["pid"], 0)
 

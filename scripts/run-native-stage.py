@@ -45,40 +45,63 @@ def group_exists(pgid):
         return False
 
 
-def wait_for_group(process, seconds):
-    deadline = time.monotonic() + seconds
+def observe_group(process, deadline, result):
+    # A denied existence query is unknown, never absent or permission to signal.
+    # macOS may briefly return EPERM while an owned child exits. Retry only this
+    # observation, within the caller's existing phase budget.
     while True:
-        process.poll()  # Reap the leader before testing group disappearance.
-        if not group_exists(process.pid):
+        process.poll()
+        try:
+            return group_exists(process.pid)
+        except PermissionError as error:
+            result["group_query_denials"] += 1
+            result["last_group_query_error_errno"] = error.errno
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(0.02, remaining))
+
+
+def wait_for_group(process, deadline, result):
+    while True:
+        if not observe_group(process, deadline, result):
             return True
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             return False
-        time.sleep(0.02)
+        time.sleep(min(0.02, remaining))
 
 
 def cleanup_state():
     return {"term_sent": False, "kill_sent": False,
             "group_term_sent": False, "group_kill_sent": False,
             "leader_term_sent": False, "leader_kill_sent": False,
+            "group_query_denials": 0, "last_group_query_error_errno": None,
+            "group_observed_after_leader_exit": False,
             "leader_reaped": False, "process_group_gone": False}
 
 
 def cleanup(process, grace, result):
     for signum, key in ((signal.SIGTERM, "term_sent"), (signal.SIGKILL, "kill_sent")):
-        process.poll()
-        if not group_exists(process.pid):
+        deadline = time.monotonic() + grace
+        if not observe_group(process, deadline, result):
+            result["process_group_gone"] = True
             break
+        if process.returncode is not None:
+            result["group_observed_after_leader_exit"] = True
         try:
+            # Signal denial is not an observation: never retry it as a query.
             os.killpg(process.pid, signum)
             result[key] = True
             result["group_" + key] = True
         except ProcessLookupError:
+            result["process_group_gone"] = not observe_group(process, deadline, result)
             break
-        if wait_for_group(process, grace):
+        if wait_for_group(process, deadline, result):
+            result["process_group_gone"] = True
             break
     process.poll()
     result["leader_reaped"] = process.returncode is not None
-    result["process_group_gone"] = not group_exists(process.pid)
     return result
 
 
@@ -151,6 +174,7 @@ def run(args):
         "argv": command, "cwd": str(Path.cwd()), "started_at": utc_now(),
         "timeout_seconds": args.timeout, "cleanup_grace_seconds": args.grace,
         "outcome": "running", "child_exit": None, "runner_exit": None,
+        "cleanup": cleanup_state(),
         "executable_sha256": digest(executable) if executable else None,
         "source_sha256": {path: digest(path) for path in args.source},
     }
@@ -196,8 +220,6 @@ def run(args):
                         except subprocess.TimeoutExpired:
                             continue
                         record["outcome"] = "passed" if process.returncode == 0 else "failed"
-                        if group_exists(process.pid):
-                            record["outcome"] = "descendants_remaining"
                         break
     except OSError as error:
         record["outcome"] = "setup_failed" if process is None else "runner_failed"
@@ -211,13 +233,14 @@ def run(args):
                 record["signal"] = pending_signal
                 if record["outcome"] != "timeout":
                     record["outcome"] = "interrupted"
-            record["cleanup"] = cleanup_state()
             if process:
                 try:
                     cleanup(process, args.grace, record["cleanup"])
                 except OSError as error:
                     cleanup_leader_after_error(process, args.grace, error, record["cleanup"])
                 record["child_exit"] = process.returncode
+                if record["outcome"] in ("passed", "failed") and record["cleanup"]["group_observed_after_leader_exit"]:
+                    record["outcome"] = "descendants_remaining"
             else:
                 record["cleanup"].update(leader_reaped=None, process_group_gone=None)
             cleanup_ok = process is None or (record["cleanup"].get("leader_reaped") and
