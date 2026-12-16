@@ -1,0 +1,107 @@
+diff --git a/src/Limelight.h b/src/Limelight.h
+--- a/src/Limelight.h
++++ b/src/Limelight.h
+@@ -1245,6 +1245,7 @@ uint32_t LiGetHostFeatureFlags(void);
+ 
+ #define LI_ROUTE_POLICY_SYSTEM_ORDER  0 // resolver order (the default)
+ #define LI_ROUTE_POLICY_WIRED_FIRST   1 // test wired-egress candidates first, then the rest
++#define LI_ROUTE_POLICY_IPV4_FIRST    2 // test IPv4 candidates first, then the rest
+ 
+ typedef struct _LI_ROUTE_CANDIDATE {
+     uint8_t family, kind, outcome;
+@@ -1305,9 +1306,12 @@ typedef int (*LI_ROUTE_EGRESS_CLASSIFIER)(uint32_t scopeIndex, const struct sock
+ // Call on the thread that calls LiStartConnection*, before it; applies to that start's
+ // name resolution only. With LI_ROUTE_POLICY_WIRED_FIRST and a classifier, each pass
+ // TCP-tests candidates whose egress is wired first, both groups in resolver order,
+-// keeping the existing tests, timeouts and first-success rule. Candidates beyond
+-// LI_ROUTE_POLICY_LIMIT keep resolver order after them. Other policies, or a NULL
+-// classifier, keep resolver order.
++// keeping the existing tests, timeouts and first-success rule. With
++// LI_ROUTE_POLICY_IPV4_FIRST (no classifier needed) each pass tests IPv4 candidates
++// first, then the rest, both groups in resolver order under the same rules, so IPv6
++// stays a fallback. Candidates beyond LI_ROUTE_POLICY_LIMIT keep resolver order after
++// them. LI_ROUTE_POLICY_SYSTEM_ORDER, or WIRED_FIRST with a NULL classifier, keeps
++// resolver order.
+ #define LI_ROUTE_POLICY_LIMIT 32
+ void LiSetRoutePolicy(int policy, LI_ROUTE_EGRESS_CLASSIFIER classifier, void* context);
+ 
+diff --git a/src/PlatformSockets.c b/src/PlatformSockets.c
+--- a/src/PlatformSockets.c
++++ b/src/PlatformSockets.c
+@@ -825,6 +825,7 @@ static LI_ROUTE_EGRESS_CLASSIFIER RouteClassifierRequested;
+ static void* RouteClassifierContextRequested;
+ static _Thread_local LI_ROUTE_EGRESS_CLASSIFIER RouteClassifierActive;
+ static _Thread_local void* RouteClassifierContextActive;
++static _Thread_local int RoutePolicyActive; // LI_ROUTE_POLICY_* for the active start's resolution
+ 
+ #ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
+ static LI_ROUTE_SELF_TEST_HOOKS RouteSelfTestHooks;
+@@ -970,6 +971,7 @@ void routeDiagnosticsReset(void) {
+     RouteActive = NULL;
+     RouteClassifierActive = NULL;
+     RouteClassifierContextActive = NULL;
++    RoutePolicyActive = LI_ROUTE_POLICY_SYSTEM_ORDER;
+ }
+ 
+ void routeDiagnosticsBegin(const char* host) {
+@@ -980,6 +982,10 @@ void routeDiagnosticsBegin(const char* host) {
+     if (RoutePolicyRequested == LI_ROUTE_POLICY_WIRED_FIRST && RouteClassifierRequested != NULL) {
+         RouteClassifierActive = RouteClassifierRequested;
+         RouteClassifierContextActive = RouteClassifierContextRequested;
++        RoutePolicyActive = LI_ROUTE_POLICY_WIRED_FIRST;
++    }
++    else if (RoutePolicyRequested == LI_ROUTE_POLICY_IPV4_FIRST) {
++        RoutePolicyActive = LI_ROUTE_POLICY_IPV4_FIRST;
+     }
+ }
+ 
+@@ -990,6 +996,7 @@ void routeDiagnosticsEnd(int stage) {
+     }
+     RouteClassifierActive = NULL;
+     RouteClassifierContextActive = NULL;
++    RoutePolicyActive = LI_ROUTE_POLICY_SYSTEM_ORDER;
+ }
+ 
+ static LI_ROUTE_PASS* routePassBegin(int family, int tcpTestPort) {
+@@ -1237,25 +1244,35 @@ int resolveHostName(const char* host, int family, int tcpTestPort, struct sockad
+     testOrder = 0;
+     currentAddr = res;
+     candidateIndex = 0;
+-    if (RouteClassifierActive != NULL) {
++    if (RoutePolicyActive != LI_ROUTE_POLICY_SYSTEM_ORDER) {
+         // Wired first: classify the leading candidates, then test the wired group and the
+-        // rest, each in resolver order. Tests, timeouts and first success are unchanged.
++        // rest. IPv4 first: test the IPv4 group, then the rest. Each group keeps resolver
++        // order; tests, timeouts and first success are unchanged.
+         const struct addrinfo* nodes[LI_ROUTE_POLICY_LIMIT];
+         uint8_t egress[LI_ROUTE_POLICY_LIMIT];
++        bool leading[LI_ROUTE_POLICY_LIMIT];
+         unsigned int count = 0, group;
++        bool wiredFirst = RoutePolicyActive == LI_ROUTE_POLICY_WIRED_FIRST;
+ 
+         if (routePass != NULL) {
+-            routePass->policy = LI_ROUTE_POLICY_WIRED_FIRST;
++            routePass->policy = (uint8_t)RoutePolicyActive;
+         }
+         for (; currentAddr != NULL && count < LI_ROUTE_POLICY_LIMIT; currentAddr = currentAddr->ai_next, count++) {
+             nodes[count] = currentAddr;
+-            egress[count] = routeEgress(currentAddr);
+-            routePassEgress(routePass, count, egress[count]);
++            if (wiredFirst) {
++                egress[count] = routeEgress(currentAddr);
++                routePassEgress(routePass, count, egress[count]);
++                leading[count] = egress[count] == LI_ROUTE_EGRESS_WIRED;
++            }
++            else {
++                egress[count] = LI_ROUTE_EGRESS_NOT_EVALUATED;
++                leading[count] = currentAddr->ai_family == AF_INET;
++            }
+         }
+         for (group = 0; group < 2; group++) {
+             unsigned int i;
+             for (i = 0; i < count; i++) {
+-                if ((egress[i] == LI_ROUTE_EGRESS_WIRED) != (group == 0)) {
++                if (leading[i] != (group == 0)) {
+                     continue;
+                 }
+                 if (routeTryCandidate(nodes[i], i, test, tcpTestPort, routePass, egress[i], &testOrder, addr, addrLen)) {

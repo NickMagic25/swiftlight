@@ -56,8 +56,9 @@ struct SettingsView: View {
                     Text("In System Settings → Game Controllers → Home Button Overrides, add Swiftlight.")
                 }
             }
+            StreamAdvancedSettingsSection(settings: $model.settings)
             Section {
-                Text("Stream quality, video, audio and presentation changes apply on the next connection. Sunshine uses the host's configured display modes; Apollo may provide a virtual display when permitted.").font(.caption).foregroundStyle(.secondary)
+                Text("Stream quality, video, audio, presentation and network preference changes apply on the next connection. Sunshine uses the host's configured display modes; Apollo may provide a virtual display when permitted.").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("Save for This Computer") { model.saveSettings() }.swiftlightGlassButton(prominent: true).disabled(model.selectedHost == nil)
                     Button("Use as Global Defaults") { model.saveSettings(asDefault: true) }.swiftlightGlassButton()

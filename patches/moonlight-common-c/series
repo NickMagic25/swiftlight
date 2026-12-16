@@ -8,3 +8,5 @@
 0008-record-route-selection-classes.patch
 0009-prefer-wired-route-candidates.patch
 0010-record-video-receive-buffer.patch
+0011-bind-connection-sockets-to-interface.patch
+0012-prefer-ipv4-route-candidates.patch

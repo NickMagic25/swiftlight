@@ -271,13 +271,29 @@ with an address, at the start) and `wiredFirstOutcome`, derived only from the re
 `wiredInterface: present` does not establish a path to the host. An interface with
 only a self-assigned address can satisfy that presence check.
 
-The policy only reorders candidates. It does not bind sockets to an interface:
+This Debug policy only reorders candidates. It does not bind sockets to an interface:
 common-c binds video/audio RTP and modern control ENet to the derived local address.
 RTSP-over-ENet and common-c TCP have no explicit local bind. A scoped link-local
 remote carries its interface scope in the destination address; that is not an
 all-socket interface-binding guarantee. An IPv4 or global address the system routes
 over Wi-Fi stays on Wi-Fi. HTTPS pairing, app list and launch requests use
-Foundation separately and are unaffected.
+Foundation separately and are unaffected. Interface binding comes only from the
+saved **Prefer Ethernet** setting (see [transport](transport.md#network-preference-and-stream-routes)).
+`ipv4-first` orders the IPv4 candidates first in the same way and records
+`policy: ipv4First`, with no egress classification.
+
+The record also carries how the app prepared the start:
+
+- `preparation`: `preference` (`automatic`, `preferEthernet`, `preferIPv4`),
+  `endpoint` (`saved`, `boundWired`, `testOverride`), `resolverOrder` (`systemOrder`,
+  `wiredFirst`, `ipv4First`) and, for Prefer Ethernet, `wiredOutcome` (`bound`,
+  `noWiredInterface`, `unreachable`, `notAuthenticated`) with the counts
+  `wiredRoutesReachable` and `wiredRoutesTried`.
+- `boundInterface`: `state` (`notRequested`, `active`, `refused`, `unknown`),
+  `tcpSockets`, `udpSockets`, `enetSockets`, `failures` and `firstFailure`
+  (`interfaceGone`, `interfaceChanged`, `option`, `unsupported`, `unknown`).
+
+Neither object contains an address, interface name or interface index.
 
 A controlled trial runs one Debug build twice against the same host and network, with
 `SWIFTLIGHT_ROUTE_DIAGNOSTICS=1` both times and `SWIFTLIGHT_ROUTE_POLICY=wired-first`

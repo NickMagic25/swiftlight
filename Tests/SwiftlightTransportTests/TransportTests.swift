@@ -278,17 +278,136 @@ final class TransportTests: XCTestCase {
             routeDiagnostics: enabled, routePolicy: policy), callbacks: .init(setup: { _ in true }, video: { _ in true }, event: { _ in }))
     }
 
-    func testRoutePolicyIsSystemOrderByDefaultAndWiredFirstOnlyByExplicitDebugOptIn() {
+    private func routeTransport(_ address: String, bound: BoundInterface?, policy: RouteSelectionPolicy = .systemOrder) throws -> StreamTransport {
+        try StreamTransport(configuration: TransportConfiguration(address: address, appVersion: "7.1.431.0",
+            rtspURL: nil, serverCodecSupport: 0x100, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000,
+            supportedVideoFormats: 0x100, inputKey: Data(repeating: 1, count: 16), inputKeyID: 1,
+            routeDiagnostics: true, routePolicy: policy, boundInterface: bound,
+            routePreparation: RoutePreparation(preference: .preferEthernet, endpoint: .boundWired, resolverOrder: policy, wiredOutcome: .bound)),
+            callbacks: .init(setup: { _ in true }, video: { _ in true }, event: { _ in }))
+    }
+
+    func testRoutePlanDefaultsToSystemOrderAndDefinesDebugOverridePrecedence() {
         XCTAssertEqual(TransportConfiguration(address: "localhost", appVersion: "7.1.431.0", rtspURL: nil,
             serverCodecSupport: 0x100, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000,
             supportedVideoFormats: 0x100, inputKey: Data(repeating: 1, count: 16), inputKeyID: 1).routePolicy, .systemOrder)
-        XCTAssertEqual(RouteSelectionPolicy.requested(environment: [:]), .systemOrder)
-        XCTAssertEqual(RouteSelectionPolicy.requested(environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired"]), .systemOrder)
+        func plan(_ p: NetworkPreference, _ env: [String: String] = [:], debug: Bool = true) -> StreamRoutePlan {
+            StreamRoutePlan(preference: p, environment: env, allowsTestOverrides: debug)
+        }
+        XCTAssertEqual(plan(.automatic).resolverOrder, .systemOrder); XCTAssertFalse(plan(.automatic).bindsWiredInterface)
+        XCTAssertEqual(plan(.preferIPv4).resolverOrder, .ipv4First); XCTAssertFalse(plan(.preferIPv4).bindsWiredInterface)
+        XCTAssertEqual(plan(.preferEthernet).resolverOrder, .systemOrder); XCTAssertTrue(plan(.preferEthernet).bindsWiredInterface)
+        for preference in NetworkPreference.allCases {
+            XCTAssertNil(plan(preference).testEndpoint)
+            // Debug: the route-policy override replaces only the resolver order.
+            XCTAssertEqual(plan(preference, ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]).resolverOrder, .wiredFirst)
+            XCTAssertEqual(plan(preference, ["SWIFTLIGHT_ROUTE_POLICY": "ipv4-first"]).resolverOrder, .ipv4First)
+            XCTAssertEqual(plan(preference, ["SWIFTLIGHT_ROUTE_POLICY": "system-order"]).resolverOrder, .systemOrder)
+            XCTAssertEqual(plan(preference, ["SWIFTLIGHT_ROUTE_POLICY": "wired"]).resolverOrder, plan(preference).resolverOrder, "unknown values are ignored")
+            XCTAssertEqual(plan(preference, ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]).bindsWiredInterface, preference == .preferEthernet)
+            // Debug: the test endpoint wins over every preference and never binds.
+            let endpoint = plan(preference, ["SWIFTLIGHT_TEST_STREAM_HOST": " 192.0.2.1:48989 "])
+            XCTAssertEqual(endpoint.testEndpoint, "192.0.2.1:48989"); XCTAssertFalse(endpoint.bindsWiredInterface)
+            XCTAssertNil(plan(preference, ["SWIFTLIGHT_TEST_STREAM_HOST": "  "]).testEndpoint)
+            // Release: both overrides are ignored.
+            let release = plan(preference, ["SWIFTLIGHT_ROUTE_POLICY": "wired-first", "SWIFTLIGHT_TEST_STREAM_HOST": "192.0.2.1"], debug: false)
+            XCTAssertEqual(release, plan(preference))
+        }
         #if DEBUG
-        XCTAssertEqual(RouteSelectionPolicy.requested(environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]), .wiredFirst)
+        XCTAssertEqual(StreamRoutePlan(preference: .automatic, environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]).resolverOrder, .wiredFirst)
         #else
-        XCTAssertEqual(RouteSelectionPolicy.requested(environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]), .systemOrder)
+        XCTAssertEqual(StreamRoutePlan(preference: .automatic, environment: ["SWIFTLIGHT_ROUTE_POLICY": "wired-first"]).resolverOrder, .systemOrder)
         #endif
+    }
+
+    func testBoundInterfaceRejectsEmptyOversizedAndZeroIdentities() {
+        XCTAssertNotNil(BoundInterface(index: 1, name: "lo0"))
+        XCTAssertNil(BoundInterface(index: 0, name: "lo0"))
+        XCTAssertNil(BoundInterface(index: 1, name: ""))
+        XCTAssertNil(BoundInterface(index: 1, name: String(repeating: "e", count: 16)))
+        XCTAssertNotNil(BoundInterface(index: 1, name: String(repeating: "e", count: 15)))
+    }
+
+    // A real start bound to loopback: every common-c socket that the failing start creates
+    // is bound (the RTSP TCP connect to 127.0.0.1 is refused locally), the status survives,
+    // and the next unbound stream starts with no binding at all.
+    func testBoundStartBindsRealSocketsAndTheNextStreamIsUnbound() async throws {
+        let index = if_nametoindex("lo0")
+        try XCTSkipIf(index == 0, "no loopback interface")
+        let bound = try routeTransport("127.0.0.1", bound: XCTUnwrap(BoundInterface(index: index, name: "lo0")))
+        XCTAssertEqual(bound.boundInterfaceStatus.state, .notRequested, "nothing before the start")
+        do { try await bound.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed { }
+        let status = bound.boundInterfaceStatus
+        XCTAssertEqual(status.state, .active)
+        XCTAssertGreaterThan(status.tcpSockets + status.udpSockets, 0, "the start's own sockets were bound")
+        XCTAssertEqual(status.failures, 0); XCTAssertNil(status.firstFailure)
+        let route = try XCTUnwrap(bound.routeSelection)
+        XCTAssertEqual(route.boundInterface, status)
+        XCTAssertEqual(route.preparation?.endpoint, .boundWired)
+        let json = String(decoding: try JSONEncoder().encode(route), as: UTF8.self)
+        for forbidden in ["127.", "lo0", "\"index\"", "en0"] { XCTAssertFalse(json.contains(forbidden), forbidden) }
+        await bound.stop()
+
+        let next = try routeTransport("127.0.0.1", enabled: true)
+        do { try await next.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed { }
+        XCTAssertEqual(next.boundInterfaceStatus.state, .notRequested, "no binding inherited")
+    }
+
+    // An interface identity that no longer matches (same name, other index) refuses the
+    // start rather than connecting unbound.
+    func testStaleInterfaceIdentityRefusesTheStartInsteadOfFallingBackUnbound() async throws {
+        let index = if_nametoindex("lo0")
+        try XCTSkipIf(index == 0, "no loopback interface")
+        let stale = try routeTransport("127.0.0.1", bound: XCTUnwrap(BoundInterface(index: index + 977, name: "lo0")))
+        do { try await stale.start(); XCTFail("A stale interface started") } catch TransportError.connectionFailed(let code) {
+            XCTAssertEqual(code, -20005)
+            XCTAssertEqual(TransportError.connectionFailed(code).errorDescription, "The Ethernet connection changed before the stream could start. Try again.")
+        }
+        XCTAssertEqual(stale.boundInterfaceStatus.state, .refused)
+        XCTAssertEqual(stale.routeSelection?.status, .unavailable, "never entered common-c")
+        // The global gate was released: the next stream can start.
+        let next = try routeTransport("127.0.0.1", enabled: true)
+        do { try await next.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed(let code) {
+            XCTAssertNotEqual(code, -20001)
+        }
+    }
+
+    func testIPv4FirstStartRecordsItsPolicyOnTheRealResolutionPass() async throws {
+        let transport = try routeTransport("127.0.0.1", enabled: true, policy: .ipv4First)
+        do { try await transport.start(); XCTFail("Loopback without a host started") } catch TransportError.connectionFailed { }
+        let pass = try XCTUnwrap(transport.routeSelection?.passes.first)
+        XCTAssertEqual(pass.policy, .ipv4First)
+        XCTAssertNil(pass.candidates.first?.egress, "no interface classification for an address-family order")
+        XCTAssertNil(transport.routeSelection?.wiredFirstOutcome)
+    }
+
+    func testWiredProbeResultsMapWithoutInventingRoutes() throws {
+        var raw = SFWiredProbe()
+        raw.result = UInt8(SF_WIRED_PROBE_NO_INTERFACE); XCTAssertEqual(try WiredRouteProbe.interpret(raw), .noWiredInterface)
+        raw.result = UInt8(SF_WIRED_PROBE_UNREACHABLE); XCTAssertEqual(try WiredRouteProbe.interpret(raw), .unreachable)
+        raw.result = UInt8(SF_WIRED_PROBE_RESOLVE_FAILED); XCTAssertEqual(try WiredRouteProbe.interpret(raw), .unreachable)
+        raw.result = UInt8(SF_WIRED_PROBE_CANCELLED); XCTAssertThrowsError(try WiredRouteProbe.interpret(raw)) { XCTAssertTrue($0 is CancellationError) }
+        raw.result = UInt8(SF_WIRED_PROBE_INVALID); XCTAssertThrowsError(try WiredRouteProbe.interpret(raw))
+        raw.result = UInt8(SF_WIRED_PROBE_REACHABLE); XCTAssertEqual(try WiredRouteProbe.interpret(raw), .unreachable, "reachable with no usable route is not a route")
+        withUnsafeMutableBytes(of: &raw.routes_found.0.address) { $0.copyBytes(from: Array("fe80::1%en6".utf8)) }
+        withUnsafeMutableBytes(of: &raw.routes_found.0.interface_name) { $0.copyBytes(from: Array("en6".utf8)) }
+        raw.routes_found.0.interface_index = 12; raw.routes_found.0.family = 6; raw.routes = 1
+        XCTAssertEqual(try WiredRouteProbe.interpret(raw), .reachable([WiredRoute(address: "fe80::1%en6",
+            interface: BoundInterface(index: 12, name: "en6")!, isIPv6: true)]))
+        raw.routes_found.0.interface_index = 0
+        XCTAssertEqual(try WiredRouteProbe.interpret(raw), .unreachable, "an invalid interface identity is dropped")
+    }
+
+    func testWiredProbeIsBoundedAndCancellableOnThisMachine() async throws {
+        // Whatever this machine has, an unroutable documentation address never yields a route.
+        let clock = ContinuousClock(), start = clock.now
+        let result = try await WiredRouteProbe.run(host: "192.0.2.1", port: 47989, timeout: .milliseconds(300))
+        XCTAssertTrue(result == .noWiredInterface || result == .unreachable, "\(result)")
+        XCTAssertLessThan(clock.now - start, .seconds(3))
+        let task = Task { try await WiredRouteProbe.run(host: "192.0.2.1", port: 47989, timeout: .seconds(20)) }
+        task.cancel()
+        do { _ = try await task.value; XCTFail("A cancelled probe returned") } catch is CancellationError { }
+        do { _ = try await WiredRouteProbe.run(host: "", port: 47989); XCTFail("Empty host") } catch TransportError.invalidConfiguration { }
     }
 
     // A real start under wiredFirst: the production classifier evaluates the loopback

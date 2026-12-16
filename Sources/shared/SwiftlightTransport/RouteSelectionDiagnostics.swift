@@ -132,6 +132,10 @@ public struct RouteSelectionDiagnostics: Encodable, Equatable, Sendable {
     public var videoReceiveBuffer: ReceiveBuffer? = nil
     /// Present only when a pass used the `wiredFirst` policy.
     public var wiredFirstOutcome: WiredFirstOutcome? = nil
+    /// The stream's interface binding (Prefer Ethernet); `notRequested` otherwise.
+    public var boundInterface: BoundInterfaceStatus? = nil
+    /// How the start's endpoint was chosen, set by the app from its route preparation.
+    public var preparation: RoutePreparation? = nil
     public let caveat = "Classes only. Recorded at common-c's own resolution and TCP-test points for this attempt. Interface classes come only from the scope the resolver reported for IPv6 candidates. Candidates are listed in the system resolver's order; testedOrder gives the order they were tested in. Egress is evaluated only under a route policy, from the scope or the source address the system route picks (a UDP connect that sends nothing). No host traffic is added."
 
     static let unavailable = RouteSelectionDiagnostics(status: .unavailable, inputKind: nil, stage: nil,
@@ -176,7 +180,7 @@ public struct RouteSelectionDiagnostics: Encodable, Equatable, Sendable {
                     result: Self.passResult(pass.result), candidateTotal: Int(pass.candidate_total), candidates: candidates,
                     candidatesTruncated: Int(pass.candidate_total) > candidates.count,
                     selectedPosition: pass.selected_position == 0 ? nil : Int(pass.selected_position),
-                    policy: pass.policy == UInt8(SF_ROUTE_POLICY_WIRED_FIRST) ? .wiredFirst : .systemOrder)
+                    policy: RouteSelectionPolicy(native: pass.policy))
             }
         }
         self.init(status: .collected, inputKind: Self.input(raw.input_kind), stage: Self.stage(raw.stage),
@@ -278,4 +282,79 @@ public struct RouteSelectionDiagnostics: Encodable, Equatable, Sendable {
 
 private extension Array {
     subscript(safe index: UInt8) -> Element? { Int(index) < count ? self[Int(index)] : nil }
+}
+
+/// The interface binding of one stream's connection (`sf_stream_bound_interface_status`).
+/// Counts are sockets actually bound; no interface name, index or address is carried.
+public struct BoundInterfaceStatus: Encodable, Equatable, Sendable {
+    public enum State: String, Encodable, Sendable {
+        case notRequested
+        /// Set for the start; sockets that could not be bound failed instead of using another route.
+        case active
+        /// The interface no longer had the probed name and index, so the stream did not start.
+        case refused
+        case unknown
+    }
+    public enum Failure: String, Encodable, Sendable { case interfaceGone, interfaceChanged, option, unsupported, unknown }
+    public let state: State
+    public let tcpSockets: Int
+    public let udpSockets: Int
+    public let enetSockets: Int
+    public let failures: Int
+    public let firstFailure: Failure?
+
+    init(_ raw: SFBoundInterfaceStatus) {
+        state = switch raw.state {
+        case UInt8(SF_BOUND_NOT_REQUESTED): .notRequested
+        case UInt8(SF_BOUND_ACTIVE): .active
+        case UInt8(SF_BOUND_REFUSED): .refused
+        default: .unknown
+        }
+        tcpSockets = Int(raw.tcp_sockets); udpSockets = Int(raw.udp_sockets)
+        enetSockets = Int(raw.enet_sockets); failures = Int(raw.failures)
+        firstFailure = switch raw.first_failure {
+        case UInt8(SF_BOUND_FAILURE_NONE): nil
+        case UInt8(SF_BOUND_FAILURE_INTERFACE_GONE): .interfaceGone
+        case UInt8(SF_BOUND_FAILURE_INTERFACE_CHANGED): .interfaceChanged
+        case UInt8(SF_BOUND_FAILURE_OPTION): .option
+        case UInt8(SF_BOUND_FAILURE_UNSUPPORTED): .unsupported
+        default: .unknown
+        }
+    }
+}
+
+/// How the app chose this start's endpoint before the transport resolved it. Classes only.
+public struct RoutePreparation: Encodable, Equatable, Sendable {
+    public enum Preference: String, Encodable, Sendable { case automatic, preferEthernet, preferIPv4 }
+    public enum Endpoint: String, Encodable, Sendable {
+        /// The saved address, resolved by the transport in `resolverOrder`.
+        case saved
+        /// A wired route authenticated with the saved host's pin and ID; sockets bound to it.
+        case boundWired
+        /// Debug `SWIFTLIGHT_TEST_STREAM_HOST`.
+        case testOverride
+    }
+    public enum WiredOutcome: String, Encodable, Sendable {
+        /// A reachable wired route authenticated as the saved host.
+        case bound
+        /// No up, running wired interface: the ordinary route was used.
+        case noWiredInterface
+        /// Wired present, but no bound connect reached the host: the ordinary route was used.
+        case unreachable
+        /// Wired routes connected, but none authenticated as the saved host: the ordinary route was used.
+        case notAuthenticated
+    }
+    public let preference: Preference
+    public let endpoint: Endpoint
+    public let resolverOrder: RouteSelectionPolicy
+    /// Present only for Prefer Ethernet.
+    public let wiredOutcome: WiredOutcome?
+    /// Wired routes that connected, and how many were tried for authentication.
+    public let wiredRoutesReachable: Int?
+    public let wiredRoutesTried: Int?
+    public init(preference: Preference, endpoint: Endpoint, resolverOrder: RouteSelectionPolicy,
+                wiredOutcome: WiredOutcome? = nil, wiredRoutesReachable: Int? = nil, wiredRoutesTried: Int? = nil) {
+        self.preference = preference; self.endpoint = endpoint; self.resolverOrder = resolverOrder
+        self.wiredOutcome = wiredOutcome; self.wiredRoutesReachable = wiredRoutesReachable; self.wiredRoutesTried = wiredRoutesTried
+    }
 }

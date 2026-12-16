@@ -16,6 +16,10 @@
 #include <unistd.h>
 #include <time.h>
 #include <dispatch/dispatch.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <math.h>
 extern uint64_t PltGetMicroseconds(void);
 extern _Atomic bool ConnectionInterrupted;
@@ -84,6 +88,7 @@ struct SFStream {
     int route_state; // SF_ROUTE_STATE_*
     uint8_t route_wired; // SF_ROUTE_WIRED_*, written and read only on the start thread
     SFRouteDiagnostics route;
+    SFBoundInterfaceStatus bound; // guarded by route_mutex
 };
 // common-c is process-global. Event dispatch and retirement use this gate, so an event
 // already in progress completes before its Swift callback context can be released.
@@ -104,6 +109,12 @@ static _Thread_local SFStream *route_starting_stream;
 _Static_assert(SF_RECEIVE_BUFFER_QUERY_FAILED == LI_RECEIVE_BUFFER_QUERY_FAILED, "receive buffer states must match common-c");
 _Static_assert(SF_ROUTE_POLICY_WIRED_FIRST == LI_ROUTE_POLICY_WIRED_FIRST && SF_ROUTE_EGRESS_UNKNOWN == LI_ROUTE_EGRESS_UNKNOWN,
                "route policy values must match common-c");
+_Static_assert(SF_ROUTE_POLICY_IPV4_FIRST == LI_ROUTE_POLICY_IPV4_FIRST, "route policy values must match common-c");
+_Static_assert(SF_INTERFACE_NAME_SIZE == IF_NAMESIZE, "interface names must fit IF_NAMESIZE");
+_Static_assert(SF_BOUND_FAILURE_INTERFACE_GONE == LI_BOUND_FAILURE_INTERFACE_GONE &&
+               SF_BOUND_FAILURE_INTERFACE_CHANGED == LI_BOUND_FAILURE_INTERFACE_CHANGED &&
+               SF_BOUND_FAILURE_OPTION == LI_BOUND_FAILURE_OPTION &&
+               SF_BOUND_FAILURE_UNSUPPORTED == LI_BOUND_FAILURE_UNSUPPORTED, "binding failures must match common-c");
 #ifdef LC_ROUTE_DIAGNOSTICS_SELF_TEST
 static uint8_t (*route_self_test_classifier)(uint32_t index);
 void sf_route_self_test_set_interface_classifier(uint8_t (*classify)(uint32_t index)) { route_self_test_classifier = classify; }
@@ -178,6 +189,138 @@ static uint8_t route_wired_interface(void) {
     freeifaddrs(interfaces);
     return state;
 }
+// --- Wired reachability probe (see StreamBridge.h) ---
+struct SFProbeCancel { _Atomic bool signalled; };
+SFProbeCancel *sf_probe_cancel_create(void) { return calloc(1, sizeof(SFProbeCancel)); }
+void sf_probe_cancel_signal(SFProbeCancel *cancel) { if (cancel) atomic_store_explicit(&cancel->signalled, true, memory_order_release); }
+void sf_probe_cancel_destroy(SFProbeCancel *cancel) { free(cancel); }
+static bool probe_cancelled(SFProbeCancel *cancel) {
+    return cancel && atomic_load_explicit(&cancel->signalled, memory_order_acquire);
+}
+enum { PROBE_INTERFACES = 8, PROBE_ADDRESSES = 8, PROBE_ATTEMPTS = 16 };
+typedef struct { uint32_t index; char name[IF_NAMESIZE]; bool ipv4, ipv6; } ProbeInterface;
+// Up, running interfaces classified wired, with the address families each holds.
+static unsigned probe_wired_interfaces(ProbeInterface *out, unsigned *found) {
+    struct ifaddrs *interfaces; unsigned count = 0; *found = 0;
+    if (getifaddrs(&interfaces) != 0) return 0;
+    for (struct ifaddrs *i = interfaces; i; i = i->ifa_next) {
+        if (!i->ifa_addr || (i->ifa_addr->sa_family != AF_INET && i->ifa_addr->sa_family != AF_INET6)) continue;
+        if ((i->ifa_flags & (IFF_UP | IFF_RUNNING)) != (IFF_UP | IFF_RUNNING)) continue;
+        uint32_t index = if_nametoindex(i->ifa_name);
+        if (!index || route_interface_class(index) != SF_ROUTE_INTERFACE_WIRED) continue;
+        unsigned slot = 0;
+        while (slot < count && out[slot].index != index) slot++;
+        if (slot == count) {
+            if (*found < UINT8_MAX) ++*found;
+            if (count == PROBE_INTERFACES) continue;
+            memset(&out[slot], 0, sizeof(out[slot])); out[slot].index = index;
+            strlcpy(out[slot].name, i->ifa_name, sizeof(out[slot].name)); count++;
+        }
+        if (i->ifa_addr->sa_family == AF_INET) out[slot].ipv4 = true; else out[slot].ipv6 = true;
+    }
+    freeifaddrs(interfaces);
+    return count;
+}
+typedef struct { int fd; unsigned address, interface; bool done, connected; } ProbeAttempt;
+static int probe_connect(const struct addrinfo *a, uint16_t port, uint32_t index, bool *done, bool *connected) {
+    *done = false; *connected = false;
+    int fd = socket(a->ai_family, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) return -1;
+    int on = 1; setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+    int option = (int)index;
+    int bound = a->ai_family == AF_INET6 ? setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &option, sizeof(option))
+                                         : setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &option, sizeof(option));
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (bound != 0 || flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) { close(fd); return -1; }
+    struct sockaddr_storage target; memset(&target, 0, sizeof(target));
+    memcpy(&target, a->ai_addr, a->ai_addrlen);
+    if (a->ai_family == AF_INET6) ((struct sockaddr_in6 *)&target)->sin6_port = htons(port);
+    else ((struct sockaddr_in *)&target)->sin_port = htons(port);
+    if (connect(fd, (struct sockaddr *)&target, a->ai_addrlen) == 0) { *done = true; *connected = true; }
+    else if (errno != EINPROGRESS) *done = true;
+    return fd;
+}
+void sf_wired_route_probe(const char *host, uint16_t port, int timeout_ms, SFProbeCancel *cancel, SFWiredProbe *result) {
+    if (!result) return;
+    memset(result, 0, sizeof(*result));
+    result->result = SF_WIRED_PROBE_INVALID;
+    if (!host || !host[0] || !port || timeout_ms <= 0) return;
+    ProbeInterface interfaces[PROBE_INTERFACES]; unsigned found;
+    unsigned interface_count = probe_wired_interfaces(interfaces, &found);
+    result->wired_interfaces = (uint8_t)found;
+    if (!interface_count) { result->result = SF_WIRED_PROBE_NO_INTERFACE; return; }
+    if (probe_cancelled(cancel)) { result->result = SF_WIRED_PROBE_CANCELLED; return; }
+    struct addrinfo hints, *list = NULL; memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM; hints.ai_protocol = IPPROTO_TCP;
+    if (getaddrinfo(host, NULL, &hints, &list) != 0 || !list) {
+        if (list) freeaddrinfo(list);
+        result->result = probe_cancelled(cancel) ? SF_WIRED_PROBE_CANCELLED : SF_WIRED_PROBE_RESOLVE_FAILED; return;
+    }
+    const struct addrinfo *addresses[PROBE_ADDRESSES]; unsigned address_count = 0;
+    for (const struct addrinfo *a = list; a && address_count < PROBE_ADDRESSES; a = a->ai_next) {
+        if (a->ai_family != AF_INET && a->ai_family != AF_INET6) continue;
+        bool duplicate = false;
+        for (unsigned i = 0; i < address_count && !duplicate; i++)
+            duplicate = addresses[i]->ai_addrlen == a->ai_addrlen && !memcmp(addresses[i]->ai_addr, a->ai_addr, a->ai_addrlen);
+        if (!duplicate) addresses[address_count++] = a;
+    }
+    ProbeAttempt attempts[PROBE_ATTEMPTS]; unsigned attempt_count = 0;
+    for (unsigned a = 0; a < address_count; a++) {
+        const struct addrinfo *address = addresses[a];
+        uint32_t scope = address->ai_family == AF_INET6 ? ((const struct sockaddr_in6 *)address->ai_addr)->sin6_scope_id : 0;
+        for (unsigned i = 0; i < interface_count && attempt_count < PROBE_ATTEMPTS; i++) {
+            if (scope ? interfaces[i].index != scope
+                      : address->ai_family == AF_INET ? !interfaces[i].ipv4 : !interfaces[i].ipv6) continue;
+            ProbeAttempt *attempt = &attempts[attempt_count];
+            attempt->address = a; attempt->interface = i;
+            attempt->fd = probe_connect(address, port, interfaces[i].index, &attempt->done, &attempt->connected);
+            if (attempt->fd < 0) continue;
+            attempt_count++;
+        }
+    }
+    result->attempts = (uint8_t)attempt_count;
+    uint64_t deadline = PltGetMicroseconds() + (uint64_t)timeout_ms * 1000;
+    bool cancelled = false;
+    for (;;) {
+        struct pollfd fds[PROBE_ATTEMPTS]; unsigned waiting[PROBE_ATTEMPTS], pending = 0;
+        for (unsigned i = 0; i < attempt_count; i++) if (!attempts[i].done) {
+            fds[pending] = (struct pollfd){ .fd = attempts[i].fd, .events = POLLOUT }; waiting[pending++] = i;
+        }
+        if (!pending) break;
+        if (probe_cancelled(cancel)) { cancelled = true; break; }
+        uint64_t now = PltGetMicroseconds();
+        if (now >= deadline) break;
+        uint64_t remaining_ms = (deadline - now + 999) / 1000;
+        int slice = remaining_ms < 50 ? (int)remaining_ms : 50; // re-check cancellation
+        if (poll(fds, pending, slice) < 0 && errno != EINTR) break;
+        for (unsigned p = 0; p < pending; p++) {
+            if (!fds[p].revents) continue;
+            ProbeAttempt *attempt = &attempts[waiting[p]];
+            int error = 0; socklen_t length = sizeof(error);
+            attempt->done = true;
+            attempt->connected = getsockopt(attempt->fd, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+        }
+    }
+    // Attempt order is resolver order, then interface order: keep the first route per address.
+    for (unsigned i = 0; i < attempt_count; i++) {
+        ProbeAttempt *attempt = &attempts[i];
+        close(attempt->fd);
+        if (cancelled || !attempt->connected || result->routes == SF_WIRED_ROUTE_MAX) continue;
+        bool listed = false;
+        for (unsigned j = 0; j < i && !listed; j++) listed = attempts[j].connected && attempts[j].address == attempt->address;
+        if (listed) continue;
+        const struct addrinfo *address = addresses[attempt->address];
+        SFWiredRoute *route = &result->routes_found[result->routes];
+        if (getnameinfo(address->ai_addr, address->ai_addrlen, route->address, sizeof(route->address),
+                        NULL, 0, NI_NUMERICHOST) != 0) continue;
+        strlcpy(route->interface_name, interfaces[attempt->interface].name, sizeof(route->interface_name));
+        route->interface_index = interfaces[attempt->interface].index;
+        route->family = address->ai_family == AF_INET6 ? 6 : 4;
+        result->routes++;
+    }
+    freeaddrinfo(list);
+    result->result = cancelled ? SF_WIRED_PROBE_CANCELLED : result->routes ? SF_WIRED_PROBE_REACHABLE : SF_WIRED_PROBE_UNREACHABLE;
+}
 // Runs on the start thread: during a listener callback or after common-c returns.
 // The scope index is classified here and never leaves this function.
 static void route_capture(SFStream *s) {
@@ -207,6 +350,20 @@ static void route_set_state(SFStream *s, int from, int to) {
     pthread_mutex_lock(&s->route_mutex);
     if (s->route_state == from) s->route_state = to;
     pthread_mutex_unlock(&s->route_mutex);
+}
+// Copies common-c's binding status for this stream. Call only while this stream owns
+// the binding: after its start returns, or after its LiStopConnection returns.
+static void bound_capture(SFStream *s, uint8_t state) {
+    SFBoundInterfaceStatus out; memset(&out, 0, sizeof(out)); out.state = state;
+    if (state == SF_BOUND_ACTIVE) {
+        LI_BOUND_INTERFACE_STATUS raw; LiGetBoundInterfaceStatus(&raw);
+        out.tcp_sockets = raw.tcpSockets; out.udp_sockets = raw.udpSockets; out.enet_sockets = raw.enetSockets;
+        out.failures = raw.failures; out.first_failure = raw.firstFailure <= SF_BOUND_FAILURE_UNSUPPORTED ? raw.firstFailure : SF_BOUND_FAILURE_OPTION;
+    }
+    pthread_mutex_lock(&s->route_mutex); s->bound = out; pthread_mutex_unlock(&s->route_mutex);
+}
+void sf_stream_bound_interface_status(SFStream *s, SFBoundInterfaceStatus *status) {
+    pthread_mutex_lock(&s->route_mutex); *status = s->bound; pthread_mutex_unlock(&s->route_mutex);
 }
 int sf_stream_route_diagnostics(SFStream *s, SFRouteDiagnostics *d) {
     memset(d, 0, sizeof(*d));
@@ -484,7 +641,10 @@ SFStream *sf_stream_create(const SFStreamConfiguration *c, SFStreamCallbacks cal
     if (!c || !c->address || !c->app_version || !c->video_formats || (c->video_formats & ~allowed) ||
         c->width < 16 || c->width > 16384 || c->height < 16 || c->height > 16384 ||
         c->fps < 1 || c->fps > 1000 || c->bitrate_kbps < 500 || c->bitrate_kbps > maximum_bitrate ||
-        !sf_stream_audio_configuration(c->audio_channels) || (c->spatial_audio && c->audio_channels == 2)) return NULL;
+        !sf_stream_audio_configuration(c->audio_channels) || (c->spatial_audio && c->audio_channels == 2) ||
+        c->route_policy > SF_ROUTE_POLICY_IPV4_FIRST ||
+        (c->bound_interface_index && (!c->bound_interface_name[0] ||
+            strnlen(c->bound_interface_name, SF_INTERFACE_NAME_SIZE) == SF_INTERFACE_NAME_SIZE))) return NULL;
     SFStream *s = calloc(1, sizeof(*s));
     if (!s) return NULL;
     pthread_mutex_init(&s->api_mutex, NULL);
@@ -510,6 +670,17 @@ int sf_stream_start(SFStream *s) {
     if (atomic_load(&s->cancelled)) { atomic_store_explicit(&s->state, STOPPED, memory_order_release); pthread_mutex_unlock(&active_mutex); return -20002; }
     active_stream = s; atomic_store_explicit(&s->state, STARTING, memory_order_release);
     pthread_mutex_unlock(&active_mutex);
+    // The binding belongs to this start from here until its connection can no longer
+    // create or use a socket: cleared after a failed start returns, or in sf_stream_stop
+    // after LiStopConnection joins every worker. No other stream can start meanwhile.
+    bool bound = s->configuration.bound_interface_index != 0;
+    if (bound && LiSetBoundInterface(s->configuration.bound_interface_index, s->configuration.bound_interface_name) != 0) {
+        // The interface no longer has this name and index: never fall back to an unbound start.
+        bound_capture(s, SF_BOUND_REFUSED);
+        atomic_store_explicit(&s->state, STOPPED, memory_order_release);
+        pthread_mutex_lock(&active_mutex); active_stream = NULL; pthread_mutex_unlock(&active_mutex);
+        return -20005;
+    }
     SERVER_INFORMATION server; LiInitializeServerInformation(&server);
     server.address = s->configuration.address; server.serverInfoAppVersion = s->configuration.app_version;
     server.serverInfoGfeVersion = s->configuration.gfe_version; server.rtspSessionUrl = s->configuration.rtsp_url;
@@ -546,7 +717,8 @@ int sf_stream_start(SFStream *s) {
     // Experimental route policy for this start's resolution only; common-c calls the
     // classifier synchronously on this thread and forgets it when resolution ends.
     bool wired_first = s->configuration.route_policy == SF_ROUTE_POLICY_WIRED_FIRST;
-    LiSetRoutePolicy(wired_first ? LI_ROUTE_POLICY_WIRED_FIRST : LI_ROUTE_POLICY_SYSTEM_ORDER,
+    LiSetRoutePolicy(wired_first ? LI_ROUTE_POLICY_WIRED_FIRST
+        : s->configuration.route_policy == SF_ROUTE_POLICY_IPV4_FIRST ? LI_ROUTE_POLICY_IPV4_FIRST : LI_ROUTE_POLICY_SYSTEM_ORDER,
         wired_first ? route_egress_class : NULL, NULL);
     s->route_wired = s->configuration.route_diagnostics ? route_wired_interface() : SF_ROUTE_WIRED_NOT_EVALUATED;
     // Readers during the start see IN_PROGRESS, not "no start", until a capture point.
@@ -560,6 +732,11 @@ int sf_stream_start(SFStream *s) {
     route_starting_stream = NULL;
     LiSetRouteDiagnosticsEnabled(false);
     LiSetRoutePolicy(LI_ROUTE_POLICY_SYSTEM_ORDER, NULL, NULL);
+    if (bound) {
+        bound_capture(s, SF_BOUND_ACTIVE);
+        // A failed start already stopped its connection inside common-c.
+        if (result) LiClearBoundInterface();
+    }
     pthread_mutex_lock(&s->api_mutex);
     atomic_store_explicit(&s->state, result == 0 ? STREAMING : STOPPED, memory_order_release);
     pthread_mutex_unlock(&s->api_mutex);
@@ -620,6 +797,11 @@ void sf_stream_stop(SFStream *s) {
     release_inputs_locked(s, true); atomic_store_explicit(&s->state, STOPPING, memory_order_release);
     pthread_mutex_unlock(&s->api_mutex);
     LiStopConnection(); // Serialized after start, never concurrently, joins pull worker before destroying queues.
+    if (s->configuration.bound_interface_index) {
+        // Every worker that could create or use a bound socket has been joined.
+        bound_capture(s, SF_BOUND_ACTIVE);
+        LiClearBoundInterface();
+    }
     pthread_mutex_lock(&active_mutex); if (active_stream == s) active_stream = NULL; pthread_mutex_unlock(&active_mutex);
     // The connection is gone: an owed gyro zero has no host left to reach.
     pthread_mutex_lock(&s->api_mutex); s->gyro_mask = 0; atomic_store_explicit(&s->state, STOPPED, memory_order_release); pthread_mutex_unlock(&s->api_mutex);

@@ -28,6 +28,11 @@ private struct MobileStreamControls: View {
                     Text("Swipe one finger from the left edge to the middle of the screen to disconnect.")
                     Text("Swipe inward from the right edge of the video to show or hide the system keyboard.")
                 }
+                if let notice = session.networkNotice {
+                    Section("Network") {
+                        Text(notice).accessibilityIdentifier("networkNotice")
+                    }
+                }
                 Section {
                     if let issue = session.keyboardInputIssue {
                         Text(issue).accessibilityIdentifier("keyboardInputIssue")
@@ -200,7 +205,7 @@ private struct MobileConnectionFeedback: View {
             Button("Cancel") {
                 Task {
                     guard session.presentationGeneration == generation else { return }
-                    await session.disconnect()
+                    await session.cancelConnecting()
                 }
             }.buttonStyle(.borderedProminent)
         }.foregroundStyle(.white)

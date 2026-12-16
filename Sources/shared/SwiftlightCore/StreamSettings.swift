@@ -62,6 +62,28 @@ public enum AudioOutputMode: String, Codable, CaseIterable, Sendable {
         }
     }
 }
+/// How a stream chooses its network path to the computer. Applies to the next stream.
+public enum NetworkPreference: String, Codable, CaseIterable, Sendable {
+    /// The system's normal route and address order, with no adapter or family preference.
+    case automatic
+    /// A reachable wired interface, IPv4 or IPv6; the stream's sockets are bound to it.
+    case preferEthernet
+    /// IPv4 addresses are tried before IPv6; IPv6 remains a fallback.
+    case preferIPv4
+    public var label: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .preferEthernet: "Prefer Ethernet"
+        case .preferIPv4: "Prefer IPv4"
+        }
+    }
+    /// A missing or unrecognized saved value means `automatic`, without failing the
+    /// rest of the saved settings.
+    public init(from decoder: any Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(String.self)
+        self = raw.flatMap(Self.init(rawValue:)) ?? .automatic
+    }
+}
 public struct PixelSize: Codable, Equatable, Sendable {
     public var width: Int
     public var height: Int
@@ -96,6 +118,7 @@ public struct StreamSettings: Codable, Equatable, Sendable {
     public var audioChannels: AudioChannelConfiguration = .stereo
     public var audioOutput: AudioOutputMode = .direct
     public var playAudioOnHost = false
+    public var networkPreference: NetworkPreference = .automatic
     /// Stereo may already contain a host-rendered binaural mix. Do not apply a
     /// second spatial effect, including when decoding an inconsistent saved value.
     public var effectiveAudioOutput: AudioOutputMode { audioChannels == .stereo ? .direct : audioOutput }
@@ -104,7 +127,7 @@ public struct StreamSettings: Codable, Equatable, Sendable {
         case resolution, customSize, framesPerSecond, bitrateMbps, automaticBitrate
         case codec, hdr, hdrPresentationMode, chromaSampling, scaling, pointerMode, mobileTouchMode, launchInFullScreen, macControllerProfile
         case videoPacing, displaySyncEnabled, maximumDrawableCount
-        case audioChannels, audioOutput, playAudioOnHost
+        case audioChannels, audioOutput, playAudioOnHost, networkPreference
     }
     public init(from decoder: any Decoder) throws {
         self.init()
@@ -132,6 +155,8 @@ public struct StreamSettings: Codable, Equatable, Sendable {
         audioChannels = try values.decodeIfPresent(AudioChannelConfiguration.self, forKey: .audioChannels) ?? audioChannels
         audioOutput = try values.decodeIfPresent(AudioOutputMode.self, forKey: .audioOutput) ?? audioOutput
         playAudioOnHost = try values.decodeIfPresent(Bool.self, forKey: .playAudioOnHost) ?? playAudioOnHost
+        // Settings saved before this key, or by a newer build, use Automatic.
+        networkPreference = (try? values.decodeIfPresent(NetworkPreference.self, forKey: .networkPreference)) ?? .automatic
     }
     public func resolvedSize(display: DisplayGeometry) -> PixelSize {
         switch resolution {

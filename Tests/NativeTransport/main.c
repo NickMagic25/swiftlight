@@ -366,6 +366,200 @@ static void validate_video_receive_buffer(void) {
     CHECK(!collected && bound == 0 && b.state == LI_RECEIVE_BUFFER_NOT_REACHED && b.requested == 0);
     (void)ipv4_granted;
 }
+// IPv4 first: the IPv4 group is tested before the rest, each in resolver order, with
+// IPv6 as the fallback and no interface classification.
+static void validate_route_ipv4_first(void) {
+    bool available;
+    const FakeCandidate mixed[] = { { "::1", NULL, FAKE_ACCEPT }, { "fe80::a", "#32002", FAKE_ACCEPT },
+        { "127.0.0.1", NULL, FAKE_ACCEPT } };
+    route_test_policy = SF_ROUTE_POLICY_IPV4_FIRST;
+    SFRouteDiagnostics d = run_route_start("ipv4-sentinel.local", NULL, true, mixed, 3, 0, &available, false);
+    CHECK(available && fake_port_count == 1 && fake_connect_order[0] == 2);
+    CHECK(d.passes[0].policy == SF_ROUTE_POLICY_IPV4_FIRST && d.passes[0].selected_position == 3);
+    for (int i = 0; i < 3; ++i) CHECK(d.passes[0].candidates[i].egress == SF_ROUTE_EGRESS_NOT_EVALUATED);
+    CHECK(d.selected.kind == LI_ROUTE_KIND_IPV4_LOOPBACK && d.selected.test_order == 1);
+    // IPv4 refused: IPv6 stays the fallback, in resolver order.
+    const FakeCandidate v4_down[] = { { "::1", NULL, FAKE_ACCEPT }, { "fe80::a", "#32002", FAKE_ACCEPT },
+        { "127.0.0.1", NULL, FAKE_REFUSE } };
+    d = run_route_start("ipv4-sentinel.local", NULL, true, v4_down, 3, 0, &available, false);
+    CHECK(available && fake_port_count == 2 && fake_connect_order[0] == 2 && fake_connect_order[1] == 0);
+    CHECK(d.passes[0].candidates[2].outcome == LI_ROUTE_OUTCOME_REJECTED && d.passes[0].candidates[0].test_order == 2);
+    CHECK(d.selected.kind == LI_ROUTE_KIND_IPV6_LOOPBACK);
+    // No IPv4 candidate: resolver order.
+    const FakeCandidate v6_only[] = { { "::1", NULL, FAKE_ACCEPT }, { "fe80::a", "#32002", FAKE_ACCEPT } };
+    d = run_route_start("ipv4-sentinel.local", NULL, true, v6_only, 2, 0, &available, false);
+    CHECK(available && fake_connect_order[0] == 0 && d.passes[0].selected_position == 1);
+    // Applies without diagnostics too, and only to that start.
+    d = run_route_start("ipv4-sentinel.local", NULL, false, mixed, 3, 0, &available, false);
+    CHECK(!available && fake_connect_order[0] == 2);
+    route_test_policy = SF_ROUTE_POLICY_SYSTEM_ORDER;
+    d = run_route_start("ipv4-sentinel.local", NULL, true, mixed, 3, 0, &available, false);
+    CHECK(available && fake_connect_order[0] == 0 && d.passes[0].policy == SF_ROUTE_POLICY_SYSTEM_ORDER);
+}
+
+// Interface binding with real sockets on loopback: common-c's TCP, UDP and ENet sockets
+// carry IP_BOUND_IF/IPV6_BOUND_IF, a changed or vanished interface refuses the socket,
+// and clearing leaves later sockets unbound.
+static unsigned bound_name_index;
+static unsigned bound_name_to_index(const char *name) { (void)name; return bound_name_index; }
+static int socket_bound_index(int s, int family) {
+    int value = -1; socklen_t length = sizeof(value);
+    CHECK(getsockopt(s, family == AF_INET6 ? IPPROTO_IPV6 : IPPROTO_IP, family == AF_INET6 ? IPV6_BOUND_IF : IP_BOUND_IF, &value, &length) == 0);
+    return value;
+}
+static int listen_loopback(int family, const char *literal, unsigned scope, unsigned short *port) {
+    int s = socket(family, SOCK_STREAM, IPPROTO_TCP); CHECK(s >= 0);
+    struct sockaddr_storage address; memset(&address, 0, sizeof(address)); socklen_t length;
+    if (family == AF_INET) {
+        struct sockaddr_in *v4 = (struct sockaddr_in *)&address; v4->sin_family = AF_INET; v4->sin_len = sizeof(*v4);
+        CHECK(inet_pton(AF_INET, literal, &v4->sin_addr) == 1); length = sizeof(*v4);
+    } else {
+        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&address; v6->sin6_family = AF_INET6; v6->sin6_len = sizeof(*v6);
+        CHECK(inet_pton(AF_INET6, literal, &v6->sin6_addr) == 1); v6->sin6_scope_id = scope; length = sizeof(*v6);
+    }
+    CHECK(bind(s, (struct sockaddr *)&address, length) == 0 && listen(s, 8) == 0);
+    CHECK(getsockname(s, (struct sockaddr *)&address, &length) == 0);
+    *port = ntohs(family == AF_INET ? ((struct sockaddr_in *)&address)->sin_port : ((struct sockaddr_in6 *)&address)->sin6_port);
+    return s;
+}
+static void validate_bound_interface(unsigned loopback) {
+    LI_BOUND_INTERFACE_STATUS status;
+    CHECK(LiSetBoundInterface(0, "lo0") == -1 && LiSetBoundInterface(loopback, "") == -1);
+    CHECK(LiSetBoundInterface(loopback + 977, "lo0") == -1); // the name has another index
+    LiGetBoundInterfaceStatus(&status); CHECK(status.index == 0);
+    CHECK(LiSetBoundInterface(loopback, "lo0") == 0);
+    const int families[] = { AF_INET, AF_INET6 };
+    for (int f = 0; f < 2; ++f) {
+        SOCKET tcp = createSocket(families[f], SOCK_STREAM, IPPROTO_TCP, false);
+        SOCKET udp = createSocket(families[f], SOCK_DGRAM, IPPROTO_UDP, false);
+        CHECK(tcp != INVALID_SOCKET && udp != INVALID_SOCKET);
+        CHECK(socket_bound_index(tcp, families[f]) == (int)loopback && socket_bound_index(udp, families[f]) == (int)loopback);
+        closeSocket(tcp); closeSocket(udp);
+        unsigned enet = 0; CHECK(LiBoundSelfTestCreateEnetHost(families[f], &enet) == 0 && enet == loopback);
+    }
+    // A real bound TCP connect over loopback reaches a listener.
+    unsigned short port; int listener = listen_loopback(AF_INET, "127.0.0.1", 0, &port);
+    struct sockaddr_storage target; memset(&target, 0, sizeof(target));
+    struct sockaddr_in *v4 = (struct sockaddr_in *)&target; v4->sin_family = AF_INET; v4->sin_len = sizeof(*v4);
+    inet_pton(AF_INET, "127.0.0.1", &v4->sin_addr);
+    SOCKET connected = connectTcpSocket(&target, sizeof(*v4), port, 2);
+    CHECK(connected != INVALID_SOCKET && socket_bound_index(connected, AF_INET) == (int)loopback);
+    int accepted = accept(listener, NULL, NULL); CHECK(accepted >= 0); close(accepted);
+    closeSocket(connected); close(listener);
+    LiGetBoundInterfaceStatus(&status);
+    CHECK(status.index == loopback && status.tcpSockets == 3 && status.udpSockets == 2 && status.enetSockets == 2);
+    CHECK(status.failures == 0 && status.firstFailure == LI_BOUND_FAILURE_NONE);
+    // The name now maps to another index, then to none: each socket is refused, never unbound.
+    LiBoundSelfTestSetNameToIndex(bound_name_to_index);
+    bound_name_index = loopback + 977;
+    CHECK(createSocket(AF_INET, SOCK_DGRAM, IPPROTO_UDP, false) == INVALID_SOCKET);
+    unsigned enet = 99; CHECK(LiBoundSelfTestCreateEnetHost(AF_INET6, &enet) == -1);
+    bound_name_index = 0;
+    CHECK(createSocket(AF_INET6, SOCK_STREAM, IPPROTO_TCP, false) == INVALID_SOCKET);
+    LiGetBoundInterfaceStatus(&status);
+    CHECK(status.failures == 3 && status.firstFailure == LI_BOUND_FAILURE_INTERFACE_CHANGED);
+    LiBoundSelfTestSetNameToIndex(NULL);
+    LiClearBoundInterface();
+    LiGetBoundInterfaceStatus(&status); CHECK(status.index == 0 && status.tcpSockets == 0 && status.failures == 0);
+    SOCKET plain = createSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP, false);
+    CHECK(plain != INVALID_SOCKET && socket_bound_index(plain, AF_INET) == 0); closeSocket(plain);
+    unsigned none = 99; CHECK(LiBoundSelfTestCreateEnetHost(AF_INET, &none) == 0 && none == 0);
+}
+
+// A stream's binding through the bridge: active for its start, released after a failed
+// start returns, refused (without an unbound start) for a stale identity, never inherited.
+static SFStreamConfiguration bound_stream_config(unsigned index, const char *name) {
+    SFStreamConfiguration config = { .address = "127.0.0.1", .app_version = "7.1.431.0",
+        .server_codec_support = 0x100, .video_formats = 0x100, .width = 1920, .height = 1080, .fps = 60,
+        .bitrate_kbps = 20000, .has_permissions = true, .permissions = 0, .audio_channels = 2,
+        .bound_interface_index = index };
+    if (name) strlcpy(config.bound_interface_name, name, sizeof(config.bound_interface_name));
+    return config;
+}
+static void validate_bound_stream(unsigned loopback) {
+    SFStreamConfiguration config = bound_stream_config(loopback, NULL);
+    CHECK(!sf_stream_create(&config, (SFStreamCallbacks){0}, NULL)); // index without a name
+    config = bound_stream_config(loopback, "lo0"); memset(config.bound_interface_name, 'e', sizeof(config.bound_interface_name));
+    CHECK(!sf_stream_create(&config, (SFStreamCallbacks){0}, NULL)); // unterminated name
+    config = bound_stream_config(0, NULL); config.route_policy = 3;
+    CHECK(!sf_stream_create(&config, (SFStreamCallbacks){0}, NULL)); // unknown policy
+
+    config = bound_stream_config(loopback, "lo0");
+    SFStream *bound = sf_stream_create(&config, (SFStreamCallbacks){0}, NULL); CHECK(bound);
+    SFBoundInterfaceStatus s; sf_stream_bound_interface_status(bound, &s); CHECK(s.state == SF_BOUND_NOT_REQUESTED);
+    int result = sf_stream_start(bound);
+    CHECK(result != 0 && result != -20005); // the loopback RTSP connect is refused locally
+    sf_stream_bound_interface_status(bound, &s);
+    CHECK(s.state == SF_BOUND_ACTIVE && s.tcp_sockets + s.udp_sockets > 0 && s.failures == 0);
+    LI_BOUND_INTERFACE_STATUS global; LiGetBoundInterfaceStatus(&global); CHECK(global.index == 0); // released
+    sf_stream_destroy(bound);
+
+    config = bound_stream_config(loopback + 977, "lo0");
+    SFStream *stale = sf_stream_create(&config, (SFStreamCallbacks){0}, NULL); CHECK(stale);
+    CHECK(sf_stream_start(stale) == -20005);
+    sf_stream_bound_interface_status(stale, &s); CHECK(s.state == SF_BOUND_REFUSED && s.tcp_sockets == 0);
+    SFRouteDiagnostics d; CHECK(sf_stream_route_diagnostics(stale, &d) == SF_ROUTE_STATE_NONE);
+    sf_stream_destroy(stale);
+
+    config = bound_stream_config(0, NULL);
+    SFStream *plain = sf_stream_create(&config, (SFStreamCallbacks){0}, NULL); CHECK(plain);
+    result = sf_stream_start(plain); CHECK(result != 0 && result != -20001); // the gate was released
+    sf_stream_bound_interface_status(plain, &s); CHECK(s.state == SF_BOUND_NOT_REQUESTED);
+    LiGetBoundInterfaceStatus(&global); CHECK(global.index == 0 && global.tcpSockets == 0);
+    sf_stream_destroy(plain);
+}
+
+// The wired probe with real bound sockets: loopback stands in for the wired interface.
+static unsigned probe_wired_index;
+static uint8_t probe_interface_class(uint32_t index) {
+    return index == probe_wired_index ? SF_ROUTE_INTERFACE_WIRED : SF_ROUTE_INTERFACE_OTHER;
+}
+static void validate_wired_probe(unsigned loopback) {
+    SFWiredProbe r;
+    sf_wired_route_probe(NULL, 1, 100, NULL, &r); CHECK(r.result == SF_WIRED_PROBE_INVALID);
+    sf_wired_route_probe("127.0.0.1", 0, 100, NULL, &r); CHECK(r.result == SF_WIRED_PROBE_INVALID);
+    sf_route_self_test_set_interface_classifier(probe_interface_class);
+    probe_wired_index = 0; // nothing wired
+    sf_wired_route_probe("127.0.0.1", 47989, 200, NULL, &r);
+    CHECK(r.result == SF_WIRED_PROBE_NO_INTERFACE && r.wired_interfaces == 0 && r.attempts == 0);
+    probe_wired_index = loopback;
+
+    unsigned short p4; int l4 = listen_loopback(AF_INET, "127.0.0.1", 0, &p4);
+    sf_wired_route_probe("127.0.0.1", p4, 1000, NULL, &r);
+    CHECK(r.result == SF_WIRED_PROBE_REACHABLE && r.wired_interfaces == 1 && r.attempts == 1 && r.routes == 1);
+    CHECK(!strcmp(r.routes_found[0].address, "127.0.0.1") && !strcmp(r.routes_found[0].interface_name, "lo0"));
+    CHECK(r.routes_found[0].interface_index == loopback && r.routes_found[0].family == 4);
+    // A name with IPv4 and IPv6 addresses, only IPv4 listening: one route, both tried.
+    sf_wired_route_probe("localhost", p4, 1000, NULL, &r);
+    CHECK(r.result == SF_WIRED_PROBE_REACHABLE && r.attempts >= 2 && r.routes == 1);
+    CHECK(!strcmp(r.routes_found[0].address, "127.0.0.1"));
+    close(l4);
+    // Closed port: wired present, nothing reachable.
+    sf_wired_route_probe("127.0.0.1", p4, 1000, NULL, &r);
+    CHECK(r.result == SF_WIRED_PROBE_UNREACHABLE && r.attempts == 1 && r.routes == 0);
+
+    // A scoped IPv6 address is probed only on its own interface and keeps its scope.
+    unsigned short p6; int l6 = listen_loopback(AF_INET6, "fe80::1", loopback, &p6);
+    sf_wired_route_probe("fe80::1%lo0", p6, 1000, NULL, &r);
+    CHECK(r.result == SF_WIRED_PROBE_REACHABLE && r.routes == 1 && r.routes_found[0].family == 6);
+    CHECK(!strcmp(r.routes_found[0].address, "fe80::1%lo0") && r.routes_found[0].interface_index == loopback);
+    close(l6);
+    // A scope that is not a wired interface is never attempted.
+    probe_wired_index = loopback + 977;
+    sf_wired_route_probe("fe80::1%lo0", p6, 200, NULL, &r);
+    CHECK(r.result == SF_WIRED_PROBE_NO_INTERFACE);
+    probe_wired_index = loopback;
+
+    // Cancellation before or during the wait, and an unresolvable name.
+    SFProbeCancel *cancel = sf_probe_cancel_create(); CHECK(cancel);
+    sf_probe_cancel_signal(cancel);
+    sf_wired_route_probe("127.0.0.1", 47989, 5000, cancel, &r); CHECK(r.result == SF_WIRED_PROBE_CANCELLED && r.routes == 0);
+    sf_probe_cancel_destroy(cancel);
+    sf_wired_route_probe("swiftlight-probe.invalid", 47989, 200, NULL, &r);
+    CHECK(r.result == SF_WIRED_PROBE_RESOLVE_FAILED);
+    sf_route_self_test_set_interface_classifier(NULL);
+}
+
 static void validate_route_diagnostics(void) {
     LI_ROUTE_SELF_TEST_HOOKS hooks = { fake_getaddrinfo, fake_freeaddrinfo, fake_connect };
     LiRouteDiagnosticsSelfTestSetHooks(&hooks);
@@ -458,6 +652,7 @@ static void validate_route_diagnostics(void) {
     for (size_t i = 0; i < sizeof(d); ++i) CHECK(bytes[i] == 0);
     validate_route_pending_and_scope(loopback);
     validate_route_wired_first(loopback);
+    validate_route_ipv4_first();
     validate_video_receive_buffer();
     LiRouteDiagnosticsSelfTestSetHooks(NULL);
 }
@@ -727,6 +922,12 @@ int main(void) {
     validate_pyrowave_depacketizer();
     validate_hdr_snapshot_race();
     validate_route_diagnostics();
-    puts("{\"status\":\"PASS\",\"route_selection_classes_outcomes_truncation_failure_optout\":true,\"route_selection_pending_cancel_late_scope\":true,\"route_wired_first_order_fallback_port_cancel\":true,\"video_receive_buffer_measured_query_bind_optout\":true,\"pyrowave_negotiation_sdp_depacketizer_sideband\":true,\"pyrowave_queue_ownership_scenarios\":10,\"video_telemetry_units_windows_concurrency\":true,\"ownership_scenarios\":6,\"audio_ordered_frames\":100000,\"audio_ring_wrap_overflow_silence\":true,\"clock_mapping\":true,\"permission_gates\":true,\"native_touch_admission_wire_lifetime\":true,\"keyboard_text_strokes_rollback_concurrency\":true,\"event_retirements\":1000,\"controller_extensions_callbacks_gates_gyro_release\":true,\"steam_haptic_parser_queue_admission\":true,\"keyboard_wire_codes\":true,\"cancel_state_phases\":20000,\"cancel_state_race_iterations\":100000}");
+    {
+        const unsigned loopback = if_nametoindex("lo0"); CHECK(loopback != 0);
+        validate_bound_interface(loopback);
+        validate_bound_stream(loopback);
+        validate_wired_probe(loopback);
+    }
+    puts("{\"status\":\"PASS\",\"route_selection_classes_outcomes_truncation_failure_optout\":true,\"route_selection_pending_cancel_late_scope\":true,\"route_wired_first_order_fallback_port_cancel\":true,\"route_ipv4_first_order_fallback\":true,\"bound_interface_tcp_udp_enet_refusal_clear\":true,\"bound_stream_active_released_refused_uninherited\":true,\"wired_probe_reachable_unreachable_scope_cancel\":true,\"video_receive_buffer_measured_query_bind_optout\":true,\"pyrowave_negotiation_sdp_depacketizer_sideband\":true,\"pyrowave_queue_ownership_scenarios\":10,\"video_telemetry_units_windows_concurrency\":true,\"ownership_scenarios\":6,\"audio_ordered_frames\":100000,\"audio_ring_wrap_overflow_silence\":true,\"clock_mapping\":true,\"permission_gates\":true,\"native_touch_admission_wire_lifetime\":true,\"keyboard_text_strokes_rollback_concurrency\":true,\"event_retirements\":1000,\"controller_extensions_callbacks_gates_gyro_release\":true,\"steam_haptic_parser_queue_admission\":true,\"keyboard_wire_codes\":true,\"cancel_state_phases\":20000,\"cancel_state_race_iterations\":100000}");
     return 0;
 }
