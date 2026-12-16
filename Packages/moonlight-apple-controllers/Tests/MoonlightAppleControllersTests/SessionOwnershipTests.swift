@@ -289,8 +289,13 @@ import MoonlightControllerCore
                                     nativeSource: { publish in source.publish = publish; return source })
         defer { session.end() }
         #expect(GameControllerDevices.isSteamController(generic))
-        let genericHandle = try #require(session.attachment(slot: 0))
+        // The Steam view plays through GameController only once the native route has said it
+        // cannot claim it (here: access denied, later restored by the link connecting below).
         session.transportReady()
+        #expect(session.attachment(slot: 0) == nil, "held for the native claim")
+        source.send(.accessDenied(inputMonitoringGranted: true))
+        await drainMain()
+        let genericHandle = try #require(session.attachment(slot: 0))
         var removalCallbacks = 0, statesBeforeRemoval = 0
         sink.onEachState = { frame in
             guard frame.slot == 0, frame.slots & 1 == 0 else {
@@ -323,6 +328,110 @@ import MoonlightControllerCore
         source.send(.input(1, heldAPlusFreshB))
         await drainMain()
         #expect(sink.frames.last?.state.buttons == [.b], "held A stays filtered: \(sink.frames.map { $0.state.buttons.rawValue })")
+    }
+
+    /// MR22 hardware report: a Steam Controller reached the host as an Xbox controller under Auto
+    /// Detect (and with the Steam profile on MR24), and the host kept that identity across
+    /// reconnects until its application quit. Before the fix the client announced the Steam
+    /// Controller's GameController view first (`arrival(0, gameController)`, removed, then
+    /// `arrival(0, nativeSteam)`), so the host created and enumerated a virtual controller
+    /// without the native route's Steam capabilities (Vibepollo vhf_gamepad_policy.cpp:66-98 at
+    /// 227cd5e gives such an arrival its automatic profile). Replayed through the host's slot
+    /// rules (src/input.cpp: an arrival for an allocated slot is ignored; a state whose mask
+    /// omits a slot frees it), the only virtual controller the host ever creates must be the
+    /// native one.
+    @Test func aNativeSteamControllerIsTheOnlyArrivalTheHostSees() async throws {
+        let generic = TakeoverSteamView()
+        let sink = RecordingSink(), source = FakeNativeSource()
+        let manager = ControllerManager(controllerProvider: { [generic] }, neutralizationRetryDelays: [5])
+        let session = manager.begin(sink: sink, presentation: { _ in SteamPresentations.steam },
+                                    nativeSource: { publish in source.publish = publish; return source })
+        defer { session.end() }
+        session.transportReady()
+        source.send(.connected(1, .init(transport: .usb)))
+        source.send(.input(1, steamButtonReport(pressed: false)))
+        await drainMain()
+        var host: [UInt8: ControllerDevice.Route] = [:], created: [ControllerDevice.Route] = []
+        for call in sink.wire {
+            switch call {
+            case .arrival(let slot, let route):
+                if host[slot] == nil { host[slot] = route; created.append(route) }
+            case .state(let slots): host = host.filter { slots & (1 << $0.key) != 0 }
+            }
+        }
+        let native = try #require(sink.arrivals.last { $0.device.route == .nativeSteam(.usb) })
+        #expect(host[native.slot] == .nativeSteam(.usb), "host keeps \(host) after \(sink.wire)")
+        #expect(created == [.nativeSteam(.usb)], "virtual controllers created: \(created) from \(sink.wire)")
+    }
+
+    /// Without a native claim, the Steam Controller's GameController view plays: at once when
+    /// the source reports it cannot open the controller, otherwise when the claim window ends.
+    @Test(arguments: [true, false])
+    func anUnclaimedSteamViewIsAnnouncedWhenTheNativeRouteCannotClaimIt(accessDenied: Bool) async throws {
+        let generic = TakeoverSteamView()
+        let sink = RecordingSink(), source = FakeNativeSource()
+        let manager = ControllerManager(controllerProvider: { [generic] }, neutralizationRetryDelays: [5],
+                                        nativeClaimWindow: accessDenied ? 60 : 0.05)
+        let session = manager.begin(sink: sink, presentation: { _ in SteamPresentations.steam },
+                                    nativeSource: { publish in source.publish = publish; return source })
+        defer { session.end() }
+        session.transportReady()
+        await drainMain()
+        #expect(sink.arrivals.isEmpty, "held while the native source may claim it")
+        if accessDenied {
+            source.send(.accessDenied(inputMonitoringGranted: false))
+            await drainMain()
+        } else {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while sink.arrivals.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(sink.arrivals.map(\.device.route) == [.gameController] && session.attachment(slot: 0) != nil)
+    }
+
+    /// A Steam Controller that wakes during the stream (a Puck's controller turning on) shows
+    /// its GameController view and its native link at about the same time: the view waits for
+    /// the native claim from its own connection, and plays if the window passes unclaimed.
+    @Test(arguments: [true, false])
+    func aSteamViewConnectingMidStreamWaitsForItsNativeClaim(claimed: Bool) async throws {
+        let generic = TakeoverSteamView()
+        var connected: [GCController] = []
+        let sink = RecordingSink(), source = FakeNativeSource()
+        let manager = ControllerManager(controllerProvider: { connected }, neutralizationRetryDelays: [5],
+                                        nativeClaimWindow: 0.2)
+        let session = manager.begin(sink: sink, presentation: { _ in SteamPresentations.steam },
+                                    nativeSource: { publish in source.publish = publish; return source })
+        defer { session.end() }
+        session.transportReady()
+        let deadline = ContinuousClock.now + .seconds(3)
+        // The stream-start window passes with nothing to claim.
+        try await Task.sleep(for: .milliseconds(300))
+        connected = [generic]
+        NotificationCenter.default.post(name: .GCControllerDidConnect, object: generic)
+        await drainMain()
+        #expect(sink.arrivals.isEmpty, "the new view waits for the native claim")
+        if claimed {
+            source.send(.connected(1, .init(transport: .puck)))
+            source.send(.input(1, steamButtonReport(pressed: false)))
+            await drainMain()
+            try await Task.sleep(for: .milliseconds(300))
+            await drainMain()
+            #expect(sink.arrivals.map(\.device.route) == [.nativeSteam(.puck)], "\(sink.wire)")
+        } else {
+            while sink.arrivals.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(sink.arrivals.map(\.device.route) == [.gameController])
+        }
+    }
+
+    /// Only Steam Controller views wait; any other controller is announced as before.
+    @Test func otherControllersAreNotHeldForTheNativeClaim() async throws {
+        let pad = GCController.withExtendedGamepad()
+        let sink = RecordingSink(), source = FakeNativeSource()
+        let manager = ControllerManager(controllerProvider: { [pad] }, neutralizationRetryDelays: [5], nativeClaimWindow: 60)
+        let session = manager.begin(sink: sink, nativeSource: { publish in source.publish = publish; return source })
+        defer { session.end() }
+        session.transportReady()
+        await drainMain()
+        #expect(sink.arrivals.map(\.device.route) == [.gameController])
     }
 
     /// Control: the same takeover with no callback admits the first report as current.

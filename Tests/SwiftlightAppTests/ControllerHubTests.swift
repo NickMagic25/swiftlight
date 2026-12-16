@@ -49,6 +49,26 @@ import MoonlightAppleControllers
         #expect(ControllerHub.adaptiveTriggers(flags: 0x03, leftType: 0x25, left: weapon, rightType: 0x25, right: weapon) == nil)
     }
 
+    /// The effect blocks ModdedZone's controller tester writes (mz-controller-tester.js
+    /// `effStiff`, `effClick`, `effBuzz`: a type byte, then the 10-byte payload), as the host
+    /// relays them to both triggers.
+    @Test func theTestersStiffAndBuzzPlayAndItsClickIsTurnedOff() {
+        func block(_ bytes: [UInt8]) -> (UInt8, [UInt8]) {
+            let full = bytes + [UInt8](repeating: 0, count: 11 - bytes.count)
+            return (full[0], Array(full[1...]))
+        }
+        let stiff = block([0x01, 0x00, 0xFF]), click = block([0x02, 0x50, 0xA0])
+        let buzz = block([0x26, 0xFF, 0x03, 0xFF, 0xFF, 0xFF, 0x3F, 0, 0, 40])
+        let full = AdaptiveTriggerEffect.feedback(strengths: [Float](repeating: 1, count: 10))
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: stiff.0, left: stiff.1, rightType: stiff.0, right: stiff.1)
+                == .adaptiveTriggers(left: full, right: full), "Stiff: full force over the whole travel")
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: buzz.0, left: buzz.1, rightType: buzz.0, right: buzz.1)
+                == .adaptiveTriggers(left: .vibration(amplitudes: [Float](repeating: 1, count: 10), frequency: Float(40) / 255),
+                                     right: .vibration(amplitudes: [Float](repeating: 1, count: 10), frequency: Float(40) / 255)))
+        #expect(ControllerHub.adaptiveTriggers(flags: 0x0C, leftType: click.0, left: click.1, rightType: click.0, right: click.1)
+                == .adaptiveTriggers(left: .off, right: .off), "Click (simple weapon) has no evidenced equivalent")
+    }
+
     /// Share and paddles reach the host arrival as the controller reports them.
     @Test func anXboxArrivalCarriesShareAndPaddleBits() {
         let device = ControllerDevice(route: .gameController, kind: .xbox, features: [.analogTriggers],
@@ -56,6 +76,32 @@ import MoonlightAppleControllers
         let presentation = ControllerHub.presentation(device, profile: .automatic)
         #expect(device.buttons.intersection(presentation.buttons).rawValue == 0x1000 | 0x200000 | 0x0F0000)
         #expect(ControllerHub.family(device, profile: .automatic) == .xbox)
+    }
+
+    /// MR22 hardware report: Auto Detect did not pick Steam for a Steam Controller. On every
+    /// route a Steam Controller reaches the host by, Auto Detect must announce exactly what the
+    /// manual Steam profile announces: the same family, presentation and capability bits. This
+    /// pins the client policy; it does not establish what a host does with the arrival.
+    @Test func autoDetectAnnouncesASteamControllerExactlyAsTheSteamProfileDoes() {
+        let gameController = ControllerDevice(route: .gameController, kind: .steamController,
+                                              features: [.analogTriggers, .rumble, .motion, .battery],
+                                              buttons: [.a, .b, .x, .y, .leftShoulder, .rightShoulder, .guide])
+        let routes = [gameController] + [SteamControllerAttributes.Transport.usb, .bluetooth, .puck].map { transport in
+            ControllerDevice(route: .nativeSteam(transport), kind: .steamController,
+                             features: ControllerDevice.Features([.analogTriggers, .rumble, .touchpads, .motion, .battery,
+                                                                  .steamHaptics, .steamAttributes])
+                                .union(transport == .bluetooth ? .steamSettings : []),
+                             buttons: ControllerButtons(rawValue: SteamControllerReport.supportedButtons))
+        }
+        for device in routes {
+            let automatic = ControllerHub.family(device, profile: .automatic)
+            #expect(automatic == .steam, "\(device.route) is detected as Steam")
+            #expect(automatic == ControllerHub.family(device, profile: .steam))
+            let autoPresentation = ControllerHub.presentation(device, profile: .automatic)
+            #expect(autoPresentation == ControllerHub.presentation(device, profile: .steam))
+            #expect(ControllerHub.capabilities(device, autoPresentation, family: automatic)
+                    == ControllerHub.capabilities(device, ControllerHub.presentation(device, profile: .steam), family: .steam))
+        }
     }
 
     @Test func changingMenuOwnerRetiresOldCallbacksAndOwnerSpecificClear() throws {

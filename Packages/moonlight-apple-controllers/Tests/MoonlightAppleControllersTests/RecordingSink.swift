@@ -8,6 +8,9 @@ import MoonlightControllerCore
     struct Touch: Equatable { var slot: UInt8, touch: ControllerTouch }
 
     var arrivals: [Arrival] = []
+    /// Accepted arrivals and states in the order they reached the client (what a host receives).
+    enum Wire: Equatable { case arrival(slot: UInt8, route: ControllerDevice.Route), state(slots: UInt16) }
+    var wire: [Wire] = []
     /// Accepted frames only; `offeredFrames` also has the rejected ones.
     var frames: [Frame] = []
     var offeredFrames: [Frame] = []
@@ -42,7 +45,10 @@ import MoonlightControllerCore
         if ended { callsAfterEnd.append("arrival \(slot)") }
         if let hook = onArrival { onArrival = nil; hook() }
         let result = arrivalResults.isEmpty ? arrivalResult : arrivalResults.removeFirst()
-        if result.isAccepted { arrivals.append(.init(slot: slot, slots: slots, device: device, presentation: presentation)) }
+        if result.isAccepted {
+            arrivals.append(.init(slot: slot, slots: slots, device: device, presentation: presentation))
+            wire.append(.arrival(slot: slot, route: device.route))
+        }
         return result
     }
     func state(slot: UInt8, slots: UInt16, _ state: ControllerInputState) -> ControllerDelivery {
@@ -50,7 +56,10 @@ import MoonlightControllerCore
         if let hook = onState { onState = nil; hook() }
         onEachState?(.init(slot: slot, slots: slots, state: state))
         offeredFrames.append(.init(slot: slot, slots: slots, state: state))
-        if stateResult.isAccepted { frames.append(.init(slot: slot, slots: slots, state: state)) }
+        if stateResult.isAccepted {
+            frames.append(.init(slot: slot, slots: slots, state: state))
+            wire.append(.state(slots: slots))
+        }
         return stateResult
     }
     func touch(slot: UInt8, _ touch: ControllerTouch) -> ControllerDelivery {

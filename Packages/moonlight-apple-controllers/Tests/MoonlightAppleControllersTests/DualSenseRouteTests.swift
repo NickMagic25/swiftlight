@@ -261,6 +261,25 @@ import MoonlightControllerCore
         session.end()
     }
 
+    /// A host simple-feedback block (the tester's Stiff) reaches both triggers as feedback, and
+    /// a simple-weapon block (its Click) as off, with nothing left of the earlier effect.
+    @Test func decodedSimpleBlocksReachTheTriggers() throws {
+        let view = DualSenseView(), lab = OutputRecorder(lit: [], triggered: [view])
+        let session = manager({ [view] }, lab: lab).begin(sink: RecordingSink())
+        func decoded(_ type: UInt8, _ bytes: [UInt8]) -> AdaptiveTriggerEffect? {
+            guard case .effect(let effect) = AdaptiveTriggerEffect.dualSense(type: type, payload: bytes + [UInt8](repeating: 0, count: 10 - bytes.count))
+            else { return nil }
+            return effect
+        }
+        let stiff = try #require(decoded(0x01, [0x00, 0xFF]))
+        #expect(decoded(0x02, [0x50, 0xA0, 0x00]) == nil)
+        #expect(session.feedback(slot: 0, .adaptiveTriggers(left: stiff, right: stiff)) == .accepted(.gameController))
+        #expect(session.feedback(slot: 0, .adaptiveTriggers(left: .off, right: .off)) == .accepted(.gameController))
+        let full = AdaptiveTriggerEffect.feedback(strengths: [Float](repeating: 1, count: 10))
+        #expect(lab.triggerLog == ["0 left \(full)", "0 right \(full)", "0 left off", "0 right off"])
+        session.end()
+    }
+
     @Test func effectsStopAtPauseWaitWhilePausedAndOffStillApplies() throws {
         let view = DualSenseView(), lab = OutputRecorder(lit: [], triggered: [view])
         let session = manager({ [view] }, lab: lab).begin(sink: RecordingSink())

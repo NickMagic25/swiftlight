@@ -75,6 +75,32 @@ import MoonlightControllerCore
     private var captureID = UUID()
     private var reader: (any NativeSteamControllerSource)?
     private var claimingSteam = false
+    /// The current session's native source has not started yet, or has started and may still
+    /// claim a Steam Controller. Until it does, reports that it cannot (access denied, or no
+    /// source), or `nativeClaimWindow` passes after it starts, a Steam Controller's GameController view keeps its slot for
+    /// local input but is not announced: the host would otherwise create a virtual controller
+    /// from the view (without the native route's Steam capabilities) and replace it moments
+    /// later, and software on the host that enumerated the first one may keep it.
+    private var awaitingNativeClaim = false
+    private let nativeClaimWindow: TimeInterval
+    /// Steam Controller views that connected while the native source was running, each held for
+    /// `nativeClaimWindow` from its connection for the same reason.
+    private var steamViewsAwaitingClaim: Set<ObjectIdentifier> = []
+    private func heldForNativeClaim(_ index: Int) -> Bool {
+        guard let controller = controllers[index], GameControllerDevices.isSteamController(controller) else { return false }
+        return awaitingNativeClaim || steamViewsAwaitingClaim.contains(ObjectIdentifier(controller))
+    }
+    private func holdForNativeClaim(_ controller: GCController) {
+        let view = ObjectIdentifier(controller), id = captureID
+        steamViewsAwaitingClaim.insert(view)
+        DispatchQueue.main.asyncAfter(deadline: .now() + nativeClaimWindow) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.captureID == id, self.steamViewsAwaitingClaim.remove(view) != nil,
+                      self.session != nil else { return }
+                self.operation { self.refresh(resetAdmission: false) }
+            }
+        }
+    }
     /// The current session's native slots: its client's ledger is their only owner.
     private var steamSlots: [UInt64: NativeSteamSlot] { sink?.ledger.native ?? [:] }
     // Per-connection facts that can arrive before the slot is claimed.
@@ -201,9 +227,11 @@ import MoonlightControllerCore
     ///   - neutralizationRetryDelays: the bounded retry of owed delivery; after the last attempt
     ///     the sink hears `inputCleanupFailed` once if something is still owed.
     public init(controllerProvider: @escaping @MainActor () -> [GCController] = { GCController.controllers() },
-                neutralizationRetryDelays: [Double] = [0.05, 0.1, 0.2, 0.4, 0.8, 1, 1, 1, 1, 1]) {
+                neutralizationRetryDelays: [Double] = [0.05, 0.1, 0.2, 0.4, 0.8, 1, 1, 1, 1, 1],
+                nativeClaimWindow: TimeInterval = 2) {
         self.controllerProvider = controllerProvider
         self.retryDelays = neutralizationRetryDelays
+        self.nativeClaimWindow = nativeClaimWindow
     }
 
     // MARK: Operations and client calls
@@ -379,6 +407,9 @@ import MoonlightControllerCore
         resetSessionState()
         stopHaptics()
         observeControllers()
+        // Native input starts at `transportReady()`; until its source has had the chance to
+        // claim a Steam Controller, that controller's GameController view is not announced.
+        awaitingNativeClaim = true
         refresh(resetAdmission: true)
         return session
     }
@@ -414,13 +445,31 @@ import MoonlightControllerCore
         }
         // The factory is client code: a session it ended never starts the source, but stops it
         // and waits for its completion like any source it owned.
-        guard let reader else { session.cleanupFinished(); return }
+        guard let reader else {
+            session.cleanupFinished()
+            if isCurrent(session) { endNativeClaimWindow() }
+            return
+        }
         guard isCurrent(session), captureID == id else {
             reader.stop { [weak session] in DispatchQueue.main.async { session?.cleanupFinished() } }
             return
         }
         self.reader = reader
+        awaitingNativeClaim = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + nativeClaimWindow) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.captureID == id, self.awaitingNativeClaim else { return }
+                self.operation { self.endNativeClaimWindow() }
+            }
+        }
         reader.start()
+    }
+
+    /// Announces the Steam Controller views the native source did not claim.
+    private func endNativeClaimWindow() {
+        guard awaitingNativeClaim || !steamViewsAwaitingClaim.isEmpty else { return }
+        awaitingNativeClaim = false; steamViewsAwaitingClaim = []
+        if session != nil { refresh(resetAdmission: false) }
     }
 
     /// Focus loss or an in-app input pause. The session keeps every controller attached with its
@@ -507,6 +556,7 @@ import MoonlightControllerCore
         retryTask?.cancel(); retryTask = nil
         retireCallbacks()
         captureID = UUID()
+        awaitingNativeClaim = false; steamViewsAwaitingClaim = []
         let source = reader
         reader = nil
         steamLinks = [:]; steamMetadata = NativeArrivalMetadata()
@@ -631,7 +681,7 @@ import MoonlightControllerCore
             releaseOwed = !sink.releaseHeldInput().isAccepted
             guard current() else { return }
         }
-        for index in arrivalOwed.sorted() where controllers[index] != nil {
+        for index in arrivalOwed.sorted() where controllers[index] != nil && !heldForNativeClaim(index) {
             announceGeneric(index)
             guard current() else { return }
         }
@@ -795,6 +845,9 @@ import MoonlightControllerCore
                 break
             }
             controllers[index] = controller
+            if session != nil, reader != nil, !awaitingNativeClaim, GameControllerDevices.isSteamController(controller) {
+                holdForNativeClaim(controller)
+            }
         }
         // Removals are lifecycle facts, already taken out of the session's state above: each
         // published attachment gets its `.removed` exactly once, even if a callback pauses,
@@ -851,7 +904,7 @@ import MoonlightControllerCore
                 latestTouch[index] = admission.admit(contacts)
                 touchAdmission[index] = admission
             }
-            if session != nil, !announced.contains(index), !arrivalRefused.contains(index) {
+            if session != nil, !announced.contains(index), !arrivalRefused.contains(index), !heldForNativeClaim(index) {
                 announceGeneric(index)
                 guard generation == callbackGeneration else { return }
             } else if streaming, announced.contains(index), let latest = lastAdmitted[index] {
@@ -1173,6 +1226,8 @@ import MoonlightControllerCore
         switch event {
         case .accessDenied(let granted):
             emit(.nativeAccessDenied(inputMonitoringGranted: granted))
+            // The native route cannot claim anything: the GameController views play now.
+            if self.sink === sink { endNativeClaimWindow() }
         case .accessRestored:
             emit(.nativeAccessRestored)
         case .connected(let id, let link):

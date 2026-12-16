@@ -79,10 +79,36 @@ struct DualSenseCoreTests {
         #expect(decoded == .effect(.vibration(amplitudes: [0, 0, 0, 0, 0, 0.25, 0.25, 0.25, 0.25, 0.25], frequency: 0.2)))
     }
 
+    /// Simple feedback (0x01): byte 0 the start along 0...255 of travel, byte 1 the force. The
+    /// blocks are ones that independent senders write: ModdedZone's controller tester "Stiff",
+    /// SDL's testcontroller and reWASD's "half press" (as Nielk1 transcribes it).
+    @Test func simpleFeedbackIsResistanceFromItsStartZoneAtItsForce() {
+        let all = { (s: Float) in [Float](repeating: s, count: 10) }
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: payload([0x00, 0xFF])) == .effect(.feedback(strengths: all(1))),
+                "tester Stiff: the whole travel at full force")
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: payload([0x00, 110])) == .effect(.feedback(strengths: all(Float(110) / 255))),
+                "SDL: constant resistance across the entire pull")
+        let x = Float(100) / 255
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: payload([0x55, 0x64])) == .effect(.feedback(strengths: [0, 0, 0, x, x, x, x, x, x, x])),
+                "85 of 255 is zone 3 exactly")
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: payload([14, 0xFF])) == .effect(.feedback(strengths: all(1))),
+                "14 of 255 is 0.49 of a zone: zone 0")
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: payload([15, 0xFF])) == .effect(.feedback(strengths: [0, 1, 1, 1, 1, 1, 1, 1, 1, 1])),
+                "15 of 255 is 0.53 of a zone: zone 1")
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: payload([0xFF, 0x80])) == .effect(.feedback(strengths: [0, 0, 0, 0, 0, 0, 0, 0, 0, Float(128) / 255])),
+                "the end of travel is the last zone only")
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: payload([0x00, 0x00])) == .effect(.feedback(strengths: all(0))),
+                "no force is no resistance")
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x01, payload: [0x00, 0xFF]) == .malformed, "short payload")
+    }
+
     @Test func effectsWithoutAnEquivalentAreUnsupportedNotApproximated() {
-        for type: UInt8 in [0x01, 0x02, 0x06, 0x11, 0x12, 0x22, 0x23, 0x27, 0xFC, 0xFD, 0xFE] {
+        for type: UInt8 in [0x02, 0x06, 0x11, 0x12, 0x22, 0x23, 0x27, 0xFC, 0xFD, 0xFE] {
             #expect(AdaptiveTriggerEffect.dualSense(type: type, payload: payload([0x44, 0x00, 0x04])) == .unsupported(type: type))
         }
+        // ModdedZone's tester "Click": simple weapon from 80 to 160 with a zero third byte, which
+        // the independent descriptions read as no force or as an unused byte.
+        #expect(AdaptiveTriggerEffect.dualSense(type: 0x02, payload: payload([0x50, 0xA0, 0x00])) == .unsupported(type: 0x02))
     }
 
     @Test func malformedBlocksAreRejected() {
