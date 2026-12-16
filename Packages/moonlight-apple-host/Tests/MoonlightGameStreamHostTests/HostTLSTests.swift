@@ -4,7 +4,14 @@ import Security
 import Testing
 @testable import MoonlightGameStreamHost
 
-@Test(.enabled(if: ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 15))
+enum LoopbackTLSTestSupport {
+    static var isAvailable: Bool {
+        if #available(macOS 15, iOS 18, tvOS 18, *) { return true }
+        return false
+    }
+}
+
+@Test(.enabled(if: LoopbackTLSTestSupport.isAvailable))
 func asyncByteTransportUsesPinnedMutualTLS() async throws {
     // Fresh identities are imported into memory only; no Keychain or external host.
     guard #available(macOS 15, iOS 18, tvOS 18, *) else { return }

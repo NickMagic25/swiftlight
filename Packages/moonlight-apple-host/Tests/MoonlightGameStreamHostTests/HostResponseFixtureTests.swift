@@ -195,7 +195,7 @@ struct ResponseProfile: Decodable, Sendable {
         #expect(try await vault.pin(p.hostID) == nil)
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 15),
+    @Test(.enabled(if: LoopbackTLSTestSupport.isAvailable),
           arguments: ResponseFamily.allCases)
     func fixtureXMLTraversesHostClientAndRealLoopbackMutualTLS(_ family: ResponseFamily) async throws {
         guard #available(macOS 15, iOS 18, tvOS 18, *) else { return }
