@@ -24,4 +24,6 @@ The complete integrated Swift suite passed 69 tests (44 XCTest and 25 host tests
 (cd Packages/moonlight-apple-host && swift test --disable-sandbox --manifest-cache none --filter HostArtworkTests)
 ```
 
+The `UTType.image` check depends on the system type database that LaunchServices serves. Apps, sandboxed or not, can reach it. A command sandbox that denies it, such as Codex's default seatbelt, leaves even `UTType.png` without supertypes, so valid covers are rejected there. The tests that accept PNG/JPEG first require that conformance, and name the prerequisite instead of reporting `.invalidArtwork`. Run the package tests and `scripts/validate-host-package.sh` outside such a sandbox.
+
 These tests use synthetic covers and in-memory identity stores; only the pre-existing TLS fixture opens a loopback connection. They do not access a real host, user Keychain, remote app state or GUI. Real-host cover availability and the final library appearance are separate application checks; live visual validation of this artwork update is pending. See [appearance](../appearance.md) for the UI and cache behavior.
