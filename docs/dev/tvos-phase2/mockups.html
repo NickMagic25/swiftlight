@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Swiftlight Apple TV Phase 2: static mockups, focus maps and flows</title>
+<style>
+  :root {
+    --bg: #0d0f14; --panel: #171a22; --tile: #232734; --tile-hi: #f4f5f7; --ink: #eef0f4;
+    --ink-2: #a9afbd; --ink-3: #7c8394; --accent: #5ab0ff; --danger: #ff6b6b; --ok: #58d68d;
+    --focus: #ffffff; --page: #f6f5f1; --page-ink: #1c1d21; --page-2: #55575e; --rule: #d9d6cc;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--page-ink); font: 16px/1.55 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  header.doc, main { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  header.doc { padding-top: 40px; }
+  h1 { font-size: 2rem; margin: 0 0 .3rem; letter-spacing: -0.01em; }
+  h2 { font-size: 1.35rem; margin: 2.6rem 0 .6rem; padding-top: 1.2rem; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; margin: 1.4rem 0 .4rem; }
+  p, li { max-width: 72ch; }
+  .note { background: #fff8dc; border: 1px solid #e8d891; padding: .7rem 1rem; border-radius: 8px; max-width: 80ch; }
+  .note strong { display: block; }
+  nav.toc ol { columns: 2; padding-left: 1.2rem; }
+  a { color: #0b5cad; }
+  a:focus-visible, [tabindex]:focus-visible { outline: 3px solid #0b5cad; outline-offset: 2px; }
+  figure { margin: 1.2rem 0 2rem; }
+  figcaption { color: var(--page-2); font-size: .92rem; margin-top: .5rem; max-width: 80ch; }
+  dl.map { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: .6rem 0 0; font-size: .94rem; }
+  dl.map dt { font-weight: 600; }
+  dl.map dd { margin: 0; }
+  table { border-collapse: collapse; margin: .6rem 0 1.4rem; font-size: .93rem; width: 100%; }
+  caption { text-align: left; font-weight: 600; padding-bottom: .4rem; }
+  th, td { border: 1px solid var(--rule); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+  thead th { background: #ecebe5; }
+  code { font: .9em ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* TV frame: 1920x1080 point canvas scaled to the page width. */
+  .tv { position: relative; width: 100%; aspect-ratio: 16 / 9; background: var(--bg); color: var(--ink); border-radius: 14px; overflow: hidden; container-type: inline-size; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .tv * { font-family: -apple-system, "SF Pro Display", "Helvetica Neue", sans-serif; }
+  /* 1 tv-unit = 1/1920 of the frame width, so point sizes read like tvOS points. */
+  .tv { --u: calc(100cqw / 1920); }
+  .safe { position: absolute; inset: calc(60 * var(--u)) calc(80 * var(--u)); }
+  .safe-guide { position: absolute; inset: calc(60 * var(--u)) calc(80 * var(--u)); border: 1px dashed rgba(255,255,255,.18); pointer-events: none; }
+  .t-title { font-size: calc(57 * var(--u)); font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+  .t-sub { font-size: calc(29 * var(--u)); color: var(--ink-2); margin: calc(8 * var(--u)) 0 0; }
+  .t-body { font-size: calc(29 * var(--u)); color: var(--ink-2); }
+  .t-cap { font-size: calc(23 * var(--u)); color: var(--ink-3); }
+  .row { display: flex; gap: calc(40 * var(--u)); align-items: flex-start; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; }
+  .pill { display: inline-flex; align-items: center; gap: calc(12 * var(--u)); padding: calc(16 * var(--u)) calc(34 * var(--u)); border-radius: calc(40 * var(--u)); background: var(--tile); font-size: calc(29 * var(--u)); font-weight: 600; color: var(--ink); }
+  .pill.focus { background: var(--tile-hi); color: #111; transform: scale(1.06); box-shadow: 0 calc(14 * var(--u)) calc(30 * var(--u)) rgba(0,0,0,.55); }
+  .pill.danger { color: var(--danger); }
+  .pill.danger.focus { background: var(--danger); color: #fff; }
+  .card { width: calc(360 * var(--u)); height: calc(250 * var(--u)); border-radius: calc(24 * var(--u)); background: var(--tile); display: flex; flex-direction: column; justify-content: flex-end; padding: calc(26 * var(--u)); position: relative; }
+  .card .name { font-size: calc(31 * var(--u)); font-weight: 600; }
+  .card .meta { font-size: calc(23 * var(--u)); color: var(--ink-2); margin-top: calc(4 * var(--u)); }
+  .card .glyph { position: absolute; top: calc(28 * var(--u)); left: calc(26 * var(--u)); width: calc(70 * var(--u)); height: calc(52 * var(--u)); border: calc(5 * var(--u)) solid var(--ink-2); border-radius: calc(8 * var(--u)); }
+  .card .glyph.plus { border: none; }
+  .card .glyph.plus::before, .card .glyph.plus::after { content: ""; position: absolute; background: var(--ink-2); left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .card .glyph.plus::before { width: calc(52 * var(--u)); height: calc(6 * var(--u)); }
+  .card .glyph.plus::after { width: calc(6 * var(--u)); height: calc(52 * var(--u)); }
+  .card.focus { background: var(--tile-hi); color: #111; transform: scale(1.08); box-shadow: 0 calc(22 * var(--u)) calc(44 * var(--u)) rgba(0,0,0,.6); z-index: 2; }
+  .card.focus .meta { color: #444; }
+  .card.focus .glyph { border-color: #333; }
+  .badge { position: absolute; top: calc(22 * var(--u)); right: calc(22 * var(--u)); font-size: calc(21 * var(--u)); font-weight: 700; padding: calc(5 * var(--u)) calc(14 * var(--u)); border-radius: calc(20 * var(--u)); background: rgba(255,255,255,.14); color: var(--ink); }
+  .badge.run { background: var(--ok); color: #062; }
+  .section-label { font-size: calc(25 * var(--u)); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: calc(44 * var(--u)) 0 calc(18 * var(--u)); }
+  .cover { width: calc(260 * var(--u)); aspect-ratio: 2 / 3; border-radius: calc(18 * var(--u)); background: linear-gradient(160deg, #3a4157, #1f2330); position: relative; display: flex; align-items: flex-end; padding: calc(16 * var(--u)); }
+  .cover:nth-child(3n+2) { background: linear-gradient(160deg, #4a3550, #22192a); }
+  .cover:nth-child(3n) { background: linear-gradient(160deg, #2f4b45, #182723); }
+  .cover .title { font-size: calc(24 * var(--u)); font-weight: 600; color: rgba(255,255,255,.88); }
+  .cover.focus { transform: scale(1.12); box-shadow: 0 calc(26 * var(--u)) calc(50 * var(--u)) rgba(0,0,0,.7); outline: calc(6 * var(--u)) solid var(--focus); outline-offset: calc(6 * var(--u)); z-index: 2; }
+  .grid { display: grid; grid-template-columns: repeat(6, calc(260 * var(--u))); gap: calc(100 * var(--u)) calc(40 * var(--u)); margin-top: calc(40 * var(--u)); }
+  .focus-caption { font-size: calc(29 * var(--u)); font-weight: 600; margin-top: calc(18 * var(--u)); }
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(26 * var(--u)); }
+  .pin { font-size: calc(140 * var(--u)); font-weight: 700; letter-spacing: calc(30 * var(--u)); font-variant-numeric: tabular-nums; }
+  .spinner { width: calc(64 * var(--u)); height: calc(64 * var(--u)); border-radius: 50%; border: calc(7 * var(--u)) solid rgba(255,255,255,.18); border-top-color: var(--ink); }
+  .stream { position: absolute; inset: 0; background: radial-gradient(ellipse at 30% 40%, #3a5a7a 0%, #1b2635 45%, #0b0f16 100%); }
+  .stream::after { content: "Host video"; position: absolute; left: calc(80 * var(--u)); bottom: calc(60 * var(--u)); font-size: calc(23 * var(--u)); color: rgba(255,255,255,.35); }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+  .overlay { position: absolute; left: calc(80 * var(--u)); top: calc(60 * var(--u)); bottom: calc(60 * var(--u)); width: calc(620 * var(--u)); background: rgba(28,31,40,.96); border-radius: calc(32 * var(--u)); padding: calc(44 * var(--u)); display: flex; flex-direction: column; gap: calc(18 * var(--u)); }
+  .overlay .pill { width: 100%; justify-content: space-between; }
+  .overlay .value { color: var(--ink-2); font-weight: 500; }
+  .overlay .pill.focus .value { color: #444; }
+  .divider { height: 1px; background: rgba(255,255,255,.12); margin: calc(10 * var(--u)) 0; }
+  .alert { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(900 * var(--u)); background: rgba(36,39,50,.98); border-radius: calc(36 * var(--u)); padding: calc(54 * var(--u)); text-align: center; display: flex; flex-direction: column; gap: calc(20 * var(--u)); }
+  .alert .pill { justify-content: center; }
+  .stats { position: absolute; right: calc(80 * var(--u)); top: calc(60 * var(--u)); background: rgba(0,0,0,.55); border-radius: calc(14 * var(--u)); padding: calc(16 * var(--u)) calc(22 * var(--u)); font: calc(21 * var(--u)) ui-monospace, Menlo, monospace; color: #d7f5ff; line-height: 1.35; }
+  .pointer { position: absolute; left: 62%; top: 46%; width: 0; height: 0; border-left: calc(18 * var(--u)) solid transparent; border-right: calc(18 * var(--u)) solid transparent; border-bottom: calc(40 * var(--u)) solid #fff; transform: rotate(-28deg); filter: drop-shadow(0 0 calc(4 * var(--u)) #000); }
+  .toast { position: absolute; left: 50%; bottom: calc(80 * var(--u)); transform: translateX(-50%); background: rgba(20,22,28,.92); border-radius: calc(30 * var(--u)); padding: calc(18 * var(--u)) calc(36 * var(--u)); font-size: calc(27 * var(--u)); color: var(--ink); white-space: nowrap; }
+  .settings { display: grid; grid-template-columns: calc(620 * var(--u)) 1fr; gap: calc(80 * var(--u)); margin-top: calc(40 * var(--u)); }
+  .list { display: flex; flex-direction: column; gap: calc(14 * var(--u)); }
+  .list .pill { justify-content: space-between; border-radius: calc(18 * var(--u)); width: 100%; }
+  .help { font-size: calc(27 * var(--u)); color: var(--ink-2); line-height: 1.4; }
+  svg.flow text { font: 13px -apple-system, "Helvetica Neue", sans-serif; fill: var(--page-ink); }
+  svg.flow .box { fill: #fff; stroke: #8a8d96; stroke-width: 1.2; rx: 8; }
+  svg.flow .box.focus { stroke: #0b5cad; stroke-width: 2.4; }
+  svg.flow .box.danger { stroke: #c0392b; stroke-width: 2; }
+  svg.flow .edge { stroke: #55575e; stroke-width: 1.4; fill: none; marker-end: url(#arrow); }
+  svg.flow .edge.alt { stroke-dasharray: 5 4; }
+  svg.flow .lbl { font-size: 11.5px; fill: #55575e; }
+  @media (prefers-reduced-motion: no-preference) { .card.focus, .cover.focus, .pill.focus { transition: transform .2s; } }
+</style>
+</head>
+<body>
+<header class="doc">
+  <h1>Swiftlight on Apple TV, Phase&nbsp;2: mockups, focus maps and flows</h1>
+  <p>Static design mockups for the controller-first Apple TV interface described in <a href="../tvos-phase2-design.md">the Phase&nbsp;2 design</a>. Each frame is drawn on a 1920&times;1080-point canvas scaled to the page; the dashed line marks the 60/80-point safe inset. White, enlarged elements are focused. Covers and host names are placeholders.</p>
+  <p class="note"><strong>Design only</strong>These are authored drawings, not screenshots of an app. No screen here exists in Swiftlight yet, nothing has run on an Apple TV, and the sizes are design intent to verify on a real display.</p>
+  <nav class="toc" aria-label="Contents">
+    <ol>
+      <li><a href="#computers">Computers</a></li>
+      <li><a href="#computers-empty">Computers: searching and empty</a></li>
+      <li><a href="#pairing">Pairing</a></li>
+      <li><a href="#library">Library</a></li>
+      <li><a href="#library-actions">Library: running game actions</a></li>
+      <li><a href="#quit">Quit remote application confirmation</a></li>
+      <li><a href="#connecting">Connecting</a></li>
+      <li><a href="#stream">Streaming with the remote pointer</a></li>
+      <li><a href="#overlay">Stream menu</a></li>
+      <li><a href="#ended">Stream ended or failed</a></li>
+      <li><a href="#settings">Settings</a></li>
+      <li><a href="#add">Add a computer by address</a></li>
+      <li><a href="#focus-map">Focus map: Computers to Library</a></li>
+      <li><a href="#session-flow">Session and input-ownership flow</a></li>
+      <li><a href="#input-map">Input map by context</a></li>
+    </ol>
+  </nav>
+</header>
+
+<main>
+
+<!-- 1 ============================================================ -->
+<h2 id="computers">1. Computers</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Computers screen. Title Swiftlight, Settings button at top right. Saved computers row with Living Room PC focused and marked Paired, Office PC marked Offline, and an Add Computer tile. A Nearby row lists Studio PC as Not paired.">
+    <div class="safe-guide"></div>
+    <div class="safe">
+      <div class="topbar">
+        <div><p class="t-title">Swiftlight</p><p class="t-sub">Choose a computer to play from</p></div>
+        <span class="pill">Settings</span>
+      </div>
+      <div class="section-label">Your computers</div>
+      <div class="row">
+        <div class="card focus"><span class="glyph"></span><span class="badge run">Game running</span><span class="name">Living Room PC</span><span class="meta">Paired &middot; Ready</span></div>
+        <div class="card"><span class="glyph"></span><span class="name">Office PC</span><span class="meta">Offline</span></div>
+        <div class="card"><span class="glyph plus"></span><span class="name">Add Computer</span><span class="meta">Enter an address</span></div>
+      </div>
+      <div class="section-label">Nearby</div>
+      <div class="row">
+        <div class="card"><span class="glyph"></span><span class="name">Studio PC</span><span class="meta">Not paired</span></div>
+      </div>
+    </div>
+  </div>
+  <figcaption>Two rows: saved computers, then computers found nearby that are not saved yet. "Add Computer" is always the last tile of the saved row, so it is reachable even when discovery finds nothing.</figcaption>
+  <dl class="map">
+    <dt>Initial focus</dt><dd>The most recently used saved computer; otherwise the first saved computer; otherwise the first nearby computer; otherwise Add Computer.</dd>
+    <dt>Select</dt><dd>Saved and paired: open its Library. Saved, not paired: start pairing. Offline: show the offline state in place with Try Again. Nearby: save it, then pair. Add Computer: open the address form.</dd>
+    <dt>Up from a row</dt><dd>Settings (focus section spans the top bar).</dd>
+    <dt>Long press / Play-Pause</dt><dd>On a saved computer: an actions menu with Refresh and Remove Computer (confirmed).</dd>
+    <dt>Back</dt><dd>Exits to the Apple TV Home Screen, as the system expects of a root screen.</dd>
+  </dl>
+</figure>
+
+<!-- 2 ============================================================ -->
+<h2 id="computers-empty">2. Computers: searching and nothing found</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Computers screen with no saved computers. A message says Looking for computers on your network, with a progress indicator. An Add Computer tile is focused. A footnote explains that the computer must be on the same network with Sunshine or Apollo running.">
+    <div class="safe-guide"></div>
+    <div class="safe">
+      <div class="topbar">
+        <div><p class="t-title">Swiftlight</p><p class="t-sub">Looking for computers on your network&hellip;</p></div>
+        <span class="pill">Settings</span>
+      </div>
+      <div class="section-label">Your computers</div>
+      <div class="row">
+        <div class="card focus"><span class="glyph plus"></span><span class="name">Add Computer</span><span class="meta">Enter an address</span></div>
+      </div>
+      <p class="t-body" style="margin-top: calc(60 * var(--u)); max-width: calc(1200 * var(--u));">Make sure your computer is awake, on the same network as this Apple TV, and running Sunshine or Apollo. Computers that announce themselves appear here automatically.</p>
+    </div>
+  </div>
+  <figcaption>The search never blocks the screen, and Add Computer stays usable while it runs. tvOS has no local network permission prompt, so no permission state is shown here.</figcaption>
+</figure>
+
+<!-- 3 ============================================================ -->
+<h2 id="pairing">3. Pairing</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Pairing screen. Title Pair with Studio PC. Instructions: On your computer, open Sunshine or Apollo and enter this PIN. Large PIN 4 8 1 7. Waiting for your computer with a progress indicator. Cancel button focused.">
+    <div class="safe-guide"></div>
+    <div class="center">
+      <p class="t-title">Pair with Studio PC</p>
+      <p class="t-body">On your computer, open Sunshine or Apollo and enter this PIN.</p>
+      <div class="pin" aria-hidden="true">4817</div>
+      <div class="row" style="align-items:center; gap: calc(20 * var(--u));"><span class="spinner"></span><span class="t-body">Waiting for your computer&hellip;</span></div>
+      <span class="pill focus">Cancel</span>
+    </div>
+  </div>
+  <figcaption>No typing on the TV: Swiftlight shows the PIN and the person enters it on the computer, which matches the existing iPhone and iPad flow. Cancel is the only focusable control while waiting, so a stray press cannot do anything else. On failure the text becomes the error and the buttons become Try Again (focused) and Cancel.</figcaption>
+  <dl class="map">
+    <dt>Initial focus</dt><dd>Cancel.</dd>
+    <dt>Back</dt><dd>Same as Cancel: cancels pairing and returns focus to the computer's tile.</dd>
+    <dt>Success</dt><dd>Dismisses automatically and opens that computer's Library with focus on its first game.</dd>
+    <dt>VoiceOver</dt><dd>Reads "Pairing PIN, 4, 8, 1, 7" digit by digit, as the mobile view does.</dd>
+  </dl>
+</figure>
+
+<!-- 4 ============================================================ -->
+<h2 id="library">4. Library</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Library for Living Room PC. Top bar with the computer name, a Refresh button and a Settings button. A grid of game covers, six per row. The second cover, Racing Game, is focused and enlarged with its title shown under the grid; the first cover carries a Running badge.">
+    <div class="safe-guide"></div>
+    <div class="safe">
+      <div class="topbar">
+        <div><p class="t-title">Living Room PC</p><p class="t-sub">8 games &middot; 1 running</p></div>
+        <div class="row" style="gap: calc(24 * var(--u));"><span class="pill">Refresh</span><span class="pill">Settings</span></div>
+      </div>
+      <div class="grid">
+        <div class="cover"><span class="badge run">Running</span><span class="title">Desktop</span></div>
+        <div class="cover focus"><span class="title">Racing Game</span></div>
+        <div class="cover"><span class="title">Platformer</span></div>
+        <div class="cover"><span class="title">Strategy</span></div>
+        <div class="cover"><span class="title">Shooter</span></div>
+        <div class="cover"><span class="title">Puzzle</span></div>
+      </div>
+      <p class="focus-caption">Racing Game</p>
+      <p class="t-cap">Press to play &middot; Hold for more options</p>
+    </div>
+  </div>
+  <figcaption>Covers use the existing artwork store and the system focus effect (lift, shadow, parallax where the system provides it). The running game keeps a text badge, not only a colour, and its primary action reads "Resume". The focused title is repeated under the grid in large type so it can be read from the couch.</figcaption>
+  <dl class="map">
+    <dt>Initial focus</dt><dd>The running game if there is one; otherwise the last game played on this computer; otherwise the first cover.</dd>
+    <dt>Select</dt><dd>Play, or Resume for the running game. If another game is running, the Switch Applications confirmation appears first.</dd>
+    <dt>Long press / Play-Pause</dt><dd>Context menu (next frame).</dd>
+    <dt>Up from first row</dt><dd>Refresh and Settings.</dd>
+    <dt>Back</dt><dd>Return to Computers with focus on this computer's tile.</dd>
+  </dl>
+</figure>
+
+<!-- 5 ============================================================ -->
+<h2 id="library-actions">5. Library: actions for a running game</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Library with a context menu over the running Desktop cover. Menu items: Resume, focused; Quit Remote Application, shown in red.">
+    <div class="safe-guide"></div>
+    <div class="safe">
+      <div class="topbar"><div><p class="t-title">Living Room PC</p><p class="t-sub">8 games &middot; 1 running</p></div></div>
+      <div class="grid">
+        <div class="cover focus"><span class="badge run">Running</span><span class="title">Desktop</span></div>
+        <div class="cover"><span class="title">Racing Game</span></div>
+        <div class="cover"><span class="title">Platformer</span></div>
+      </div>
+    </div>
+    <div class="scrim"></div>
+    <div class="alert" style="width: calc(640 * var(--u));">
+      <p class="t-body" style="margin:0; color: var(--ink);">Desktop</p>
+      <span class="pill focus">Resume</span>
+      <span class="pill danger">Quit Remote Application&hellip;</span>
+    </div>
+  </div>
+  <figcaption>The same two actions the shared library grid already offers. "Quit Remote Application&hellip;" never quits directly; it opens the confirmation in the next frame.</figcaption>
+</figure>
+
+<!-- 6 ============================================================ -->
+<h2 id="quit">6. Quit remote application confirmation</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Confirmation dialog. Title Quit Remote Application? Message: This quits Desktop on your computer and ends its current stream. Any unsaved progress may be lost. Buttons: Cancel, focused, and Quit Remote Application in red.">
+    <div class="stream" style="filter: blur(2px);"></div>
+    <div class="scrim"></div>
+    <div class="alert">
+      <p class="t-title" style="font-size: calc(44 * var(--u));">Quit Remote Application?</p>
+      <p class="t-body">This quits Desktop on your computer and ends its current stream. Any unsaved progress may be lost.</p>
+      <span class="pill focus">Cancel</span>
+      <span class="pill danger">Quit Remote Application</span>
+    </div>
+  </div>
+  <figcaption>Title and message are the shared <code>RemoteApplicationAction</code> text. Cancel takes initial focus and is first, so pressing select straight away is always safe. Back cancels. A controller or remote press already held when the dialog opens is ignored until released.</figcaption>
+</figure>
+
+<!-- 7 ============================================================ -->
+<h2 id="connecting">7. Connecting</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Connecting screen. Racing Game cover, text Starting Racing Game on Living Room PC, a progress indicator, a notice that no game controller is connected and the remote will act as a pointer, and a focused Cancel button.">
+    <div class="safe-guide"></div>
+    <div class="center">
+      <div class="cover" style="width: calc(220 * var(--u));"><span class="title">Racing Game</span></div>
+      <p class="t-title" style="font-size: calc(48 * var(--u));">Starting Racing Game</p>
+      <div class="row" style="align-items:center; gap: calc(20 * var(--u));"><span class="spinner"></span><span class="t-body">Connecting to Living Room PC&hellip;</span></div>
+      <p class="t-cap">No game controller is connected. The remote's touch surface will move the pointer on your computer.</p>
+      <span class="pill focus">Cancel</span>
+    </div>
+  </div>
+  <figcaption>Cancel retires the pending launch exactly as the mobile Cancel does, without quitting anything on the computer. The controller notice appears only when no extended gamepad is connected; it does not block the stream. If the Prefer Ethernet fallback notice applies, it replaces the status line.</figcaption>
+</figure>
+
+<!-- 8 ============================================================ -->
+<h2 id="stream">8. Streaming, with the remote as a pointer</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Full-screen host video with a mouse pointer drawn by the computer, optional statistics in the top right, and a short toast at the bottom: Press Back for the stream menu.">
+    <div class="stream"></div>
+    <div class="pointer" aria-hidden="true"></div>
+    <div class="stats">1920&times;1080 &middot; 60 fps<br>Decode 3.1 ms<br>Network 0.0% lost</div>
+    <div class="toast">Press <strong>Back</strong> on the remote, or hold <strong>View + Menu</strong>, for the stream menu</div>
+  </div>
+  <figcaption>Video fills the screen; no app chrome is drawn over it. The pointer is the computer's own cursor, moved by the remote's touch surface. Statistics are off unless the person turns them on. The hint appears once per stream for four seconds and can be turned off in Settings. It needs new notice content in the Metal overlay: the existing overlay draws only statistics rows today (design section 5.7).</figcaption>
+</figure>
+
+<!-- 9 ============================================================ -->
+<h2 id="overlay">9. Stream menu</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Stream menu panel on the left over dimmed video. Items: Resume, focused; Statistics, Off; Remote pointer, Medium; Keyboard; then Disconnect; then Quit Remote Application in red. A caption says game input is paused while this menu is open.">
+    <div class="stream"></div>
+    <div class="scrim" style="background: rgba(0,0,0,.35);"></div>
+    <div class="overlay">
+      <p class="t-title" style="font-size: calc(40 * var(--u));">Racing Game</p>
+      <p class="t-cap" style="margin:0 0 calc(10 * var(--u));">Living Room PC &middot; game input paused</p>
+      <span class="pill focus">Resume</span>
+      <span class="pill">Statistics <span class="value">Off</span></span>
+      <span class="pill">Remote pointer <span class="value">Medium</span></span>
+      <span class="pill">Keyboard</span>
+      <div class="divider"></div>
+      <span class="pill">Disconnect</span>
+      <span class="pill danger">Quit Remote Application&hellip;</span>
+    </div>
+  </div>
+  <figcaption>Opening the menu releases every held controller, pointer and key input to the computer first, then pauses game input; the video keeps playing. Resume has initial focus. Disconnect ends the stream locally and leaves the game running. Quit Remote Application&hellip; is separated by a divider, coloured as destructive and always confirmed.</figcaption>
+  <dl class="map">
+    <dt>Open</dt><dd>Siri Remote Back; or hold View and Menu together on a controller for one second. Both routes open the same menu.</dd>
+    <dt>Close</dt><dd>Resume, or Back. Input resumes only after every button is released.</dd>
+    <dt>Statistics</dt><dd>Toggles the existing statistics overlay; the same state as Settings.</dd>
+    <dt>Remote pointer</dt><dd>Off, Low, Medium, High; same setting as Settings &rsaquo; Remote.</dd>
+    <dt>Keyboard</dt><dd>Opens the system keyboard to send text to the computer (later increment; hidden until implemented).</dd>
+  </dl>
+</figure>
+
+<!-- 10 =========================================================== -->
+<h2 id="ended">10. Stream ended or failed</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Library with an alert: The stream ended. The host disconnected. Buttons: Reconnect, focused, and OK.">
+    <div class="safe"><div class="grid"><div class="cover focus"><span class="badge run">Running</span><span class="title">Racing Game</span></div><div class="cover"><span class="title">Platformer</span></div></div></div>
+    <div class="scrim"></div>
+    <div class="alert">
+      <p class="t-title" style="font-size: calc(44 * var(--u));">The stream ended</p>
+      <p class="t-body">Living Room PC disconnected the stream. The game may still be running on your computer.</p>
+      <span class="pill focus">Reconnect</span>
+      <span class="pill">OK</span>
+    </div>
+  </div>
+  <figcaption>After an unexpected end, focus returns to the game that was streaming. The alert first shows OK alone; Reconnect is added only if one bounded status check (3-second timeout) confirms the computer still runs that game. After a deliberate Disconnect there is no alert: the Library appears with the game focused and marked Running.</figcaption>
+</figure>
+
+<!-- 11 =========================================================== -->
+<h2 id="settings">11. Settings</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Settings screen. Left column list: Video, focused; Quality; Audio; Performance; Statistics; Remote and Controllers; Advanced; About. Right column shows help text for Video: Resolution, frame rate, codec, HDR and picture size. Changes apply to your next stream.">
+    <div class="safe-guide"></div>
+    <div class="safe">
+      <p class="t-title">Settings</p>
+      <div class="settings">
+        <div class="list">
+          <span class="pill focus">Video <span class="value">&rsaquo;</span></span>
+          <span class="pill">Quality <span class="value">&rsaquo;</span></span>
+          <span class="pill">Audio <span class="value">&rsaquo;</span></span>
+          <span class="pill">Performance <span class="value">&rsaquo;</span></span>
+          <span class="pill">Statistics <span class="value">&rsaquo;</span></span>
+          <span class="pill">Remote and Controllers <span class="value">&rsaquo;</span></span>
+          <span class="pill">Advanced <span class="value">&rsaquo;</span></span>
+          <span class="pill">About <span class="value">&rsaquo;</span></span>
+        </div>
+        <div><p class="help">Resolution, frame rate, codec, HDR and picture size.</p><p class="help">Changes are saved as you make them and apply to your next stream.</p></div>
+      </div>
+    </div>
+  </div>
+  <figcaption>The same shared sections as Mac, iPhone and iPad, one per row, each opening a list of its controls. tvOS has no Save/Cancel sheet: each change saves immediately and applies to the next stream, which the help text says once. "Remote and Controllers" is TV-only (pointer speed, the stream-menu hint, controller list). Advanced holds the shared Network preference.</figcaption>
+</figure>
+
+<!-- 12 =========================================================== -->
+<h2 id="add">12. Add a computer by address</h2>
+<figure>
+  <div class="tv" role="img" aria-label="Add Computer screen. A text field labelled Computer address with placeholder Hostname or IP address, focused. Help text: Enter the address shown by Sunshine or Apollo; include a port if your computer uses a custom one. Buttons Add and Cancel.">
+    <div class="safe-guide"></div>
+    <div class="safe">
+      <p class="t-title">Add Computer</p>
+      <div style="margin-top: calc(60 * var(--u)); width: calc(1100 * var(--u));" class="list">
+        <span class="pill focus" style="justify-content:flex-start; color:#555;">Hostname or IP address</span>
+        <p class="help">Enter the address shown by Sunshine or Apollo. Include a port if your computer uses a custom HTTP port. You can also type with a nearby iPhone when Apple TV offers it.</p>
+        <div class="row" style="gap: calc(24 * var(--u));"><span class="pill">Add</span><span class="pill">Cancel</span></div>
+      </div>
+    </div>
+  </div>
+  <figcaption>The only screen that needs text. Selecting the field opens the system keyboard, which works with the remote, a controller or a paired iPhone. Add is disabled until the field has text. Discovery remains the primary route; this screen exists for networks where discovery cannot see the computer.</figcaption>
+</figure>
+
+<!-- 13 =========================================================== -->
+<h2 id="focus-map">13. Focus map: Computers to Library</h2>
+<figure>
+  <svg class="flow" viewBox="0 0 1100 420" role="img" aria-labelledby="fm-title fm-desc" width="100%">
+    <title id="fm-title">Focus map from Computers to Library</title>
+    <desc id="fm-desc">Directional focus between the top bar, saved computers, nearby computers and the library grid, with the return path on Back.</desc>
+    <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55575e"/></marker></defs>
+    <text x="20" y="24" font-weight="600">Computers</text>
+    <rect class="box" x="360" y="40" width="120" height="36"/><text x="388" y="63">Settings</text>
+    <rect class="box focus" x="20" y="120" width="140" height="56"/><text x="34" y="144">Living Room PC</text><text x="34" y="162" class="lbl">initial focus</text>
+    <rect class="box" x="180" y="120" width="120" height="56"/><text x="198" y="152">Office PC</text>
+    <rect class="box" x="320" y="120" width="140" height="56"/><text x="334" y="152">Add Computer</text>
+    <rect class="box" x="20" y="230" width="140" height="56"/><text x="40" y="262">Studio PC</text>
+    <path class="edge" d="M160,148 L180,148"/><path class="edge" d="M300,148 L320,148"/>
+    <path class="edge" d="M90,120 C90,80 300,58 360,58"/><text x="150" y="88" class="lbl">up: top bar focus section</text>
+    <path class="edge" d="M90,176 L90,230"/><text x="98" y="208" class="lbl">down</text>
+    <text x="600" y="24" font-weight="600">Library</text>
+    <rect class="box" x="840" y="40" width="100" height="36"/><text x="860" y="63">Refresh</text>
+    <rect class="box" x="955" y="40" width="100" height="36"/><text x="972" y="63">Settings</text>
+    <rect class="box focus" x="600" y="120" width="90" height="120"/><text x="610" y="170">Running</text><text x="610" y="188" class="lbl">initial focus</text>
+    <rect class="box" x="705" y="120" width="90" height="120"/><text x="720" y="180">Cover 2</text>
+    <rect class="box" x="810" y="120" width="90" height="120"/><text x="825" y="180">Cover 3</text>
+    <rect class="box" x="600" y="260" width="90" height="120"/><text x="615" y="320">Cover 7</text>
+    <path class="edge" d="M690,180 L705,180"/><path class="edge" d="M795,180 L810,180"/>
+    <path class="edge" d="M645,240 L645,260"/>
+    <path class="edge" d="M855,120 C855,100 880,90 885,76"/><text x="890" y="104" class="lbl">up from first row</text>
+    <path class="edge" d="M160,140 C330,100 470,120 600,170"/><text x="380" y="112" class="lbl">select (paired)</text>
+    <path class="edge alt" d="M600,210 C430,260 260,200 160,165"/><text x="330" y="252" class="lbl">Back: focus returns to the same computer</text>
+    <text x="20" y="330" class="lbl">Rules: left at the first column does not jump to Computers (Back does). Each row is a focus section so a long press</text>
+    <text x="20" y="348" class="lbl">or a diagonal swipe lands in the expected row. Removing a computer moves focus to the next tile, else the previous, else Add Computer.</text>
+    <text x="20" y="366" class="lbl">A refresh that changes the list keeps focus on the same item by identifier; if it disappeared, the nearest remaining item.</text>
+  </svg>
+  <figcaption>Unlike the iPhone and iPad layout, Computers and Library are separate full screens. The Apple TV focus engine moves between them; Swiftlight's own controller menu navigation (<code>ControllerMenuNavigation</code>) is not used on tvOS.</figcaption>
+</figure>
+
+<!-- 14 =========================================================== -->
+<h2 id="session-flow">14. Session and input-ownership flow</h2>
+<figure>
+  <svg class="flow" viewBox="0 0 1100 470" role="img" aria-labelledby="sf-title sf-desc" width="100%">
+    <title id="sf-title">Session and input ownership</title>
+    <desc id="sf-desc">States from Library through Connecting, Streaming, Stream menu, Disconnecting and Failed, showing who owns controller and remote input in each state.</desc>
+    <defs><marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55575e"/></marker></defs>
+    <style>svg.flow .e2 { stroke: #55575e; stroke-width: 1.4; fill: none; marker-end: url(#arrow2); }</style>
+    <rect class="box" x="20" y="60" width="170" height="70"/><text x="34" y="86" font-weight="600">Library</text><text x="34" y="106" class="lbl">input: focus engine</text>
+    <rect class="box" x="260" y="60" width="170" height="70"/><text x="274" y="86" font-weight="600">Connecting</text><text x="274" y="106" class="lbl">input: Cancel only</text>
+    <rect class="box focus" x="500" y="60" width="200" height="70"/><text x="514" y="86" font-weight="600">Streaming</text><text x="514" y="106" class="lbl">controllers → host gamepads</text><text x="514" y="122" class="lbl">remote touch → host pointer</text>
+    <rect class="box" x="790" y="60" width="200" height="70"/><text x="804" y="86" font-weight="600">Stream menu</text><text x="804" y="106" class="lbl">input: focus engine,</text><text x="804" y="122" class="lbl">host input released</text>
+    <rect class="box" x="500" y="230" width="200" height="70"/><text x="514" y="256" font-weight="600">Disconnecting</text><text x="514" y="276" class="lbl">no input admitted</text>
+    <rect class="box danger" x="790" y="230" width="200" height="80"/><text x="804" y="256" font-weight="600">Quit confirmation</text><text x="804" y="276" class="lbl">Cancel focused;</text><text x="804" y="292" class="lbl">quit only on confirm</text>
+    <rect class="box" x="260" y="230" width="170" height="70"/><text x="274" y="256" font-weight="600">Failed</text><text x="274" y="276" class="lbl">alert; focus restored</text>
+    <path class="e2" d="M190,95 L260,95"/><text x="200" y="86" class="lbl">select</text>
+    <path class="e2" d="M430,95 L500,95"/><text x="440" y="86" class="lbl">video</text>
+    <path class="e2" d="M700,85 L790,85"/><text x="712" y="76" class="lbl">Back / chord</text>
+    <path class="e2" d="M790,112 L700,112"/><text x="712" y="128" class="lbl">Resume / Back</text>
+    <path class="e2" d="M860,130 L700,240"/><text x="772" y="196" class="lbl">Disconnect</text>
+    <path class="e2" d="M930,130 L900,230"/><text x="920" y="186" class="lbl">Quit…</text>
+    <path class="e2" d="M790,280 L700,270"/><text x="712" y="300" class="lbl">confirm</text>
+    <path class="e2" d="M500,265 C300,380 120,300 105,130"/><text x="150" y="360" class="lbl">teardown complete → Library, focus on that game</text>
+    <path class="e2" d="M345,130 L345,230"/><text x="352" y="180" class="lbl">error</text>
+    <path class="e2" d="M600,130 C560,190 470,240 430,255"/><text x="470" y="196" class="lbl">host ends / network lost</text>
+    <path class="e2" d="M300,130 C240,170 160,160 120,130"/><text x="168" y="174" class="lbl">Cancel</text>
+    <path class="e2" d="M260,280 C180,280 120,220 95,130"/>
+    <text x="20" y="420" class="lbl">Every arrow out of Streaming first releases all held controller buttons, triggers, sticks, pointer buttons and keys to the host, then retires</text>
+    <text x="20" y="438" class="lbl">the session generation. App backgrounding (TV button, screen saver, sleep) is the same as Disconnect. Only the confirmed Quit path calls the host's quit endpoint.</text>
+  </svg>
+  <figcaption>The states map onto the shared <code>SessionState</code> phases. The only TV-specific additions are the Stream menu state and the rule that tells the GameController framework whether controller input drives the focus engine or goes to the stream.</figcaption>
+</figure>
+
+<!-- 15 =========================================================== -->
+<h2 id="input-map">15. Input map by context</h2>
+<table>
+  <caption>What each control does, by screen. "System" means tvOS handles it and Swiftlight does not see it.</caption>
+  <thead><tr><th scope="col">Control</th><th scope="col">App screens</th><th scope="col">Streaming</th><th scope="col">Stream menu</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Controller left stick / D-pad</th><td>Move focus</td><td>Sent to the host gamepad</td><td>Move focus</td></tr>
+    <tr><th scope="row">Controller A</th><td>Select</td><td>Host</td><td>Select</td></tr>
+    <tr><th scope="row">Controller B</th><td>Back</td><td>Host</td><td>Back (close menu)</td></tr>
+    <tr><th scope="row">Controller Menu (Start / Options)</th><td>System behavior; opens Settings only if hardware shows a distinct Menu press (assumption A1). Settings is always reachable by focus.</td><td>Host; held with View for 1&nbsp;s opens the stream menu</td><td>Back</td></tr>
+    <tr><th scope="row">Controller View (Select / Share / Create)</th><td>No action</td><td>Host; held with Menu for 1&nbsp;s opens the stream menu</td><td>No action</td></tr>
+    <tr><th scope="row">Controller Home / PS / Xbox button</th><td colspan="3">System (Control Center / Home). Not sent to the host on Apple TV.</td></tr>
+    <tr><th scope="row">Other controller buttons, triggers, right stick</th><td>No action</td><td>Host</td><td>No action</td></tr>
+    <tr><th scope="row">Siri Remote touch surface</th><td>Move focus</td><td>Move the host pointer (unless Remote pointer is Off)</td><td>Move focus</td></tr>
+    <tr><th scope="row">Siri Remote click / select</th><td>Select; long press for actions</td><td>Host left click (held while pressed); hold past 0.5&nbsp;s and move to start drag lock</td><td>Select</td></tr>
+    <tr><th scope="row">Siri Remote Play/Pause</th><td>Actions menu on the focused item</td><td>Host right click</td><td>No action</td></tr>
+    <tr><th scope="row">Siri Remote Back (Menu)</th><td>Back; on Computers, exit to Home Screen</td><td>Open the stream menu (never sent to host, never exits)</td><td>Close the menu</td></tr>
+    <tr><th scope="row">Siri Remote TV / Home button</th><td colspan="3">System. During a stream it leaves the app, which ends the stream locally.</td></tr>
+  </tbody>
+</table>
+<p>Controllers and the remote reach the host as separate devices: a controller is always a gamepad, the remote is always a pointer. Using both at once is allowed and does not conflict. The availability and exact system mapping of each control is listed in the design document's capability table and must be confirmed on hardware.</p>
+
+</main>
+</body>
+</html>

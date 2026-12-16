@@ -11,7 +11,8 @@ The Apple TV destination builds for the tvOS Simulator and for generic tvOS devi
 It links the same shared app module and libraries as the Mac, iPhone and iPad
 builds. `TVContentView` is a placeholder that says streaming is unavailable. It does
 not discover, pair, stream, navigate with focus or map Siri Remote/controller input.
-Those belong to a later, separately designed phase.
+Those belong to a later, separately designed phase. The proposed Phase 2 design is
+[docs/dev/tvos-phase2-design.md](../../docs/dev/tvos-phase2-design.md); it is not implemented.
 
 A successful build is not tested Apple TV support. No live stream, physical
 decode/HDR/frame-rate behavior, audio route, controller route or install on a real
