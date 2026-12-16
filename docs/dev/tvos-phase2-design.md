@@ -87,7 +87,11 @@ Apollo OTP pairing, where the person would type a code shown by the computer, is
 Settings is a pushed list of sections. Each section opens the shared controls from `StreamSettingsSections` and the Advanced network preference section.
 
 - **Saving:** there is no Save/Cancel sheet on tvOS. Each change saves at once through the existing `saveSettings` and applies to the next stream.
-- **Bitrate:** tvOS has no `Slider`. Because typing a number is the slowest input on a TV, use a Picker of bitrate steps on tvOS instead of the shared numeric field. This is a narrow `#if os(tvOS)` branch in the shared section.
+- **Bitrate:** tvOS has no `Slider` (the shared section already omits it there and keeps the numeric field, `StreamSettingsSections.swift:135-142`). Because typing a number is the slowest input on a TV, Automatic bitrate stays the default and the manual value becomes a Picker on tvOS, in a narrow `#if os(tvOS)` branch of the shared section:
+  - Steps for HEVC and AV1: 5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150 Mbps (the shared 1–150 range).
+  - Steps for PyroWave: the same steps plus 200, 300, 400, 500, 600, 800, 1000 Mbps (the shared slider range).
+  - **A saved value that is not a step** (from an earlier manual entry, or a value synced from defaults) is shown as an extra "Custom: *N* Mbps" row selected at the top of the Picker, and is kept unchanged until the person picks a step. It is never rounded silently.
+  - **Manual PyroWave values above 1000 Mbps** (the shared footer allows up to 10000) stay reachable through a "Custom value…" row that opens the shared numeric field. Values outside the range that `StreamSettings` validates are rejected with the existing message.
 - **Mac-only and touch-only controls:** they stay excluded, as they are today.
 - **New TV-only section, "Remote and Controllers":**
   - Remote pointer: Off, Low, Medium (default), High.
@@ -103,8 +107,9 @@ Settings is a pushed list of sections. Each section opens the shared controls fr
 
 ### 5.7 During a stream
 
-- No app chrome over the video. Statistics appear only if enabled. They use the existing Metal statistics overlay, so the stream is never covered by a SwiftUI layer.
-- A hint, "Press Back on the remote, or hold View + Menu, for the stream menu", shows once per stream for four seconds. It can be turned off and uses the same overlay path.
+- No app chrome over the video while streaming. Statistics appear only if enabled and use the existing Metal statistics overlay, so statistics never put a SwiftUI layer over the video. The stream menu, by contrast, is necessarily a UI layer over the video while it is open.
+- A hint, "Press Back on the remote, or hold View + Menu, for the stream menu", shows once per stream for four seconds and can be turned off.
+- **New overlay content is needed for the hint**, the "Controller disconnected" notice and the drag-lock indicator. The existing Metal overlay draws only statistics rows (`[StreamStatisticRow]`, keyed by `StatisticsRasterKey` in `MobileStreamSurface.swift:851-859` and `:944`); it cannot draw arbitrary text today. Phase 2 adds a small transient-notice content type beside the statistics rows, rendered in the same Metal path. This is new work in steps 6 and 7. Following the repository's in-stream UI rules, it is off when hidden (no rasterization or uploads), it coexists with statistics, each notice is also posted as a VoiceOver announcement, and frame-to-display latency is compared with notices hidden and visible before any no-regression claim.
 - The **stream menu** opens with Siri Remote **Back**. This follows Apple's rule for games: Back opens a pause menu and pressing it again resumes ([Remotes](https://developer.apple.com/design/human-interface-guidelines/remotes)). With a controller, hold **View and Menu together for one second**.
 - In the stream menu, **Resume** has initial focus:
   - **Statistics** toggles the existing overlay.
@@ -117,8 +122,11 @@ Settings is a pushed list of sections. Each section opens the shared controls fr
 
 - **Disconnect** (menu) → teardown → Library with focus on the streamed game, now marked Running. No alert. The library refreshes, as on mobile, to show the game still running.
 - **Quit Remote Application…** → confirmation (Cancel focused). Confirm → local disconnect first, then the host quit, the same order as `MobileContentView` today → Library with focus on that cover.
-- **App leaves the foreground** (TV button, sleep, screen saver, switching apps): same as Disconnect. This matches the mobile policy that backgrounding ends the local stream.
-- **Host ends the stream, network loss, audio failure, decode failure:** teardown → Library → alert "The stream ended" with the existing session message. **Reconnect** (focused) appears only if the computer still reports that game running; otherwise only OK. Focus returns to the game.
+- **App moves to the background** (scene phase `.background`, for example after the TV button or switching apps): same as Disconnect, matching the mobile policy, which disconnects only on `.background` (`MobileContentView.swift:102-113`); `.inactive` only clears scene activity and pauses input admission. The stream keeps the idle timer disabled, as mobile does (`MobileStreamingSession.swift:129`, `:234`), so the screen saver should not start during a stream. What the Apple TV actually does on screen saver, sleep, HDMI input change or the TV turning off during a stream is a hardware check (A7), not a claim.
+- **Host ends the stream, network loss, audio failure, decode failure:** teardown → Library → alert "The stream ended" with the existing session message. **Reconnect** (focused) appears only if a fresh status check says the computer still runs that game; otherwise only OK. Focus returns to the game.
+  - **This is a TV-specific divergence.** After an error end, the mobile flow shows the message and deliberately does not refresh (`MobileContentView.swift:95-99` refreshes only when `session.errorMessage == nil`). The TV flow adds one bounded host status query after teardown completes, using the existing host client, with a 3-second timeout and no retry.
+  - While it runs, the alert shows the message with OK only. If the query confirms the same app id is running, Reconnect is added. On timeout, error, a different app or no running app, the alert stays OK-only, so the decision is never made from stale state.
+  - The query is cancelled if the person dismisses the alert, selects another computer or the app moves to the background.
 
 ### 5.9 Error and recovery summary
 
@@ -131,16 +139,16 @@ Settings is a pushed list of sections. Each section opens the shared controls fr
 | Library empty | "No applications" with Refresh | Refresh |
 | Launch refused (another game running) | Switch Applications confirmation | Cancel |
 | Stream failed to start | Alert with session message; OK | Back to the game's cover |
-| Stream ended unexpectedly | Alert, Reconnect if valid, OK | Reconnect, else OK |
+| Stream ended unexpectedly | Alert with OK; Reconnect added only after the bounded status check confirms the game is still running | Reconnect if added, else OK |
 | Selected codec or HDR not supported by this Apple TV | Existing compatibility message from stream preparation; suggests changing Settings › Video | OK, then the cover |
-| Controller disconnects mid-stream | Toast "Controller disconnected" via the overlay path; stream continues | None (full screen) |
+| Controller disconnects mid-stream | "Controller disconnected" notice through the new overlay notice content (section 5.7); stream continues | None (full screen) |
 
 ## 6. Focus rules
 
 These follow [Focus and selection](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection): every element reachable by direction, no focus moves without the person's action except when the focused item disappears, and no focus shown in full-screen video.
 
 - Each row (top bar, saved computers, nearby, each grid row) is a `focusSection()` (tvOS 15+), so vertical moves land in the expected row rather than the geometrically nearest item.
-- Initial focus uses `defaultFocus` (tvOS 16+) with a `prefersDefaultFocus` fallback (tvOS 14+). Below tvOS 16, `prefersDefaultFocus` inside a `focusScope` gives the same result.
+- Initial focus uses `defaultFocus` (tvOS 16+), which is available at the tvOS 17.0 deployment target, so no older fallback is needed.
 - **Restoration:**
   - Dismissing a modal or alert returns focus to the element that opened it.
   - Back from the Library focuses the same computer tile.
@@ -178,7 +186,8 @@ Apple's UI mapping outside gameplay ([Game controls](https://developer.apple.com
 - A selects.
 - B goes back.
 - Thumbsticks and the D-pad move focus.
-- Menu opens Settings, matching Apple's "opens game settings" and Swiftlight's existing `.settings` menu action.
+- **Settings is always reachable through focus**, from the focusable Settings button in the top bar of Computers and Library. That is the guaranteed route.
+- A controller Menu → Settings shortcut matching Apple's "opens game settings" mapping is **optional and conditional on A1**. On tvOS the app screens use the responder chain, and Swiftlight's existing `.settings` action comes from `ControllerMenuInputState`/`ControllerMenuNavigation`, which tvOS does not use (section 6). Add the shortcut only if hardware shows that a controller's Menu press reaches the responder chain as a distinct event, for example a `UIPress` of type `.menu` that the app can tell apart from B. If it arrives only as the system Back/exit command, Menu keeps the system behavior and no shortcut is added.
 - Left/right shoulder buttons are unused on these screens.
 - Home is reserved by the system.
 
@@ -210,7 +219,7 @@ During a stream the remote is a mouse for the host, read through `GCMicroGamepad
 | --- | --- |
 | Slide on the touch surface | Move the pointer by the change since the last sample × sensitivity |
 | Press (click) | Left click: button down on press, up on release |
-| Press and hold for 0.5 s | Start **drag lock**: left button stays down and sliding drags. The next press releases it. A small "Dragging" indicator is drawn by the overlay path while it is on. |
+| Press and hold for 0.5 s, then slide | Start **drag lock**: the left button stays down and sliding drags. The next press releases it. A small "Dragging" notice is shown through the new overlay notice content (section 5.7) while it is on. |
 | Play/Pause | Right click (Apple's "secondary button behavior" in games) |
 | Back | Stream menu; never sent to the host |
 | Taps without a press | **Ignored.** Apple warns that a resting thumb causes stray taps during live video. |
@@ -224,6 +233,7 @@ Accidental-input prevention:
 
 - **Dead zone:** movement under a small dead zone after touch-down is not sent, so resting a thumb does not nudge the pointer.
 - **Fresh touch after the menu:** after the stream menu closes, the first touch is ignored until it lifts. The press that closed the menu cannot leak into the game as a click.
+- **Drag lock needs movement:** holding a press for 0.5 s alone does **not** latch the button; the press stays an ordinary held click (button down until release), so hold-to-fire in a game behaves normally. The lock engages only if the touch then moves beyond the dead zone while still pressed past 0.5 s, and it is released by the next press, by opening the stream menu, or after 10 s without touch. These thresholds are proposed defaults to tune on hardware (R4); if A4 shows the clickpad cannot report movement while pressed, drag lock is dropped rather than made to latch on time alone.
 - **Opening the menu releases the remote too:** it releases a held click or drag lock as well as controller input.
 - **Controller and remote together:** the remote's pointer and a controller can be used together; they are separate host devices and do not conflict.
 
@@ -263,7 +273,11 @@ Phase 1 noted that `SavedHostStore` writes `hosts.json` to Application Support, 
 
 Decision for Phase 2:
 
-- **Saved computers:** on tvOS, the app passes a store backed by `UserDefaults`. This is nonsecret metadata: id, name and address. A few hundred bytes per computer stays far below the limit. The package's file store remains the default on other platforms; the package already accepts an injected location, so this is a narrow TV adapter or a small protocol, not a behavior change elsewhere.
+- **Saved computers: an app-side TV store, no package change.** `SavedHostStore` is a concrete actor that takes only a file `URL` and writes with `FileManager` (`Packages/moonlight-apple-host/Sources/MoonlightGameStreamHost/SavedHosts.swift:13-38`), so a `UserDefaults` backing cannot be injected into it. Its only consumers are the app coordinators (`Sources/desktop/ClientModel.swift:53`, `Sources/mobile/MobileClientModel.swift:31`); no package API takes a store. The design therefore:
+  - adds a small app-internal protocol in `Sources/shared/SwiftlightApp` with the three operations the coordinators use, `load()`, `upsert(_:)` and `remove(id:)`, over the package's public `SavedHost` (already `Codable`);
+  - conforms a thin wrapper around `SavedHostStore` to it for Mac, iPhone and iPad, so their file location and behavior are unchanged;
+  - adds `Sources/tv` `TVSavedHostStore`, which keeps the same `[SavedHost]` JSON under one `UserDefaults` key and copies `SavedHostStore`'s semantics exactly: upsert removes entries with the same id **or** the same address before appending, and saves sorted by name with `localizedStandardCompare`.
+  This is nonsecret metadata, a few hundred bytes per computer, far below the tvOS defaults limit. The reusable host package's public API and its standalone checks are unaffected. A package-level storage protocol is not needed for Phase 2; if another client later wants it, that is a separate public API addition with the package's own standalone gate.
 - **Client identity and certificate pins:** stay in the Keychain (`SecItem*`, tvOS 9+).
 - **Cover artwork:** stays in Caches. It is re-fetched if purged.
 - **Settings:** already in user defaults; keep their size bounded.
@@ -295,7 +309,7 @@ Decision for Phase 2:
 
 | Responsibility | Today | Phase 2 proposal |
 | --- | --- | --- |
-| Host list, selection, pairing, refresh, launch preparation, remote actions | `MobileClientModel` (`Sources/mobile`, Foundation-only, `#if os(iOS)`) | Move to `Sources/shared/SwiftlightApp` as a shared client model compiled for iOS and tvOS, **with no behavior change** and its existing tests. Mobile keeps its views. |
+| Host list, selection, pairing, refresh, launch preparation, remote actions | `MobileClientModel` (`Sources/mobile`, Foundation and Combine, no UIKit, `#if os(iOS)`) | Move to `Sources/shared/SwiftlightApp` as a shared client model compiled for iOS and tvOS, **with no behavior change**. No test references it today, so step 1 first adds characterization tests (section 13). Mobile keeps its views. |
 | Settings controls | `StreamSettingsSections` (shared) | Reuse; add the tvOS bitrate Picker branch and a TV-only "Remote and Controllers" section in `Sources/tv` |
 | Remote action text | `RemoteApplicationAction` (shared) | Reuse unchanged |
 | Library grid | `AppLibraryGrid` (shared) | Reuse the data and actions; add a tvOS cover style using the system focus effect; drop `onHover` (already excluded) |
@@ -303,20 +317,27 @@ Decision for Phase 2:
 | Stream surface and input | `MobileStreamSurface` (UIKit, touch) | New `Sources/tv` surface: Metal layer host plus a `GCEventViewController` root; remote pointer adapter; no touch gestures |
 | Controller sessions, feedback | `ControllerHub` (shared) | Reuse; add the View+Menu hold recogniser as a tvOS-only policy beside `ControllerMenuInputState` in `SwiftlightCore` so it is unit-testable |
 | Menu navigation for controllers | `ControllerMenuNavigation` (shared, iOS/Mac) | Not used on tvOS |
-| Saved computers | `SavedHostStore` file at Application Support | tvOS injects a `UserDefaults`-backed location (section 10) |
+| Saved computers | `SavedHostStore` file at Application Support, created directly by each coordinator | App-internal persistence protocol; file wrapper on Mac/iOS, `TVSavedHostStore` on tvOS (section 10). No package change. |
 | Scenes | `SwiftlightApp` `#elseif os(tvOS)` → `TVContentView` | `TVContentView` becomes the root `NavigationStack` |
 
 ## 13. Incremental implementation plan
 
 Each step is a reviewable change that builds the tvOS, iOS and Mac destinations and keeps existing tests passing.
 
-1. **Shared client model.** Move `MobileClientModel`'s logic to shared code with no behavior change; mobile uses it unchanged. Tests: existing mobile model tests on iOS; compile for tvOS.
-2. **TV storage adapter.** `UserDefaults`-backed saved-computer location on tvOS; Keychain identity unchanged. Tests: round-trip and migration-free load on tvOS simulator.
+1. **Characterize, then share the client model.** No test references `MobileClientModel` today, so there is nothing yet to show "no behavior change". First add characterization tests, against the current iOS model and with the existing scripted-reply host fixtures and an in-memory store, covering:
+   - host selection and the per-host status/app refresh, including a refresh racing a selection change;
+   - add-by-address success and failure messages;
+   - pairing begin, cancel and failure, and the PIN being cleared on cancel;
+   - launch preparation, its cancellation and the running-application conflict path;
+   - the remote quit/switch action requiring confirmation and its host/generation checks;
+   - foreground/streaming flags gating refresh and artwork loading.
+   Then move the logic to shared code behind the persistence protocol (section 10) and run the same tests unchanged on iOS, plus compile for tvOS. The diff is reviewed as a move.
+2. **TV storage adapter.** `TVSavedHostStore` and the file wrapper (section 10); Keychain identity unchanged. Tests: a shared contract test run against both implementations (round-trip, upsert replacing by id and by address, name sort, remove, empty load); relaunch on the tvOS simulator.
 3. **Computers, Add Computer and Pairing screens.** Focus sections, initial focus and restoration (section 6), tile states, address entry, PIN modal. Tests: tvOS simulator UI tests driving focus with remote presses; pairing against the existing fake-host fixtures where possible.
 4. **Library and actions.** Cover grid with system focus, Running badge, actions menu, Switch/Quit confirmations with Cancel focused. Tests: UI tests for focus restoration and that Quit needs confirmation.
-5. **Settings.** Pushed sections, immediate save, tvOS bitrate Picker, Remote and Controllers section. Tests: settings round-trip, defaults (pointer Medium, hint On).
-6. **Stream surface, controller routing and the stream menu.** `GCEventViewController` routing, View+Menu hold, Back to menu, held-input release on every transition, Disconnect and confirmed Quit. Tests: unit tests for the hold recogniser and release ordering; simulator runs of menu open/close; **first live stream on a physical Apple TV**.
-7. **Remote pointer.** Relative pointer, sensitivity, drag lock, dead zone, fresh-touch rule. Tests: unit tests on the delta/gesture state machine; physical remote tuning.
+5. **Settings.** Pushed sections, immediate save, tvOS bitrate Picker with Custom row (section 5.5), Remote and Controllers section; Settings reachable by focus; the Menu shortcut only if A1 allows it. Tests: settings round-trip, defaults (pointer Medium, hint On), an off-step saved bitrate shown as Custom and preserved.
+6. **Stream surface, controller routing, overlay notices and the stream menu.** `GCEventViewController` routing, View+Menu hold, Back to menu, held-input release on every transition, Disconnect and confirmed Quit, bounded post-error status check before Reconnect, and the new transient-notice overlay content. Tests: unit tests for the hold recogniser, release ordering and the status-check timeout; notice content hidden by default with no rasterization while hidden, coexisting with statistics, announced to VoiceOver; simulator runs of menu open/close; **first live stream on a physical Apple TV**, with frame-to-display latency compared with notices hidden and visible.
+7. **Remote pointer.** Relative pointer, sensitivity, movement-gated drag lock with its timeouts, dead zone, fresh-touch rule. Tests: unit tests on the delta/gesture state machine, including that a held press without movement never latches; physical remote tuning.
 8. **Assets and polish.** Layered app icon, static Top Shelf image, one-time hint, VoiceOver stream element. Tests: asset catalog validation; VoiceOver pass on hardware.
 9. **Later, separately chosen:** stream keyboard, display mode matching, OTP pairing, iCloud computer sync, controller-driven pointer.
 
@@ -342,16 +363,17 @@ No row may be reported as accepted from a column to its left. A simulator pass i
 
 Assumptions to confirm on hardware (*Unverified* in Apple's current documents):
 
-- A1. With `controllerUserInteractionEnabled = true`, a controller's B and Menu behave as Back and Settings in SwiftUI screens, and with `false` neither reaches the responder chain.
+- A1. With `controllerUserInteractionEnabled = true`, a controller's B and Menu behave as Back and Settings in SwiftUI screens, and with `false` neither reaches the responder chain. Also whether a controller's Menu press can be told apart from B as a distinct `.menu` press, which decides the optional Menu → Settings shortcut (section 7.2).
 - A2. The Home/TV button is never delivered to the app.
 - A3. Every supported controller exposes View and Menu separately on tvOS.
 - A4. Whether the second-generation clickpad reports movement while pressed (affects whether drag lock is needed).
 - A5. Whether Application Support persists on current tvOS (design avoids relying on it).
 - A6. Apple's tvOS app icon layer sizes (not in the Markdown page read); take them from Xcode's asset catalog template.
+- A7. What happens to a running stream on screen saver, sleep, HDMI input change or the TV turning off, given the idle timer is disabled during streams.
 
 Risks:
 
-- R1. Moving `MobileClientModel` to shared code touches the mobile app; mitigate with a no-behavior-change step and existing tests before any TV screen uses it.
+- R1. Moving `MobileClientModel` to shared code touches the mobile app, and no test covers it today. Mitigation: the characterization tests of step 1 land and pass on the current iOS model before the move, and run unchanged after it, before any TV screen uses the shared model.
 - R2. Main-run-loop presentation on Apple TV is unprofiled; the existing rule that frame pacing must be measured before latency claims applies.
 - R3. Codec and HDR support may differ by Apple TV model; first streams should use the most conservative settings (HEVC 8-bit SDR at the TV's output mode) before trying others.
 - R4. Pointer sensitivity cannot be tuned without a real remote.

@@ -301,7 +301,7 @@
     <div class="stats">1920&times;1080 &middot; 60 fps<br>Decode 3.1 ms<br>Network 0.0% lost</div>
     <div class="toast">Press <strong>Back</strong> on the remote, or hold <strong>View + Menu</strong>, for the stream menu</div>
   </div>
-  <figcaption>Video fills the screen; no app chrome is drawn over it. The pointer is the computer's own cursor, moved by the remote's touch surface. Statistics are off unless the person turns them on. The toast appears once per stream for four seconds, can be turned off in Settings, and is drawn in the existing Metal overlay path rather than as a SwiftUI layer over the video.</figcaption>
+  <figcaption>Video fills the screen; no app chrome is drawn over it. The pointer is the computer's own cursor, moved by the remote's touch surface. Statistics are off unless the person turns them on. The hint appears once per stream for four seconds and can be turned off in Settings. It needs new notice content in the Metal overlay: the existing overlay draws only statistics rows today (design section 5.7).</figcaption>
 </figure>
 
 <!-- 9 ============================================================ -->
@@ -345,7 +345,7 @@
       <span class="pill">OK</span>
     </div>
   </div>
-  <figcaption>After an unexpected end, focus returns to the game that was streaming. Reconnect is offered only when the computer still reports that game as running; otherwise the alert has OK alone. After a deliberate Disconnect there is no alert: the Library appears with the game focused and marked Running.</figcaption>
+  <figcaption>After an unexpected end, focus returns to the game that was streaming. The alert first shows OK alone; Reconnect is added only if one bounded status check (3-second timeout) confirms the computer still runs that game. After a deliberate Disconnect there is no alert: the Library appears with the game focused and marked Running.</figcaption>
 </figure>
 
 <!-- 11 =========================================================== -->
@@ -467,12 +467,12 @@
     <tr><th scope="row">Controller left stick / D-pad</th><td>Move focus</td><td>Sent to the host gamepad</td><td>Move focus</td></tr>
     <tr><th scope="row">Controller A</th><td>Select</td><td>Host</td><td>Select</td></tr>
     <tr><th scope="row">Controller B</th><td>Back</td><td>Host</td><td>Back (close menu)</td></tr>
-    <tr><th scope="row">Controller Menu (Start / Options)</th><td>Open Settings (Apple's UI mapping for Menu; confirm on hardware)</td><td>Host; held with View for 1&nbsp;s opens the stream menu</td><td>Back</td></tr>
+    <tr><th scope="row">Controller Menu (Start / Options)</th><td>System behavior; opens Settings only if hardware shows a distinct Menu press (assumption A1). Settings is always reachable by focus.</td><td>Host; held with View for 1&nbsp;s opens the stream menu</td><td>Back</td></tr>
     <tr><th scope="row">Controller View (Select / Share / Create)</th><td>No action</td><td>Host; held with Menu for 1&nbsp;s opens the stream menu</td><td>No action</td></tr>
     <tr><th scope="row">Controller Home / PS / Xbox button</th><td colspan="3">System (Control Center / Home). Not sent to the host on Apple TV.</td></tr>
     <tr><th scope="row">Other controller buttons, triggers, right stick</th><td>No action</td><td>Host</td><td>No action</td></tr>
     <tr><th scope="row">Siri Remote touch surface</th><td>Move focus</td><td>Move the host pointer (unless Remote pointer is Off)</td><td>Move focus</td></tr>
-    <tr><th scope="row">Siri Remote click / select</th><td>Select; long press for actions</td><td>Host left click; long press then move to drag</td><td>Select</td></tr>
+    <tr><th scope="row">Siri Remote click / select</th><td>Select; long press for actions</td><td>Host left click (held while pressed); hold past 0.5&nbsp;s and move to start drag lock</td><td>Select</td></tr>
     <tr><th scope="row">Siri Remote Play/Pause</th><td>Actions menu on the focused item</td><td>Host right click</td><td>No action</td></tr>
     <tr><th scope="row">Siri Remote Back (Menu)</th><td>Back; on Computers, exit to Home Screen</td><td>Open the stream menu (never sent to host, never exits)</td><td>Close the menu</td></tr>
     <tr><th scope="row">Siri Remote TV / Home button</th><td colspan="3">System. During a stream it leaves the app, which ends the stream locally.</td></tr>
