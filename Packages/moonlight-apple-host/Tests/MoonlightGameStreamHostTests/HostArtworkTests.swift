@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @testable import MoonlightGameStreamHost
 
 @Test func artworkUsesPinnedHTTPSContractAndCachedCustomPort() async throws {
+    try requireSystemImageTypes()
     let address = try HostAddress("[2001:db8::7]:48089")
     let vault = try ArtworkVault(paired: true), peer = try ArtworkPeer()
     let client = HostClient(address: address, hostID: "cover-fixture", identityStore: vault, transport: peer)
@@ -60,6 +61,7 @@ import UniformTypeIdentifiers
 }
 
 @Test func artworkValidationAcceptsRasterAndRejectsMalformedOrOversizedContent() throws {
+    try requireSystemImageTypes()
     for type in [UTType.png, .jpeg] { try HostArtwork.validate(makeCover(type: type)) }
     let image = try makeCover()
     for invalid in [Data(), Data("<root status_code=\"404\"/>".utf8), Data(image.prefix(image.count / 2)),
@@ -71,12 +73,22 @@ import UniformTypeIdentifiers
 }
 
 @Test func artworkRequestsAreRejectedAfterPairingWasForgotten() async throws {
+    try requireSystemImageTypes()
     let vault = try ArtworkVault(paired: true), peer = try ArtworkPeer()
     let client = try HostClient(address: HostAddress("fixture.invalid"), hostID: "cover-fixture", identityStore: vault, transport: peer)
     _ = try await client.artwork(appID: 17)
     try await client.forgetPairing()
     await #expect(throws: HostError.notPaired) { try await client.artwork(appID: 18) }
     #expect(await peer.requests.filter { $0.url.path == "/appasset" }.count == 1)
+}
+
+/// HostArtwork requires the image source's type to conform to `UTType.image`. Where the
+/// system reports no image-type conformance (observed in one command sandbox during
+/// validation), every valid cover is rejected. Fail with that prerequisite rather than
+/// a misleading `.invalidArtwork`.
+private func requireSystemImageTypes() throws {
+    try #require(UTType.png.conforms(to: .image) && UTType.jpeg.conforms(to: .image),
+        "System type conformance is unavailable (e.g. a command sandbox without LaunchServices); run the host tests outside it")
 }
 
 private func makeCover(width: Int = 8, height: Int = 12, type: UTType = .png, frames: Int = 1) throws -> Data {
