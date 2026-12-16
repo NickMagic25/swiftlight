@@ -90,7 +90,7 @@ let package = Package(
             linkerSettings: [.linkedFramework("Metal"), .linkedFramework("Foundation"), .linkedFramework("QuartzCore")]),
         .target(name: "CNativeVideoABI", dependencies: [.product(name: "MoonlightAppleVideo", package: "moonlight-apple-decoder")],
             path: "Sources/shared/CNativeVideoABI", publicHeadersPath: "include"),
-        .target(name: "SwiftlightVideo", dependencies: ["CPyrowaveBridge", "CNativeVideoABI",
+        .target(name: "SwiftlightVideo", dependencies: ["SwiftlightCore", "CPyrowaveBridge", "CNativeVideoABI",
                 .product(name: "MoonlightAppleVideo", package: "moonlight-apple-decoder")], path: "Sources/shared/SwiftlightVideo"),
         .executableTarget(name: "SwiftlightApp", dependencies: ["SwiftlightCore", "SwiftlightVideo", "SwiftlightHost", "SwiftlightTransport",
                                                            controllerCore, appleControllers],

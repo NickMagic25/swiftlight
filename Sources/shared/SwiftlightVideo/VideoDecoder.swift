@@ -4,6 +4,7 @@ import Metal
 import MoonlightAppleVideo
 import CNativeVideoABI
 import CPyrowaveBridge
+import SwiftlightCore
 
 public enum VideoCodec: String, Codable, Sendable, CaseIterable {
     case hevc, av1, pyrowave
@@ -43,6 +44,8 @@ public struct VideoFailure: Error, CustomStringConvertible, Sendable {
 public struct CompressedFrame: Sendable {
     public var bytes: Data
     public var id: UInt64
+    /// Host RTP cadence reference; media PTS may instead have been synthesized on receipt.
+    public var rtpTimestamp: UInt32?
     public var presentationTimeNanoseconds: Int64
     public var randomAccess: Bool
     /// These timestamps MUST already be in mav_monotonic_time_ns's clock domain.
@@ -57,13 +60,15 @@ public struct CompressedFrame: Sendable {
     public init(bytes: Data, id: UInt64, presentationTimeNanoseconds: Int64 = 0, randomAccess: Bool = false,
                 arrivalNanoseconds: UInt64 = 0, firstPacketNanoseconds: UInt64 = 0, transportTiming: TransportFrameTiming? = nil,
                 hostProcessingMilliseconds: Double? = nil,
-                pyrowaveFragments: [PyrowavePacketFragment] = [], pyrowaveCriticalPackets: UInt32 = 0, color: VideoColor? = nil) {
+                pyrowaveFragments: [PyrowavePacketFragment] = [], pyrowaveCriticalPackets: UInt32 = 0, color: VideoColor? = nil,
+                rtpTimestamp: UInt32? = nil) {
         self.bytes = bytes; self.id = id; self.presentationTimeNanoseconds = presentationTimeNanoseconds
         self.randomAccess = randomAccess; self.arrivalNanoseconds = arrivalNanoseconds; self.firstPacketNanoseconds = firstPacketNanoseconds
         self.transportTiming = transportTiming
         self.hostProcessingMilliseconds = hostProcessingMilliseconds
         self.pyrowaveFragments = pyrowaveFragments; self.pyrowaveCriticalPackets = pyrowaveCriticalPackets
         self.color = color
+        self.rtpTimestamp = rtpTimestamp
     }
 }
 
@@ -278,6 +283,8 @@ public final class DecodedFrame: @unchecked Sendable {
     let gpuFrame: PyrowaveGPUFrame?
     public let id: UInt64
     public let generation: UInt64
+    /// Scalar capture identity only; it retains no compressed bytes or native owner.
+    public let pacingToken: PacingFrameToken?
     public let width: Int
     public let height: Int
     public let bitDepth: Int
@@ -317,17 +324,20 @@ public final class DecodedFrame: @unchecked Sendable {
                 firstPacketNanoseconds: UInt64 = 0, admissionNanoseconds: UInt64 = 0,
                 hostProcessingMilliseconds: Double? = nil,
                 scheduledArrivalNanoseconds: UInt64 = 0, vtSubmitNanoseconds: UInt64 = 0,
-                decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil) {
+                decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil,
+                pacingToken: PacingFrameToken? = nil) {
         self.init(pixelBuffer: pixelBuffer, gpuFrame: nil, id: id, generation: generation, width: width, height: height,
             bitDepth: bitDepth, color: color, callbackNanoseconds: callbackNanoseconds, hardwareAccelerated: hardwareAccelerated,
             firstPacketNanoseconds: firstPacketNanoseconds, admissionNanoseconds: admissionNanoseconds,
             hostProcessingMilliseconds: hostProcessingMilliseconds, scheduledArrivalNanoseconds: scheduledArrivalNanoseconds,
-            vtSubmitNanoseconds: vtSubmitNanoseconds, decodeStages: decodeStages, transportStages: transportStages)
+            vtSubmitNanoseconds: vtSubmitNanoseconds, decodeStages: decodeStages, transportStages: transportStages,
+            pacingToken: pacingToken)
     }
     init(pixelBuffer: CVPixelBuffer?, gpuFrame: PyrowaveGPUFrame?, id: UInt64, generation: UInt64, width: Int, height: Int,
          bitDepth: Int, color: VideoColor, callbackNanoseconds: UInt64, hardwareAccelerated: Bool,
          firstPacketNanoseconds: UInt64, admissionNanoseconds: UInt64, hostProcessingMilliseconds: Double?,
-         scheduledArrivalNanoseconds: UInt64, vtSubmitNanoseconds: UInt64, decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil) {
+         scheduledArrivalNanoseconds: UInt64, vtSubmitNanoseconds: UInt64, decodeStages: DecodeStageTiming? = nil, transportStages: TransportStageTiming? = nil,
+         pacingToken: PacingFrameToken? = nil) {
         self.pixelBuffer = pixelBuffer; self.gpuFrame = gpuFrame
         self.id = id; self.generation = generation; self.width = width; self.height = height
         self.bitDepth = bitDepth; self.color = color; self.callbackNanoseconds = callbackNanoseconds; self.hardwareAccelerated = hardwareAccelerated
@@ -335,6 +345,7 @@ public final class DecodedFrame: @unchecked Sendable {
         self.scheduledArrivalNanoseconds = scheduledArrivalNanoseconds; self.vtSubmitNanoseconds = vtSubmitNanoseconds
         self.decodeStages = decodeStages; self.transportStages = transportStages
         self.hostProcessingMilliseconds = hostProcessingMilliseconds
+        self.pacingToken = pacingToken
         Self.ownership.acquire()
     }
     deinit { Self.ownership.release() }
@@ -420,12 +431,14 @@ public struct DecoderStatistics: Codable, Sendable {
 /// Synchronous rejection releases it in submit. No buffer or compressed bytes live
 /// here, and the decoder's bounded admission limits pending instances.
 private final class SubmissionMetadata: Sendable {
+    let pacingToken: PacingFrameToken?
     let hostProcessingMilliseconds: Double?
     let color: VideoColor?
     let arrivalNanoseconds: UInt64
     let firstPacketNanoseconds: UInt64
     let transportTiming: TransportFrameTiming?
-    init(_ frame: CompressedFrame, fallbackColor: VideoColor? = nil) {
+    init(_ frame: CompressedFrame, fallbackColor: VideoColor? = nil, pacingToken: PacingFrameToken? = nil) {
+        self.pacingToken = pacingToken
         hostProcessingMilliseconds = frame.hostProcessingMilliseconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         color = frame.color ?? fallbackColor
         arrivalNanoseconds = frame.arrivalNanoseconds; firstPacketNanoseconds = frame.firstPacketNanoseconds
@@ -437,12 +450,18 @@ private final class SubmissionMetadata: Sendable {
 /// No decoder/control call or external closure executes under this lock.
 private final class CompletionMailbox: @unchecked Sendable {
     let lock = NSLock()
+    let pacingRecorder: PacingCaptureRecorder?
     var latest: DecodedFrame?
     var statistics = DecoderStatistics()
     var suppressOutput = false
     var frameAvailableHandler: (@Sendable () -> Void)?
+    init(pacingRecorder: PacingCaptureRecorder? = nil) { self.pacingRecorder = pacingRecorder }
     func complete(_ value: mav_completion, gpuFrame: PyrowaveGPUFrame? = nil, backendTrace: sva_decode_trace? = nil) {
         let metadata = value.caller_context.map { Unmanaged<SubmissionMetadata>.fromOpaque($0).takeRetainedValue() }
+        if let token = metadata?.pacingToken, let pacingRecorder {
+            pacingRecorder.bindGeneration(token, generation: value.generation)
+            pacingRecorder.admitted(token, at: value.trace.admission_ns == 0 ? nil : Double(value.trace.admission_ns) / 1_000_000_000)
+        }
         // takeUnretainedValue does not consume decoder ownership. DecodedFrame's strong
         // property performs ARC retention before returning through the C callback.
         var copied = value, backend = sva_decode_trace()
@@ -463,8 +482,10 @@ private final class CompletionMailbox: @unchecked Sendable {
             transportStages: metadata.flatMap { metadata in
                 metadata.transportTiming.map { TransportStageTiming($0, firstPacket: metadata.firstPacketNanoseconds,
                     enqueue: metadata.arrivalNanoseconds, admission: value.trace.admission_ns) }
-            }) : nil
+            }, pacingToken: metadata?.pacingToken) : nil
         var available: (@Sendable () -> Void)?
+        var replacedToken: PacingFrameToken?
+        var terminal: PacingTerminalOutcome?
         lock.lock()
         statistics.completed += 1
         let recoverableDrop = value.status == MAV_COMPLETION_DROPPED && value.result == MAV_MALFORMED_INPUT
@@ -494,19 +515,31 @@ private final class CompletionMailbox: @unchecked Sendable {
                     callbackNanoseconds: value.trace.callback_ns)
             }
             statistics.hardwareValidated = statistics.hardwareValidated || value.hardware_accelerated != 0
-            if suppressOutput { statistics.staleOutput += 1 }
+            if suppressOutput { statistics.staleOutput += 1; terminal = .stale }
             else if let frame {
                 if latest != nil { statistics.skippedForPresentation += 1 }
+                replacedToken = latest?.pacingToken
                 latest = frame; statistics.mailboxHighWater = 1
                 available = frameAvailableHandler
-            }
-        case MAV_COMPLETION_NO_DISPLAY: statistics.noDisplay += 1
-        case MAV_COMPLETION_FAILED: statistics.failed += 1
-        case MAV_COMPLETION_CANCELLED: statistics.cancelled += 1
-        case MAV_COMPLETION_DROPPED: statistics.dropped += 1
-        default: statistics.failed += 1
+            } else { terminal = .unknown }
+        case MAV_COMPLETION_NO_DISPLAY: statistics.noDisplay += 1; terminal = .noDisplay
+        case MAV_COMPLETION_FAILED: statistics.failed += 1; terminal = .decodeFailed
+        case MAV_COMPLETION_CANCELLED: statistics.cancelled += 1; terminal = .cancelled
+        case MAV_COMPLETION_DROPPED: statistics.dropped += 1; terminal = .decodeFailed
+        default: statistics.failed += 1; terminal = .decodeFailed
         }
         lock.unlock()
+        if let pacingRecorder {
+            if let token = metadata?.pacingToken {
+                if value.status == MAV_COMPLETION_OUTPUT, frame != nil {
+                    let callback = value.trace.valid & UInt32(MAV_TRACE_CALLBACK) != 0 && value.trace.callback_ns != 0 ?
+                        Double(value.trace.callback_ns) / 1_000_000_000 : nil
+                    pacingRecorder.decoded(token, generation: value.generation, at: callback)
+                }
+                if let terminal { pacingRecorder.terminate(token, reason: terminal) }
+            }
+            if let replacedToken { pacingRecorder.terminate(replacedToken, reason: .mailboxReplaced) }
+        }
         available?()
     }
 }
@@ -584,13 +617,16 @@ private func pyrowaveCompletion(_ context: UnsafeMutableRawPointer?, _ completio
 public final class VideoDecoder: @unchecked Sendable {
     public let codec: VideoCodec
     private let worker = DispatchQueue(label: "net.swiftlight.video.decoder", qos: .userInteractive)
-    private let mailbox = CompletionMailbox()
+    private let mailbox: CompletionMailbox
+    private let pacingRecorder: PacingCaptureRecorder?
     private var handle: OpaquePointer?
     private var pyrowaveHandle: OpaquePointer?
     private let fallbackColor: VideoColor?
     public init(codec: VideoCodec, maxFramesInFlight: Int = 2, width: Int = 0, height: Int = 0,
-                bitDepth: Int = 0, chromaFormat: UInt32 = 0, fallbackColor: VideoColor? = nil) throws {
+                bitDepth: Int = 0, chromaFormat: UInt32 = 0, fallbackColor: VideoColor? = nil,
+                pacingRecorder: PacingCaptureRecorder? = nil) throws {
         self.codec = codec; self.fallbackColor = fallbackColor
+        self.pacingRecorder = pacingRecorder; mailbox = CompletionMailbox(pacingRecorder: pacingRecorder)
         if codec == .pyrowave {
             guard width > 0, height > 0, width <= 16384, height <= 16384,
                   bitDepth == 8 || bitDepth == 10, chromaFormat == 1 || chromaFormat == 3 else {
@@ -601,6 +637,7 @@ public final class VideoDecoder: @unchecked Sendable {
             let result = sp_decoder_create(&config, pyrowaveCompletion,
                 Unmanaged.passUnretained(mailbox).toOpaque(), &pyrowaveHandle)
             guard result == SP_OK else { throw VideoFailure("create PyroWave Metal decoder", nativeResult(result)) }
+            pacingRecorder?.beginEpoch(at: Double(Self.monotonicNanoseconds) / 1_000_000_000)
             return
         }
         var config = mav_config(); mav_config_default(&config, codec.native)
@@ -616,6 +653,7 @@ public final class VideoDecoder: @unchecked Sendable {
         config.context = Unmanaged.passUnretained(mailbox).toOpaque()
         let result = mav_decoder_create(&config, &handle)
         guard result == MAV_OK else { throw VideoFailure("create hardware \(codec.rawValue) decoder", result) }
+        pacingRecorder?.beginEpoch(at: Double(Self.monotonicNanoseconds) / 1_000_000_000)
     }
     deinit { _ = try? close() }
 
@@ -625,13 +663,21 @@ public final class VideoDecoder: @unchecked Sendable {
 
     public func submit(_ frame: CompressedFrame) -> SubmissionResult {
         worker.sync {
-            if codec == .pyrowave { return submitPyrowave(frame) }
-            guard let handle else { return .rejected(MAV_CLOSED.rawValue) }
+            let pacingToken = pacingRecorder?.observeSource(hostFrameID: frame.id, rtpTimestamp: frame.rtpTimestamp,
+                at: Double(Self.monotonicNanoseconds) / 1_000_000_000,
+                firstPacketSeconds: frame.firstPacketNanoseconds == 0 ? nil : Double(frame.firstPacketNanoseconds) / 1_000_000_000,
+                enqueueSeconds: frame.arrivalNanoseconds == 0 ? nil : Double(frame.arrivalNanoseconds) / 1_000_000_000)
+            if codec == .pyrowave { return submitPyrowave(frame, pacingToken: pacingToken) }
+            guard let handle else {
+                if let pacingToken { pacingRecorder?.terminate(pacingToken, reason: .cancelled) }
+                return .rejected(MAV_CLOSED.rawValue)
+            }
             guard !frame.bytes.isEmpty, frame.bytes.count <= 64 * 1024 * 1024 else {
                 mailbox.lock.lock(); mailbox.statistics.rejected += 1; mailbox.lock.unlock()
+                if let pacingToken { pacingRecorder?.terminate(pacingToken, reason: .decodeRejected) }
                 return .rejected(MAV_INVALID_ARGUMENT.rawValue)
             }
-            let metadata = Unmanaged.passRetained(SubmissionMetadata(frame))
+            let metadata = Unmanaged.passRetained(SubmissionMetadata(frame, pacingToken: pacingToken))
             let result = frame.bytes.withUnsafeBytes { bytes -> mav_result in
                 var span = mav_span(data: bytes.bindMemory(to: UInt8.self).baseAddress, size: bytes.count)
                 return withUnsafePointer(to: &span) { pointer in
@@ -646,6 +692,10 @@ public final class VideoDecoder: @unchecked Sendable {
                 }
             }
             if result != MAV_OK { metadata.release() }
+            if let pacingToken {
+                if result == MAV_OK { pacingRecorder?.admitted(pacingToken, at: nil) }
+                else if result != MAV_WOULD_BLOCK { pacingRecorder?.terminate(pacingToken, reason: .decodeRejected) }
+            }
             // An inline terminal may already be recorded. Never hold the mailbox lock
             // across submit; update accepted after return and reconcile under the lock.
             var nativeMetrics = mav_metrics()
@@ -668,9 +718,12 @@ public final class VideoDecoder: @unchecked Sendable {
 
     /// The bridge borrows Data through this call and uploads validated records
     /// before return. Only immutable metadata and GPU leases survive admission.
-    private func submitPyrowave(_ frame: CompressedFrame) -> SubmissionResult {
-        guard let pyrowaveHandle else { return .rejected(MAV_CLOSED.rawValue) }
-        let metadata = Unmanaged.passRetained(SubmissionMetadata(frame, fallbackColor: fallbackColor))
+    private func submitPyrowave(_ frame: CompressedFrame, pacingToken: PacingFrameToken?) -> SubmissionResult {
+        guard let pyrowaveHandle else {
+            if let pacingToken { pacingRecorder?.terminate(pacingToken, reason: .cancelled) }
+            return .rejected(MAV_CLOSED.rawValue)
+        }
+        let metadata = Unmanaged.passRetained(SubmissionMetadata(frame, fallbackColor: fallbackColor, pacingToken: pacingToken))
         let fragments = frame.pyrowaveFragments.map { sp_fragment(offset: $0.offset, size: $0.size, kind: $0.kind) }
         let result = frame.bytes.withUnsafeBytes { bytes in
             fragments.withUnsafeBufferPointer { packets in
@@ -681,6 +734,10 @@ public final class VideoDecoder: @unchecked Sendable {
             }
         }
         if result != SP_OK { metadata.release() }
+        if let pacingToken {
+            if result == SP_OK { pacingRecorder?.admitted(pacingToken, at: nil) }
+            else if result != SP_WOULD_BLOCK { pacingRecorder?.terminate(pacingToken, reason: .decodeRejected) }
+        }
         mailbox.lock.lock(); defer { mailbox.lock.unlock() }
         if result == SP_OK { mailbox.statistics.accepted += 1 }
         else if result == SP_WOULD_BLOCK { mailbox.statistics.wouldBlock += 1 }
@@ -703,9 +760,12 @@ public final class VideoDecoder: @unchecked Sendable {
     public func reset() throws {
         try worker.sync {
             guard handle != nil || pyrowaveHandle != nil else { throw VideoFailure("reset", MAV_CLOSED) }
+            pacingRecorder?.beginEpoch(at: Double(Self.monotonicNanoseconds) / 1_000_000_000)
             mailbox.lock.lock(); mailbox.suppressOutput = true
+            let discardedToken = mailbox.latest?.pacingToken
             if mailbox.latest != nil { mailbox.statistics.skippedForPresentation += 1 }
             mailbox.latest = nil; mailbox.lock.unlock()
+            if let discardedToken { pacingRecorder?.terminate(discardedToken, reason: .stale) }
             let result = pyrowaveHandle.map { nativeResult(sp_decoder_reset($0)) } ?? mav_decoder_reset(handle!)
             mailbox.lock.lock(); mailbox.suppressOutput = false; mailbox.lock.unlock()
             guard result == MAV_OK else { throw VideoFailure("reset", result) }
@@ -715,9 +775,11 @@ public final class VideoDecoder: @unchecked Sendable {
         try worker.sync {
             guard handle != nil || pyrowaveHandle != nil else { return }
             mailbox.lock.lock(); mailbox.suppressOutput = true
+            let discardedToken = mailbox.latest?.pacingToken
             mailbox.frameAvailableHandler = nil
             if mailbox.latest != nil { mailbox.statistics.skippedForPresentation += 1 }
             mailbox.latest = nil; mailbox.lock.unlock()
+            if let discardedToken { pacingRecorder?.terminate(discardedToken, reason: .cancelled) }
             let result = pyrowaveHandle.map { nativeResult(sp_decoder_destroy($0)) } ?? mav_decoder_destroy(handle!)
             if result != MAV_WOULD_BLOCK && result != MAV_REENTRANT_CALL { self.handle = nil; self.pyrowaveHandle = nil }
             guard result == MAV_OK else { throw VideoFailure("destroy", result) }
