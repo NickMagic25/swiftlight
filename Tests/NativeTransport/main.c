@@ -858,24 +858,37 @@ static void validate_steam_haptic_admission(void) {
     CHECK(LiSteamCallbackSelfTest(record_haptic, valid_twice, twice, 2) == 1);
     CHECK(deliveries == 1);
 }
-int main(void) {
+static void progress(const char *stage) {
+    fprintf(stderr, "native harness stage: %s\n", stage);
+    fflush(stderr);
+}
+
+int main(int argc, char **argv) {
+    bool local_only = argc == 2 && strcmp(argv[1], "--local-only") == 0;
+    if (argc != 1 && !local_only) {
+        fputs("Usage: validate [--local-only]\n", stderr);
+        return 2;
+    }
+    progress("steam-haptic-admission");
     validate_steam_haptic_admission();
+    progress("frame-ownership");
     for (unsigned scenario = 0; scenario <= 5; ++scenario) {
         unsigned completed = 0, submitted = 0;
         int result = sf_stream_validate_frame_ownership(scenario, &completed, &submitted);
         CHECK(completed == 1 && submitted == (scenario <= 1 ? 1 : 0));
         CHECK(result == (scenario == 0 ? 0 : -1));
     }
-    CHECK(sf_stream_validate_keyboard_wire_codes());
-    CHECK(sf_stream_validate_cancel_state_race());
-    CHECK(sf_stream_validate_clock_mapping());
-    CHECK(sf_stream_validate_native_touch());
-    CHECK(sf_stream_validate_keyboard_text_and_chords());
-    CHECK(sf_stream_validate_video_telemetry());
-    CHECK(sf_stream_validate_event_retirement());
-    CHECK(sf_stream_validate_controller_extensions());
-    CHECK(sf_stream_validate_pyrowave_sideband());
-    CHECK(sf_stream_validate_pyrowave_queue_ownership());
+    progress("keyboard-wire-codes"); CHECK(sf_stream_validate_keyboard_wire_codes());
+    progress("cancel-state-race"); CHECK(sf_stream_validate_cancel_state_race());
+    progress("clock-mapping"); CHECK(sf_stream_validate_clock_mapping());
+    progress("native-touch"); CHECK(sf_stream_validate_native_touch());
+    progress("keyboard-text-chords"); CHECK(sf_stream_validate_keyboard_text_and_chords());
+    progress("video-telemetry"); CHECK(sf_stream_validate_video_telemetry());
+    progress("event-retirement"); CHECK(sf_stream_validate_event_retirement());
+    progress("controller-extensions"); CHECK(sf_stream_validate_controller_extensions());
+    progress("pyrowave-sideband"); CHECK(sf_stream_validate_pyrowave_sideband());
+    progress("pyrowave-queue-ownership"); CHECK(sf_stream_validate_pyrowave_queue_ownership());
+    progress("configuration-permissions");
     CHECK(strstr(sf_stream_launch_query(), "&") != NULL);
     SFStreamConfiguration config = { .address = "localhost", .app_version = "7.1.431.0",
         .video_formats = 0x100, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 20000,
@@ -904,6 +917,7 @@ int main(void) {
     CHECK(sf_stream_key(mouse_only, 0x8041, true, 0) == -2);
     CHECK(sf_stream_mouse_move(mouse_only, 1, 1) == -1); // allowed class, session not started
     sf_stream_destroy(mouse_only);
+    progress("audio-ring");
     SFAudioRing *r = sf_audio_ring_create(4, 2); CHECK(r);
     float input[6] = {1,2,3,4,5,6}, out[10];
     CHECK(sf_audio_ring_write(r,input,3)); CHECK(!sf_audio_ring_write(r,input,2));
@@ -915,18 +929,26 @@ int main(void) {
     CHECK(sf_audio_ring_write(r,input,3)); sf_audio_ring_discard_queued(r);
     CHECK(sf_audio_ring_read(r,out,2)==0); CHECK(out[0]==0 && out[1]==0 && out[2]==0 && out[3]==0);
     sf_audio_ring_destroy(r);
+    progress("audio-ring-concurrency");
     Stress s = {.ring = sf_audio_ring_create(128, 2), .count = 100000}; CHECK(s.ring);
     pthread_t p,c; CHECK(!pthread_create(&p,NULL,producer,&s)); CHECK(!pthread_create(&c,NULL,consumer,&s));
     pthread_join(p,NULL); pthread_join(c,NULL); CHECK(sf_audio_ring_queued(s.ring)==0); sf_audio_ring_destroy(s.ring);
-    validate_pyrowave_negotiation();
-    validate_pyrowave_depacketizer();
-    validate_hdr_snapshot_race();
+    progress("pyrowave-negotiation"); validate_pyrowave_negotiation();
+    progress("pyrowave-depacketizer"); validate_pyrowave_depacketizer();
+    progress("hdr-snapshot-race"); validate_hdr_snapshot_race();
+    if (local_only) {
+        // Explicit diagnostic subset: no connection/start/route/probe calls below.
+        // Keep it distinct from the full native acceptance result.
+        puts("{\"status\":\"PASS\",\"scope\":\"local-only\",\"connection_route_probe_tests\":\"not_run\",\"ownership_scenarios\":6,\"audio_ordered_frames\":100000,\"event_retirements\":1000,\"cancel_state_phases\":20000,\"cancel_state_race_iterations\":100000}");
+        return 0;
+    }
+    progress("route-diagnostics");
     validate_route_diagnostics();
     {
         const unsigned loopback = if_nametoindex("lo0"); CHECK(loopback != 0);
-        validate_bound_interface(loopback);
-        validate_bound_stream(loopback);
-        validate_wired_probe(loopback);
+        progress("bound-interface"); validate_bound_interface(loopback);
+        progress("bound-stream"); validate_bound_stream(loopback);
+        progress("wired-probe"); validate_wired_probe(loopback);
     }
     puts("{\"status\":\"PASS\",\"route_selection_classes_outcomes_truncation_failure_optout\":true,\"route_selection_pending_cancel_late_scope\":true,\"route_wired_first_order_fallback_port_cancel\":true,\"route_ipv4_first_order_fallback\":true,\"bound_interface_tcp_udp_enet_refusal_clear\":true,\"bound_stream_active_released_refused_uninherited\":true,\"wired_probe_reachable_unreachable_scope_cancel\":true,\"video_receive_buffer_measured_query_bind_optout\":true,\"pyrowave_negotiation_sdp_depacketizer_sideband\":true,\"pyrowave_queue_ownership_scenarios\":10,\"video_telemetry_units_windows_concurrency\":true,\"ownership_scenarios\":6,\"audio_ordered_frames\":100000,\"audio_ring_wrap_overflow_silence\":true,\"clock_mapping\":true,\"permission_gates\":true,\"native_touch_admission_wire_lifetime\":true,\"keyboard_text_strokes_rollback_concurrency\":true,\"event_retirements\":1000,\"controller_extensions_callbacks_gates_gyro_release\":true,\"steam_haptic_parser_queue_admission\":true,\"keyboard_wire_codes\":true,\"cancel_state_phases\":20000,\"cancel_state_race_iterations\":100000}");
     return 0;
