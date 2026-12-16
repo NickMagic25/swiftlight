@@ -66,6 +66,13 @@ public enum ControllerFeedback: Sendable, Equatable {
     /// while paused. Zone arrays must hold `AdaptiveTriggerEffect.zoneCount` values and every
     /// value must be within 0...1 (positions with start before end), or it is `invalid`.
     case adaptiveTriggers(left: AdaptiveTriggerEffect?, right: AdaptiveTriggerEffect?)
+    /// DualSense trigger effect blocks exactly as the host relays them; nil leaves that trigger
+    /// as it is. A DualSense whose own HID interface this route holds (macOS) receives them
+    /// unchanged. Otherwise each block is decoded as `AdaptiveTriggerEffect.dualSense` does and
+    /// performed as `.adaptiveTriggers`; a block with no equivalent turns its trigger off rather
+    /// than being approximated. Effects stop at pause, end and departure like `.adaptiveTriggers`,
+    /// and an off block still applies while paused.
+    case dualSenseTriggers(left: DualSenseHID.TriggerProgram?, right: DualSenseHID.TriggerProgram?)
 }
 
 /// What became of one feedback request. Accepted means the request was valid for that
@@ -74,6 +81,9 @@ public enum ControllerFeedbackResult: Sendable, Equatable {
     public enum Route: Sendable, Equatable {
         case nativeSteam(connection: UInt64)
         case gameController
+        /// A DualSense's own HID interface, held beside its GameController view (trigger
+        /// effect blocks only).
+        case nativeDualSense
     }
     case accepted(Route)
     /// Input is paused; new effects wait for resume (stops are still applied).

@@ -12,9 +12,9 @@ contains what is implemented and used today, with no stand-in APIs.
 
 | Product | Contents | Imports |
 | --- | --- | --- |
-| `MoonlightControllerCore` | Controller values and held-input admission; session values (`ControllerDevice`, `ControllerPresentation`, `ControllerTouch`, `ControllerDelivery`); the 2026 Steam Controller report parser, IMU, battery, haptic, settings and attribute codecs; the motion rate gate; the bounded output queue; the iOS Bluetooth LE connection flow, callback ownership and restore drains; and the Bluetooth LE link protocol over an injected GATT | Foundation only |
+| `MoonlightControllerCore` | Controller values and held-input admission; session values (`ControllerDevice`, `ControllerPresentation`, `ControllerTouch`, `ControllerDelivery`); the 2026 Steam Controller report parser, IMU, battery, haptic, settings and attribute codecs; the motion rate gate; the bounded output queue; the DualSense HID report codec (trigger-only output framing with Bluetooth CRC, touch-record parsing and tracking, typed effects as factory blocks); the iOS Bluetooth LE connection flow, callback ownership and restore drains; and the Bluetooth LE link protocol over an injected GATT | Foundation only |
 | `MoonlightControllersC` (static, optional) | A thin C interface over the two products above, with the hand-written header `Sources/CMoonlightControllers/include/moonlight_controllers.h`; see [C interface](#c-interface-optional) | the two products above |
-| `MoonlightAppleControllers` | `ControllerManager` and `ControllerSession` (device ownership, slots, admission, pause/resume baselines, neutralization debt, feedback routing) over a client `ControllerSink`; `GameControllerDevices` and `ExtendedGamepadInput` for GameController devices; the native Steam Controller sources: `MacSteamControllerReader` (IOKit HID, macOS) and `SteamControllerBluetoothCentral` (CoreBluetooth, iOS) | GameController, CoreHaptics, IOKit (macOS), CoreBluetooth (iOS), `MoonlightControllerCore` |
+| `MoonlightAppleControllers` | `ControllerManager` and `ControllerSession` (device ownership, slots, admission, pause/resume baselines, neutralization debt, feedback routing) over a client `ControllerSink`; `GameControllerDevices` and `ExtendedGamepadInput` for GameController devices; the native Steam Controller sources: `MacSteamControllerReader` (IOKit HID, macOS) and `SteamControllerBluetoothCentral` (CoreBluetooth, iOS); the opt-in DualSense HID link (IOKit HID, macOS only) | GameController, CoreHaptics, IOKit (macOS), CoreBluetooth (iOS), `MoonlightControllerCore` |
 
 `ControllerButtons` raw values equal the GameStream button bits Moonlight hosts
 use, so a transport can carry `rawValue` unchanged. Bits above `y` carry extended
@@ -200,6 +200,8 @@ session.end()                // closes now; await session.waitUntilQuiescent() f
 
 ## DualSense and DualShock 4 on the GameController route
 
+This is the route on iPhone and iPad, on a Mac whose client did not opt in to the
+DualSense HID link, and for any DualSense the link does not serve (below).
 Implemented through public GameController API only:
 
 - **Touchpad click** as `ControllerButtons.touchpad`, from the profile's
@@ -213,17 +215,60 @@ Implemented through public GameController API only:
 - **Light** (`ControllerFeedback.light`) where the controller exposes
   `GCDeviceLight`; its own color is restored when the session ends or it leaves.
 - **Adaptive triggers** (`ControllerFeedback.adaptiveTriggers`) as Apple's typed
-  off, feedback, weapon and vibration modes. `AdaptiveTriggerEffect.dualSense`
-  decodes those host effect types exactly and reports others as unsupported;
-  nothing is approximated. A setter call is a request: the controller's actual
-  response is not observed.
+  off, feedback, weapon and vibration modes. A host's raw block
+  (`ControllerFeedback.dualSenseTriggers`) is decoded with
+  `AdaptiveTriggerEffect.dualSense`: off, feedback (including simple 0x01),
+  weapon and vibration exactly; a block with no Apple equivalent (for example
+  simple weapon 0x02, Click) turns that trigger off rather than being
+  approximated. A setter call is a request: the controller's actual response is
+  not observed.
+
+## DualSense on macOS: its own HID interface
+
+A client opts in with `ControllerManager(platformDualSenseHID: true)`; the
+default is false, so a manager built for tests or another client never opens a
+device. During a session the manager then opens the DualSense's HID interface
+beside its GameController view, without seizing it (`kIOHIDOptionsTypeNone`):
+GameController remains responsible for the other input, and the controller
+still reaches the host once, through one slot.
+
+- **Which controller.** GameController names no HID interface, so a view is
+  linked only when it is the one DualSense view not already linked and exactly
+  one non-synthetic USB or Bluetooth interface is not already held. When the remaining
+  views and interfaces cannot be matched unambiguously, the view stays on the
+  GameController route; the session reports `unmatched`, `openFailed`,
+  `outputFailed` or `removed` through `Event.dualSenseNative`, without device
+  identity.
+- **Adaptive triggers.** While the link accepts writes it owns that controller's
+  triggers for both feedback APIs: a raw block is written exactly as relayed
+  (calibration and unknown modes never), and a typed effect is written as the
+  controller's own factory block, quantized only to the block's levels and
+  zones; a typed effect the block cannot hold is `unsupported`. Output sets only
+  the trigger fields (USB report 0x02; Bluetooth 0x31 with sequence, tag and
+  CRC), so rumble, lights and audio stay with GameController. A refused write is
+  reported and moves both APIs to the GameController route. Pause, end and
+  departure turn off only what the link engaged, before it closes.
+- **Touch contacts.** Two contacts from the extended input report's records
+  (USB 0x01 of 64 bytes or more, Bluetooth 0x31 with a valid CRC; Bluetooth's
+  simple report carries none), with real down/up state, so the arrival includes
+  `touchSurface`. A finger replaced under the same record ends before the new one
+  begins, even across a refused end. What the interface shows when it is linked,
+  or when input resumes, is the held baseline, and contacts it published before
+  a pause or resume are not delivered after it.
+- **Touchpad click** stays the GameController button, separate from contacts.
+- **Not established by the package:** whether a sandboxed app may open the
+  interface on a given system, whether the system's own light or haptics writes
+  leave an engaged trigger effect alone, and other physical behaviour. A
+  delivery's `accepted` is local queue admission, not host receipt.
 
 ## Not yet in the package
 
 Nothing in this package stands in for these:
 
-- DualSense native waveform haptics and speaker audio: no public, distributable
-  Apple output route is established, so there is no renderer or capability.
+- DualSense native waveform haptics, speaker audio and microphone: no public,
+  distributable Apple route is established, so there is no renderer or capability.
+- DualSense contacts and exact trigger blocks on iPhone and iPad: there is no
+  native link there, so the GameController route above applies.
 - Nintendo Switch 2 Pro specifics (GL/GR, C, HD Rumble 2). If the OS exposes the
   controller as a `GCController`, it takes the generic route with only the
   features its objects report; that exposure is unverified.

@@ -14,6 +14,7 @@ The following feature availability describes the Mac client. The mobile MVP expo
 | Stereo, 5.1, and 7.1 audio | Implemented; physical channel placement and sustained playback need broader device testing |
 | System Spatial Audio | Implemented for compatible macOS/AirPods configurations; availability is system-dependent |
 | Keyboard, mouse, and controllers | Implemented; device- and game-specific behavior can vary |
+| DualSense adaptive triggers and touchpad contacts | Mac: exact trigger effects and finger contacts through the controller's own interface when one DualSense can be identified; otherwise, and on iPhone/iPad, the GameController route (Apple-expressible trigger effects, no finger contacts). Speaker, microphone and waveform haptics are not supported |
 
 **Auto** is the recommended codec/HDR choice when you are unsure. Swiftlight reports an incompatibility when a mode explicitly selected by the user cannot be supported. See the [development compatibility snapshot](dev/compatibility-matrix.md) for exact test evidence and remaining release gates.
 

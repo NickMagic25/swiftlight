@@ -2,6 +2,7 @@ import Foundation
 import OSLog
 import SwiftlightCore
 import MoonlightControllerCore
+import MoonlightAppleControllers
 
 /// Opt-in trace of what each controller looks like to the host, for physical controller
 /// validation. Launch with `SWIFTLIGHT_CONTROLLER_DIAGNOSTICS=1`.
@@ -14,6 +15,11 @@ import MoonlightControllerCore
 ///   and how many the stream accepted, blocked, did not support or failed. Counts are
 ///   cumulative for the slot's controller and emitted at most once per `interval` while they
 ///   change, so no line corresponds to one press.
+///
+/// - an aggregate per slot of touch contact events sent: how many began, moved and ended, and
+///   how many the stream accepted, blocked, did not support or failed, on the same schedule.
+/// - one per change of a DualSense's HID link: bound (with transport), unmatched (with the
+///   number of candidate interfaces), or an open or write failure's IOReturn.
 ///
 /// Following the diagnostics rules in AGENTS.md, it records no input events (no press or
 /// release, direction or per-input time), raw reports, positions, other buttons, device, host
@@ -40,6 +46,10 @@ import MoonlightControllerCore
     /// Whether the touchpad click is held in the slot's last accepted state.
     private var clickHeld: [UInt8: Bool] = [:]
     private var transitions: [UInt8: Transitions] = [:]
+    struct TouchCounts: Equatable {
+        var began = 0, moved = 0, ended = 0, accepted = 0, blocked = 0, unsupported = 0, failed = 0
+    }
+    private var touches: [UInt8: TouchCounts] = [:]
     private var changed: Set<UInt8> = []
     private var flushScheduled = false
 
@@ -57,7 +67,7 @@ import MoonlightControllerCore
         guard enabled else { return }
         // The slot's previous controller ends here: its pending summary goes first.
         if changed.remove(slot) != nil { summarize(slot) }
-        clickHeld[slot] = nil; transitions[slot] = nil
+        clickHeld[slot] = nil; transitions[slot] = nil; touches[slot] = nil
         let touchClick = buttons & ControllerButtons.touchpad.rawValue != 0
         line("controller slot \(slot): arrival route \(Self.route(device.route)) family \(family) type \(family.rawValue)"
              + " capabilities 0x\(String(capabilities, radix: 16)) touchpad-click \(touchClick ? "announced" : "absent")"
@@ -84,6 +94,40 @@ import MoonlightControllerCore
         schedule(interval) { [weak self] in self?.flush() }
     }
 
+    /// Counts one contact event offered to the stream; no position, finger or time is kept.
+    func touch(slot: UInt8, phase: ControllerTouch.Phase, result: ControllerDelivery) {
+        guard enabled else { return }
+        var counts = touches[slot] ?? TouchCounts()
+        switch phase {
+        case .began: counts.began += 1
+        case .moved: counts.moved += 1
+        case .ended: counts.ended += 1
+        }
+        switch result {
+        case .accepted: counts.accepted += 1
+        case .blocked: counts.blocked += 1
+        case .unsupported: counts.unsupported += 1
+        case .failed: counts.failed += 1
+        }
+        touches[slot] = counts
+        changed.insert(slot)
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        schedule(interval) { [weak self] in self?.flush() }
+    }
+
+    func dualSenseNative(slot: UInt8, _ status: DualSenseNativeStatus) {
+        guard enabled else { return }
+        let text = switch status {
+        case .bound(let transport): "bound \(transport == .bluetooth ? "bluetooth" : "usb")"
+        case .unmatched(let candidates): "unmatched (\(candidates) candidate interfaces); gamecontroller route"
+        case .openFailed(let code): "open failed IOReturn 0x\(String(UInt32(bitPattern: code), radix: 16)); gamecontroller route"
+        case .outputFailed(let code): "trigger write failed IOReturn 0x\(String(UInt32(bitPattern: code), radix: 16)); later triggers use gamecontroller"
+        case .removed: "interface removed"
+        }
+        line("controller slot \(slot): dualsense-hid \(text)")
+    }
+
     /// Emits the changed slots' cumulative counts.
     func flush() {
         flushScheduled = false
@@ -92,7 +136,11 @@ import MoonlightControllerCore
     }
 
     private func summarize(_ slot: UInt8) {
-        let c = transitions[slot] ?? Transitions()
+        if let t = touches[slot] {
+            line("controller slot \(slot): touch events began \(t.began) moved \(t.moved) ended \(t.ended)"
+                 + " accepted \(t.accepted) blocked \(t.blocked) unsupported \(t.unsupported) failed \(t.failed) (cumulative)")
+        }
+        guard let c = transitions[slot] else { return }
         line("controller slot \(slot): touchpad-click transitions offered \(c.offered) accepted \(c.accepted)"
              + " blocked \(c.blocked) unsupported \(c.unsupported) failed \(c.failed) (cumulative)")
     }

@@ -3,6 +3,7 @@ import Testing
 @testable import SwiftlightApp
 import SwiftlightCore
 import MoonlightControllerCore
+import MoonlightAppleControllers
 
 /// The opt-in controller trace for the MR22 DualSense touchpad-click retest: what the host was
 /// told the controller is, and aggregate counts of the click transitions the stream carried.
@@ -112,5 +113,32 @@ import MoonlightControllerCore
         }
         clock.fire()
         #expect(lines.count == 2 && lines[1].hasSuffix("line limit reached; relaunch to trace again"))
+    }
+    /// Contact events are counted like click transitions: one cumulative line per interval with
+    /// phases and results, never a position, finger or single event.
+    @Test func touchEventsAreOneAggregateLine() {
+        var lines: [String] = []
+        let clock = ManualClock()
+        let diagnostics = make(clock: clock) { lines.append($0) }
+        diagnostics.touch(slot: 0, phase: .began, result: .accepted)
+        diagnostics.touch(slot: 0, phase: .moved, result: .accepted)
+        diagnostics.touch(slot: 0, phase: .moved, result: .unsupported)
+        diagnostics.touch(slot: 0, phase: .ended, result: .blocked)
+        #expect(lines.isEmpty, "no line per input")
+        clock.fire()
+        #expect(lines == ["controller slot 0: touch events began 1 moved 2 ended 1 accepted 2 blocked 1 unsupported 1 failed 0 (cumulative)"])
+    }
+
+    @Test func dualSenseLinkChangesAreLinesWithoutIdentity() {
+        var lines: [String] = []
+        let diagnostics = make(clock: ManualClock()) { lines.append($0) }
+        diagnostics.dualSenseNative(slot: 0, .bound(.bluetooth))
+        diagnostics.dualSenseNative(slot: 1, .unmatched(candidates: 2))
+        diagnostics.dualSenseNative(slot: 0, .outputFailed(code: Int32(bitPattern: 0xE00002C0)))
+        #expect(lines == [
+            "controller slot 0: dualsense-hid bound bluetooth",
+            "controller slot 1: dualsense-hid unmatched (2 candidate interfaces); gamecontroller route",
+            "controller slot 0: dualsense-hid trigger write failed IOReturn 0xe00002c0; later triggers use gamecontroller",
+        ])
     }
 }
