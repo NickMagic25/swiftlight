@@ -121,11 +121,18 @@ swift test
 cd examples/StandaloneHostClient && swift run
 ```
 
-There are 36 tests. They use an in-process cryptographic peer, memory-only
+The tests use an in-process cryptographic peer, memory-only
 credential storage and, on macOS 15+, a loopback TLS listener bound to `127.0.0.1`.
 They contact no external host and read no stored credential or real Keychain item.
 The example is an independent client over the public API with memory storage and
 synthetic addresses; it makes no network request.
+
+The package-owned [host response fixtures](Tests/MoonlightGameStreamHostTests/Fixtures/HostResponses/README.md)
+exercise the existing XML parser and `HostClient` with synthetic Sunshine,
+Vibepollo and Rubylight replies. See the [fixture guide](../../docs/dev/host-response-fixtures.md)
+for focused standalone commands, provenance, loopback TLS scope and the separate
+controller/native boundaries. A focused fixture result does not replace the full
+package result or live host acceptance.
 
 From a Swiftlight checkout, `scripts/validate-host-package.sh` copies only this
 directory outside the checkout and prepares its native input there. It checks that

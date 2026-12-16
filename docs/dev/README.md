@@ -113,6 +113,7 @@ The reusable decoder source is in [`Packages/moonlight-apple-decoder/`](../../Pa
 - [Diagnostic export schema](diagnostic-exports-schema.md)
 - [Host artwork protocol](host-artwork-protocol.md)
 - [Host protocol details](host-protocol-details.md)
+- [Package-owned host response fixtures and test boundaries](host-response-fixtures.md)
 - [Verified assumptions](verified-assumptions.md)
 
 ## Validation and investigations

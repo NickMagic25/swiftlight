@@ -25,7 +25,8 @@ let package = Package(
         .target(name: "CMoonlightControllers"),
         .target(name: "MoonlightControllersC", dependencies: ["CMoonlightControllers", "MoonlightAppleControllers", "MoonlightControllerCore"]),
         .testTarget(name: "MoonlightControllerCoreTests", dependencies: ["MoonlightControllerCore"]),
-        .testTarget(name: "MoonlightAppleControllersTests", dependencies: ["MoonlightAppleControllers", "MoonlightControllerCore"]),
+        .testTarget(name: "MoonlightAppleControllersTests", dependencies: ["MoonlightAppleControllers", "MoonlightControllerCore"],
+                    resources: [.copy("Fixtures")]),
         // The Swift runner of the shared Swift/C parity corpus (Tests/ParityCorpus) plus C-facade tests.
         .testTarget(name: "MoonlightControllersCTests",
                     dependencies: ["MoonlightControllersC", "CMoonlightControllers", "MoonlightAppleControllers", "MoonlightControllerCore"])

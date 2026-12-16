@@ -1,0 +1,42 @@
+From: Swiftlight contributors
+Subject: [PATCH] expose host feedback listeners to the existing native test seam
+
+Only LC_STEAM_CALLBACK_SELF_TEST builds expose this wrapper. It installs test
+listeners around the existing real decoded-control parser, queue and dispatcher;
+the app's parser, callbacks and connection lifecycle are unchanged. Preserve the
+packet table too so consecutive standalone test invocations restore all globals
+they install. Tests must not run concurrently with a connection or another test.
+
+--- a/src/ControlStream.c
++++ b/src/ControlStream.c
+@@ -1262,5 +1262,6 @@ int LiSteamCallbackSelfTest(ConnListenerSteamHaptic haptic, const unsigned char* con
+                             const int* lengths, int count) {
+     ConnListenerSteamHaptic saved = SteamHapticCallback;
++    short* savedPacketTypes = packetTypes;
+     int queued;
+     packetTypes = (short*)packetTypesGen7Enc;
+     LbqInitializeLinkedBlockingQueue(&asyncCallbackQueue, 256);
+@@ -1276,5 +1277,23 @@ int LiSteamCallbackSelfTest(ConnListenerSteamHaptic haptic, const unsigned char* con
+     LbqDestroyLinkedBlockingQueue(&asyncCallbackQueue);
+     SteamHapticCallback = saved;
++    packetTypes = savedPacketTypes;
+     return queued;
+ }
++
++// Decoded V1 bytes: the real receive path has already decrypted/authenticated the
++// encrypted V2 envelope and removed its length field before queueAsyncCallback().
++// This wrapper does not simulate encryption, ENet delivery or a live connection.
++int LiHostControlCallbackSelfTest(const CONNECTION_LISTENER_CALLBACKS* callbacks,
++                                  const unsigned char* const* packets,
++                                  const int* lengths, int count) {
++    CONNECTION_LISTENER_CALLBACKS saved = ListenerCallbacks;
++    int queued;
++    if (callbacks == NULL || count < 0) {
++        return -1;
++    }
++    ListenerCallbacks = *callbacks;
++    queued = LiSteamCallbackSelfTest(NULL, packets, lengths, count);
++    ListenerCallbacks = saved;
++    return queued;
++}
+ #endif

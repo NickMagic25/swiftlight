@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root status_code="200">
+  <gamesession>1</gamesession>
+  <sessionUrl0>rtsp://192.0.2.30:48010</sessionUrl0>
+  <VirtualDisplayDriverReady>0</VirtualDisplayDriverReady>
+  <clientWarning>1</clientWarning>
+  <clientWarningMessage>Synthetic optional warning</clientWarningMessage>
+</root>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root status_code="200">
+  <hostname>Synthetic Sunshine Host</hostname>
+  <uniqueid>f0000000-0000-4000-8000-000000000001</uniqueid>
+  <appversion>7.1.431.-1</appversion>
+  <GfeVersion>3.23.0.74</GfeVersion>
+  <HttpsPort>48184</HttpsPort>
+  <ExternalPort>48089</ExternalPort>
+  <LocalIP>192.0.2.10</LocalIP>
+  <mac>00:00:00:00:00:00</mac>
+  <ServerCodecModeSupport>65793</ServerCodecModeSupport>
+  <PairStatus>1</PairStatus>
+  <currentgame>101</currentgame>
+  <state>SUNSHINE_SERVER_BUSY</state>
+</root>
