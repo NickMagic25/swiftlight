@@ -28,6 +28,7 @@ extension StreamTransport: SteamControllerOutput {}
     static let shared = ControllerHub()
     private let manager: ControllerManager
     private let rumbleDiagnostics: RumbleDiagnostics
+    private let controllerDiagnostics: ControllerDiagnostics
     private var transport: StreamTransport?
     private var session: ControllerSession?
     private var profile = MacControllerProfile.automatic
@@ -49,6 +50,7 @@ extension StreamTransport: SteamControllerOutput {}
 
     init(controllerProvider: @escaping @MainActor () -> [GCController] = { GCController.controllers() },
          rumbleDiagnostics: RumbleDiagnostics = .shared,
+         controllerDiagnostics: ControllerDiagnostics = .shared,
          nativeSourceFactory: @escaping @MainActor (RumbleDiagnostics, @escaping @Sendable (NativeSteamControllerEvent) -> Void)
             -> (any NativeSteamControllerSource)? = { ControllerHub.platformNativeSource(diagnostics: $0, publish: $1) },
          output: @escaping @MainActor (StreamTransport) -> any SteamControllerOutput = { $0 },
@@ -61,6 +63,7 @@ extension StreamTransport: SteamControllerOutput {}
         self.output = output
         self.inputAvailable = inputAvailable
         self.rumbleDiagnostics = rumbleDiagnostics
+        self.controllerDiagnostics = controllerDiagnostics
         manager.onEvent = { [weak self] event in self?.handle(event) }
     }
 
@@ -145,7 +148,7 @@ extension StreamTransport: SteamControllerOutput {}
         self.profile = profile
         self.transport = transport
         let sink = TransportControllerSink(output: output(transport), transport: transport, profile: profile,
-                                           releaseInputs: releaseInputs, hub: self)
+                                           releaseInputs: releaseInputs, hub: self, diagnostics: controllerDiagnostics)
         let diagnostics = rumbleDiagnostics
         let factory = nativeSourceFactory
         session = manager.begin(sink: sink, presentation: { Self.presentation($0, profile: profile) },
@@ -379,25 +382,31 @@ extension StreamTransport: SteamControllerOutput {}
     private let profile: MacControllerProfile
     private let releaseInputs: @MainActor (StreamTransport) -> Bool
     private weak var hub: ControllerHub?
+    private let diagnostics: ControllerDiagnostics
 
     init(output: any SteamControllerOutput, transport: StreamTransport, profile: MacControllerProfile,
-         releaseInputs: @escaping @MainActor (StreamTransport) -> Bool, hub: ControllerHub) {
+         releaseInputs: @escaping @MainActor (StreamTransport) -> Bool, hub: ControllerHub, diagnostics: ControllerDiagnostics) {
         self.output = output; self.transport = transport; self.profile = profile
-        self.releaseInputs = releaseInputs; self.hub = hub
+        self.releaseInputs = releaseInputs; self.hub = hub; self.diagnostics = diagnostics
     }
 
     func arrival(slot: UInt8, slots: UInt16, device: ControllerDevice, presentation: ControllerPresentation) -> ControllerDelivery {
         // Without the native relay bit (non-Steam profiles), Vibepollo converts native Steam
         // haptic commands to ordinary two-motor feedback.
         let family = ControllerHub.family(device, profile: profile)
-        return output.controllerArrival(index: slot, activeMask: slots, type: family.rawValue,
-                                        buttons: device.buttons.intersection(presentation.buttons).rawValue,
-                                        capabilities: ControllerHub.capabilities(device, presentation, family: family))
+        let buttons = device.buttons.intersection(presentation.buttons).rawValue
+        let capabilities = ControllerHub.capabilities(device, presentation, family: family)
+        let result = output.controllerArrival(index: slot, activeMask: slots, type: family.rawValue,
+                                              buttons: buttons, capabilities: capabilities)
+        diagnostics.arrival(slot: slot, device: device, family: family, buttons: buttons, capabilities: capabilities, result: result)
+        return result
     }
     func state(slot: UInt8, slots: UInt16, _ state: ControllerInputState) -> ControllerDelivery {
-        output.controller(index: slot, activeMask: slots, buttons: state.buttons.rawValue, leftTrigger: state.leftTrigger,
-                          rightTrigger: state.rightTrigger, leftX: state.leftX, leftY: state.leftY,
-                          rightX: state.rightX, rightY: state.rightY)
+        let result = output.controller(index: slot, activeMask: slots, buttons: state.buttons.rawValue, leftTrigger: state.leftTrigger,
+                                       rightTrigger: state.rightTrigger, leftX: state.leftX, leftY: state.leftY,
+                                       rightX: state.rightX, rightY: state.rightY)
+        diagnostics.state(slot: slot, buttons: state.buttons.rawValue, result: result)
+        return result
     }
     func touch(slot: UInt8, _ touch: ControllerTouch) -> ControllerDelivery {
         output.controllerTouch(index: slot, phase: touch.phase.rawValue, pad: touch.surface, finger: touch.finger,

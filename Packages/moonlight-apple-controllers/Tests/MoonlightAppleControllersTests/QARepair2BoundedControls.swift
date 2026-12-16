@@ -61,8 +61,12 @@ import MoonlightControllerCore
         }
         let session = manager.begin(sink: sink, presentation: { _ in SteamPresentations.steam },
                                     nativeSource: { publish in source.publish = publish; return source })
-        let genericHandle = try #require(session.attachment(slot: 0))
+        // The Steam view plays through GameController once the native route says it cannot
+        // claim it (MR22: never before); the link connecting below takes it over as before.
         session.transportReady()
+        source.send(.accessDenied(inputMonitoringGranted: true))
+        await drainMain()
+        let genericHandle = try #require(session.attachment(slot: 0))
         var snapshots: [(genericPresent: Bool, nativeCount: Int, lastMask: UInt16?)] = []
         sink.onState = {
             snapshots.append((session.attachment(slot: 0) == genericHandle, nativeHandles.count, sink.frames.last?.slots))
