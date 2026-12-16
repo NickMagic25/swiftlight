@@ -19,7 +19,7 @@
     <h1>Swiftlight <span class="light">developer read-along</span></h1>
     <p class="lede">Working notes on the engineering threads currently open in <a href="https://github.com/NickMagic25/swiftlight">Swiftlight</a>, a game-streaming client for Mac, iPhone and iPad: what each thread is doing, why, what comes next and what has not been established yet.</p>
     <p class="notice"><strong>Not user documentation</strong>These are development notes, not a release, an installation guide or a support statement. A feature described here is not considered working until it has been tested on physical hardware, and no feature below has an accepted physical test result yet.</p>
-    <p class="meta-line">Last updated <time datetime="2026-12-15">15 December 2026</time> &middot; seven threads, listed in the order they started</p>
+    <p class="meta-line">Last updated <time datetime="2026-12-16">16 December 2026</time> &middot; seven threads, listed in the order they started</p>
   </div>
 </header>
 
@@ -29,14 +29,15 @@
     <ol>
       <li><a href="#controllers"><span class="t-num" aria-hidden="true">01</span><span class="t-title">Controller library</span><span class="t-status">Draft PR open &middot; physical tests pending</span></a></li>
       <li><a href="#vrr"><span class="t-num" aria-hidden="true">02</span><span class="t-title">VRR frame pacing</span><span class="t-status">Core and capture tools in draft PRs &middot; display tests pending</span></a></li>
-      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Host package in draft PR &middot; not released</span></a></li>
+      <li><a href="#package-audit"><span class="t-num" aria-hidden="true">03</span><span class="t-title">Package audit</span><span class="t-status">Host package and test fixtures in draft PRs &middot; not released</span></a></li>
       <li><a href="#interfaces"><span class="t-num" aria-hidden="true">04</span><span class="t-title">Swift and C interfaces</span><span class="t-status">In draft PR &middot; not released</span></a></li>
       <li><a href="#pyrowave"><span class="t-num" aria-hidden="true">05</span><span class="t-title">PyroWave on Apple silicon</span><span class="t-status">Diagnostics and benchmark kit in draft PRs &middot; no speedup</span></a></li>
       <li><a href="#wiki-guides"><span class="t-num" aria-hidden="true">06</span><span class="t-title">User guides on the GitHub Wiki</span><span class="t-status">Live on the Wiki</span></a></li>
-      <li><a href="#apple-tv"><span class="t-num" aria-hidden="true">07</span><span class="t-title">Apple TV</span><span class="t-status">Compiles &middot; no streaming on TV yet</span></a></li>
+      <li><a href="#apple-tv"><span class="t-num" aria-hidden="true">07</span><span class="t-title">Apple TV</span><span class="t-status">Compiles &middot; interface design started</span></a></li>
     </ol>
     <ul class="aux">
       <li><a href="#status">Where things stand</a></li>
+      <li><a href="#testing">What needs testing</a></li>
       <li><a href="#charts">Charts and measurements</a></li>
       <li><a href="#evidence">How to read the evidence labels</a></li>
       <li><a href="#updates">Update log</a></li>
@@ -58,19 +59,47 @@
 
     <section class="section" id="status" aria-labelledby="status-heading">
       <h2 id="status-heading">Where things stand</h2>
-      <p>The code is in three stacks of pull requests. In each stack, a later pull request builds on the branch of the one before it, so they can be reviewed separately. At the owner's request, <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a> and the six-file test-and-notes follow-up <a href="https://github.com/NickMagic25/swiftlight/pull/30">#30</a> have been merged into the branch of draft <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a>. The other pull requests listed here remain open drafts, and <code>main</code> is unchanged. Nothing here is a release.</p>
+      <p>The code is in three stacks of pull requests. In each stack, a later pull request builds on the branch of the one before it, so they can be reviewed separately, and they are best tested in the same order: <a href="https://github.com/NickMagic25/swiftlight/pull/22">#22</a> before <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a> before <a href="https://github.com/NickMagic25/swiftlight/pull/31">#31</a>; <a href="https://github.com/NickMagic25/swiftlight/pull/21">#21</a> before <a href="https://github.com/NickMagic25/swiftlight/pull/26">#26</a>; <a href="https://github.com/NickMagic25/swiftlight/pull/23">#23</a> before <a href="https://github.com/NickMagic25/swiftlight/pull/27">#27</a>. At the owner's request, <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a> and the six-file test-and-notes follow-up <a href="https://github.com/NickMagic25/swiftlight/pull/30">#30</a> have been merged into the branch of draft #24. The other pull requests listed here remain open drafts, and <code>main</code> is unchanged. Nothing here is a release.</p>
       <div class="table-wrap" role="region" aria-labelledby="status-caption" tabindex="0">
         <table>
           <caption id="status-caption">Pull request stacks and what each still needs<span class="cap-note">Each arrow points to the pull request that builds on the branch before it. "Accepted in software" means cleared by QA and independent review in software checks, not tested on a device.</span></caption>
           <thead><tr><th scope="col">Work</th><th scope="col">Pull requests, in stack order</th><th scope="col">State</th><th scope="col">Still to test</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Controllers, reusable libraries and Apple TV (threads <a href="#controllers">01</a>, <a href="#package-audit">03</a>, <a href="#interfaces">04</a>, <a href="#apple-tv">07</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/22">#22</a> controller library &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a> host package and Swift and C interfaces; <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a> Apple TV compile foundation and <a href="https://github.com/NickMagic25/swiftlight/pull/30">#30</a> controller tests and notes are included in #24's branch</td><td>#22 and #24: drafts, accepted in software. #28 and #30: merged into #24's branch.</td><td>Physical controllers, including DualSense effects and the Switch&nbsp;2 Pro Controller; a signed app with real hosts and saved pairings; older OS versions; Apple TV streaming and its controller-first interface, which do not exist yet.</td></tr>
-            <tr><th scope="row">PyroWave decoding (thread <a href="#pyrowave">05</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/21">#21</a> diagnostics &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/26">#26</a> portable benchmark kit</td><td>Both drafts, accepted in software. No speedup found.</td><td>Lost frames on a live stream with the larger receive buffer; benchmark runs with supplied test clips on real Macs.</td></tr>
+            <tr><th scope="row">Controllers, reusable libraries and Apple TV (threads <a href="#controllers">01</a>, <a href="#package-audit">03</a>, <a href="#interfaces">04</a>, <a href="#apple-tv">07</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/22">#22</a> controller library &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a> host package, Swift and C interfaces and a network preference setting &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/31">#31</a> host and controller test fixtures; <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a> Apple TV compile foundation and <a href="https://github.com/NickMagic25/swiftlight/pull/30">#30</a> controller tests and notes are included in #24's branch</td><td>#22 and #24: drafts; their latest changes are cleared by QA and independent review in software checks. #31: draft with known gaps; its own new tests pass, but three host artwork tests fail (they fail on #24 too) and wider native checks did not finish. #28 and #30: merged into #24's branch.</td><td>Physical controllers, including the DualSense trigger effects and the Steam Controller's identity; the network preference and the low-bitrate warnings on a live stream with a signed app; real hosts and saved pairings; older OS versions; Apple TV streaming and its controller-first interface, which do not exist yet.</td></tr>
+            <tr><th scope="row">PyroWave decoding (thread <a href="#pyrowave">05</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/21">#21</a> diagnostics &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/26">#26</a> portable benchmark kit</td><td>Both drafts, accepted in software. No speedup found.</td><td>Lost frames on a live stream with the larger receive buffer; benchmark runs with supplied test clips on real Macs; preparations for a new measurement of the open question from one short timing check.</td></tr>
             <tr><th scope="row">Frame pacing (thread <a href="#vrr">02</a>)</th><td><code>main</code> &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/23">#23</a> measurement core &rarr; <a href="https://github.com/NickMagic25/swiftlight/pull/27">#27</a> optimized capture and analyzer</td><td>Both drafts, accepted in software. No adaptive pacing is active.</td><td>The four physical display cases, what capture costs while streaming, and a reference calibration.</td></tr>
           </tbody>
         </table>
       </div>
       <p>The user guides, including a new <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page for the draft measurement tools, are on the <a href="https://github.com/NickMagic25/swiftlight/wiki">GitHub Wiki</a> (thread <a href="#wiki-guides">06</a>).</p>
+      <h3 id="followups-heading">Follow-ups started</h3>
+      <p>Each of these has started on its own branch of work. No reviewed outcome is reported here yet, and starting one is not a fix or a pass.</p>
+      <ul>
+        <li><strong>Three host artwork test failures.</strong> The full host test suite fails three cases about app artwork, on #31 and on #24 alike. The cause is not known; diagnosis has started without a live host.</li>
+        <li><strong>iPhone number-field test automation</strong> (<a href="https://github.com/NickMagic25/swiftlight/issues/29">issue #29</a>). An interface test sometimes fails to clear a number field before it reaches the settings it checks. Stale accessibility values, placeholders and cursor position are possible causes, not findings.</li>
+        <li><strong>Native checks that did not finish.</strong> Wider memory and thread-safety checks of the native code were interrupted or timed out. Why they did not finish is being looked into; until they complete, they count as neither a pass nor a failure.</li>
+        <li><strong>PyroWave timing question.</strong> Preparation for a controlled offscreen re-measurement of the open timing question in <a href="#pyrowave">thread 05</a> has started. The runs will use matched tools and enough frames during a coordinated quiet window; timing has not started. No result will be published here before it has been reviewed.</li>
+        <li><strong>Apple TV interface design</strong> (<a href="#apple-tv">thread 07</a>). Design work for the controller-first Apple TV interface has started, separately from any code.</li>
+      </ul>
+    </section>
+
+    <section class="section" id="testing" aria-labelledby="testing-heading">
+      <h2 id="testing-heading">What needs testing</h2>
+      <p>Different questions need different kinds of test, and passing one kind says nothing about the next. They are listed from the cheapest to run to the ones that need real hardware. Instructions for the measurement tools are on the Wiki's <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page; this table only says where each kind of test stands.</p>
+      <div class="table-wrap" role="region" aria-labelledby="testing-caption" tabindex="0">
+        <table>
+          <caption id="testing-caption">Kinds of test and where each stands<span class="cap-note">"Not run" means no result exists in either direction.</span></caption>
+          <thead><tr><th scope="col">Kind of test</th><th scope="col">What it can show</th><th scope="col">Needs</th><th scope="col">Where it stands</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Package tests</th><td>Host replies from Sunshine, Vibepollo and Rubylight, controller trigger effects and session behavior, checked inside the reusable packages with made-up test data</td><td>A Mac with Xcode; no app, gaming PC or controller</td><td>New fixture tests pass on #31. Three artwork cases fail, also on #24. Wider native checks did not finish.</td></tr>
+            <tr><th scope="row">Simulator automation</th><td>iPhone and iPad interface flows, such as settings screens</td><td>Xcode simulators</td><td>Completed iPad runs passed; one interrupted run has no result. The iPhone number-field step fails intermittently (<a href="https://github.com/NickMagic25/swiftlight/issues/29">issue #29</a>).</td></tr>
+            <tr><th scope="row">Offscreen measurements</th><td>PyroWave decode time and pacing analysis of saved captures, without network, display or input</td><td>An otherwise idle Apple silicon Mac, test clips with a note of where they came from, and the benchmark kit</td><td>One inconclusive comparison is <a href="#decode-ab-caption">published</a>. Preparation for a new controlled measurement has started; timing has not begun.</td></tr>
+            <tr><th scope="row">Live network checks</th><td>The network preference, the low-bitrate warnings, lost PyroWave frames with the larger buffer, and what pacing capture costs</td><td>A signed app, a real host on the same network, and the same stream settings for each build</td><td>Not run with the current builds.</td></tr>
+            <tr><th scope="row">Physical controllers and displays</th><td>Trigger effects, rumble, Steam Controller identity, the four display cases and Apple TV</td><td>The actual controllers, displays and devices</td><td>Not run with the current builds.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>When a measurement cannot be taken, for example because reference data is missing, it is reported as unavailable or <em>Defer</em>, never as a pass or a fail. Raw captures and the prepared kit can contain details of the machine that made them; only the filtered result export is meant for sharing.</p>
     </section>
 
     <!-- THREAD 1 ============================================== -->
@@ -89,13 +118,15 @@
       <dl class="notes">
         <div><dt>What</dt><dd>
           <p>Controller handling is being moved out of the app into a standalone Swift package (provisionally <code>MoonlightAppleControllers</code>) with its own public API, tests and example client. Swiftlight becomes one consumer of it; other Swift apps can use the same implementation instead of copying it.</p>
-          <p>The current work is qualifying the <strong>Switch&nbsp;2 Pro Controller</strong> and adding <strong>DualSense</strong>-specific features. A software candidate now exists: it adds DualSense touchpad click, light control and a selected set of typed adaptive-trigger effects. After three rounds of repairs, QA and independent review have cleared it within what software tests can show. Its code is now open for review as draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/22">#22</a>, which is not merged. It has not been tested on a physical controller, and it is not a release or a statement of hardware support.</p>
+          <p>The package adds <strong>DualSense</strong>-specific features: touchpad click, light control and a selected set of adaptive-trigger effects. It is open for review as draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/22">#22</a>, which is not merged. It has not been tested on a physical controller, and it is not a release or a statement of hardware support.</p>
+          <p>The latest repair answers two problems a tester reported. A Steam Controller could first show up as an Xbox controller, because Apple's general controller view of it arrived before Swiftlight's own Steam Controller route; that general view is now held back for a short startup window so the Steam route can claim the controller first. If the Steam route does not claim it in that window, the Xbox fallback can still appear. And a <strong>Stiff</strong> trigger effect sent by a host tool was being switched off as unsupported; it is now played using the start position and force the host sends. Buzz and Off behave as before. QA and independent review have cleared this repair in software tests. The tester's reports came from earlier builds; the newest signed build with the repair has not been tested on a controller.</p>
+          <p>Native Switch&nbsp;2 Pro Controller work has been left out at the owner's request. The library keeps the accepted Steam Controller and Xbox scope; a Switch&nbsp;2 controller may still work through Apple's general controller route, but nothing here claims it.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
           <p>One implementation per library, and per-device capabilities that are reported truthfully: a controller only advertises a feature when the device route, the package and the host all support it.</p>
         </dd></div>
         <div><dt>Next</dt><dd>
-          <p>Physical tests on Mac and iPad, covering each controller, connection route and feature separately. Test builds and a hands-on test guide are prepared; neither has been installed or run on a device yet. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
+          <p>Physical tests with the newest signed build: Stiff, Buzz and Off trigger effects over USB and Bluetooth, and whether a Steam Controller now appears as itself. Each controller, connection route and feature is tested separately. Existing Steam Controller behavior has moved into the package in software; earlier hardware passes were for the old implementation and will be repeated.</p>
           <p>Draft #22 is also the base for the reusable libraries in #24 and for the Apple TV build work (<a href="#apple-tv">thread 07</a>); see <a href="#status">Where things stand</a>.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
@@ -104,8 +135,9 @@
             <li>The software tests use simulated controllers and test hooks. They do not show that a real controller is discovered, that effects actually play and stop, which output route a device uses, or how a real host behaves.</li>
             <li>An early hands-on check of an Xbox Series controller over Bluetooth on a Mac, using an earlier package-based build, found the controls responding and rumble not working. This is an observation, not an accepted result.</li>
             <li>Nonary's moonlight-qt source and Apple's public GameController APIs are used as <em>reference inputs</em>. They show what might be reachable; they are not hardware acceptance.</li>
-            <li>Exact Switch&nbsp;2 Pro support on Apple platforms is <strong>unverified</strong>. It is treated as its own controller, separate from the earlier Switch Pro Controller. Code that compiles against Apple's controller APIs does not show that this controller is supported.</li>
-            <li>The DualSense lights, touchpad click and trigger effects are offered only when the device and the OS expose them, so support for each stays conditional until it is tested on a physical controller.</li>
+            <li>There is no native Switch&nbsp;2 Pro Controller support; that work was left out at the owner's request.</li>
+            <li>The older <strong>Click</strong> trigger effect is still not supported and is switched off: what its force value means is ambiguous, and no strength is guessed. This trigger effect is unrelated to the touchpad click, which is supported in software. Touch contacts are still not offered from touchpads that report only positions.</li>
+            <li>The DualSense lights, touchpad click and trigger effects are offered only when the device and the OS expose them, so support for each stays conditional until it is tested on a physical controller. On the host, a virtual DualSense driver is needed; without one, the host presents a DualShock&nbsp;4 instead.</li>
           </ul>
         </dd></div>
       </dl>
@@ -121,16 +153,19 @@
           <tbody>
             <tr class="group"><th scope="rowgroup" colspan="4">DualSense</th></tr>
             <tr><th scope="row">Ordinary rumble</th><td>Apple GameController haptics API</td><td><span class="chip progress">Existing route and fallback, cleared in software tests</span></td><td><span class="chip pending">Pending</span></td></tr>
-            <tr><th scope="row">Adaptive triggers</th><td>Apple adaptive-trigger API; Apple normalizes effect frequency, so host effects need mapping</td><td><span class="chip progress">Selected typed effects in software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Adaptive triggers</th><td>Apple adaptive-trigger API; Apple normalizes effect frequency, so host effects need mapping</td><td><span class="chip progress">Selected effects, including Stiff, Buzz and Off, in software candidate; older Click effect not supported</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Lights</th><td>Apple controller light API</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Touchpad click</th><td>Apple exposes the touchpad button</td><td><span class="chip progress">In software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Touch contacts</th><td>Apple exposes touch positions; contact down/up is not established from the public API</td><td><span class="chip queued">Not offered from position-only touchpads</span></td><td><span class="chip pending">Pending</span></td></tr>
             <tr><th scope="row">Native waveform haptics</th><td>No public Apple route to render waveform samples has been established</td><td><span class="chip queued">Not implemented; feasibility check</span></td><td><span class="chip pending">Pending</span></td></tr>
           </tbody>
           <tbody>
+            <tr class="group"><th scope="rowgroup" colspan="4">Steam Controller</th></tr>
+            <tr><th scope="row">Appears as a Steam Controller, not as an Xbox controller</th><td>Swiftlight's own Steam Controller route and Apple's general controller view</td><td><span class="chip progress">Startup hold in software candidate</span></td><td><span class="chip pending">Pending</span></td></tr>
+          </tbody>
+          <tbody>
             <tr class="group"><th scope="rowgroup" colspan="4">Switch 2 Pro Controller</th></tr>
-            <tr><th scope="row">Discovery and standard controls (USB, Bluetooth)</th><td>Not established in the public Apple material checked, and not present in the Nonary source searched</td><td><span class="chip queued">Unverified</span></td><td><span class="chip pending">Pending</span></td></tr>
-            <tr><th scope="row">Extra buttons, motion and rumble</th><td>Documented by Nintendo as hardware features; access from Apple platforms unverified</td><td><span class="chip queued">Unverified</span></td><td><span class="chip pending">Pending</span></td></tr>
+            <tr><th scope="row">Native support</th><td>Not established in the public Apple material checked, and not present in the Nonary source searched</td><td><span class="chip queued">Left out at the owner's request</span></td><td><span class="chip queued">Not planned</span></td></tr>
           </tbody>
         </table>
       </div>
@@ -198,7 +233,7 @@
       <h2 id="package-audit-heading">Auditing for more reusable packages</h2>
       <ul class="chips" aria-label="Status">
         <li><span class="chip progress">Host package implemented &middot; accepted in software</span></li>
-        <li><span class="chip scope">Draft PR #24, shared with thread 04 &middot; not merged</span></li>
+        <li><span class="chip scope">Draft PRs #24, shared with thread 04, and #31 &middot; not merged</span></li>
         <li><span class="chip pending">Signed-app and live-host tests pending</span></li>
       </ul>
 
@@ -212,11 +247,16 @@
         <div><dt>Next</dt><dd>
           <p>The audit is complete and its recommendation has been accepted after independent review. GameStream host services is the candidate for the next reusable package, with a Swift-only public interface; its existing small internal C layer would stay as an implementation detail. Transport and audio stay together and are deferred, video presentation waits for the frame and GPU-resource design in issue #19, and streaming metrics stay where they are until an outside user needs them. The recommendation set priority only.</p>
           <p>At the owner's request, the host-services extraction is now implemented, together with thread 04's interfaces, on one shared branch, open for review as draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a> and not merged. Host services became a separate package with a Swift interface, and Swiftlight uses it in place of its built-in copy. Source and test-fixture checks show that its established behavior is preserved: how hosts are trusted, how credentials are stored, and the identifiers saved on disk or sent to hosts. Its tests run on a Mac against fake hosts and local loopback connections, including encrypted ones, without real credentials. Independent review raised no defect in this package, only gaps in its tests. Those gaps were filled along with the repairs described under <a href="#interfaces">thread 04</a>, and the shared branch has been accepted for its software scope with no open finding.</p>
+          <p>#24 also adds a <strong>Network preference</strong> setting under Settings &rsaquo; Advanced on Mac, iPhone and iPad, with three choices. <strong>Automatic</strong> is the default and keeps the earlier behavior. <strong>Prefer Ethernet</strong> picks a reachable wired connection to the host and ties the stream's connections to it. With no Ethernet it uses the normal connection, and if a wired connection exists but cannot be used, a notice says the normal connection will be used. If the chosen wired connection disappears or changes, the stream fails to start rather than quietly switching elsewhere. <strong>Prefer IPv4</strong> only tries IPv4 addresses first, keeps IPv6 as a fallback and never ties the stream to a connection. The setting covers the stream itself; pairing, the app list and launching a game still use the system's normal routing, and host identity checks are unchanged. QA and independent review have cleared it in software checks. The <a href="https://github.com/NickMagic25/swiftlight/blob/codex/reusable-apple-libraries/docs/network-preference.md">network preference guide</a> on #24's branch describes it.</p>
+          <p>A follow-up draft, <a href="https://github.com/NickMagic25/swiftlight/pull/31">#31</a>, builds on #24 and is not merged. It adds made-up replies in the style of Sunshine, Vibepollo and Rubylight hosts to the reusable packages, so apps that use them can check their host handling without building Swiftlight or owning a gaming PC. The replies were written from the hosts' public source, not captured from a real host. The controller package gets matching tests for trigger-effect data. Separate native tests feed complete replies through Swiftlight's existing parser; they are extra to the package tests and do not run an encrypted live session. The new tests pass, and an independent review cleared a fix to how skipped tests were reported.</p>
         </dd></div>
         <div class="limits"><dt>Limits</dt><dd>
           <ul>
             <li>Accepted in software means accepted for this branch's scope, not a released or supported library. The other audit candidates (transport and audio, video presentation, streaming metrics) stay where they are.</li>
             <li>Continuity with existing pairings and saved hosts has not been tested in a signed app with a real host.</li>
+            <li>Earlier test streams, with #24 and with the controller branch before it, showed repeated low-bitrate warnings. The cause has not been found, and the network preference is not shown to fix them. A planned live comparison of the three choices with a signed build stopped at a check before the app was opened, so no stream ran and it adds no result. The settings screen has also not yet been checked with the keyboard or VoiceOver in a running app.</li>
+            <li>Physical Ethernet behavior, including unplugging the cable during a stream, has not been tested, and neither choice is shown to improve speed or reduce lost packets.</li>
+            <li>#31 is not an all-tests-pass result. The full host suite fails three artwork cases, which also fail on #24; the cause is unknown and is now being diagnosed. Wider memory and thread-safety checks of the native code were interrupted or timed out, so neither passed. Passing ordinary cases does not show that the parser is safe against every input.</li>
             <li>Packaging alone implies no safety, latency or fidelity improvement.</li>
           </ul>
         </dd></div>
@@ -284,7 +324,7 @@
           <p>The main result is a useful negative one. <strong>No faster decoder was found:</strong> among the versions surveyed and in the workloads measured, no compatible alternative was shown to be faster, and an experimental change that batches shader work saved only about 1% of GPU time at a steady 165&nbsp;fps in a separate command-line test. Shader, batching and rewrite work is therefore deferred, and so is rebasing onto the upstream 1.0 codec.</p>
           <p>The thread also produced a small software candidate for receive buffers, cleared by QA and independent review in software checks. PyroWave streams request a larger network receive buffer (8,192 packets instead of 2,048), and diagnostics record the buffer size requested and the size the system actually granted, on Mac and in debug captures on iPhone and iPad. The candidate also aligns one internal framing limit with the decoder's existing table size as a defensive measure; no valid stream has been shown to reach the old limit.</p>
           <p>At the owner's request, that candidate has now been carried into a bounded implementation on its own branch, open for review as draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/21">#21</a> and not merged. This continues the thread despite the negative speed result because the diagnostics are what will show whether the larger buffer helps on a live stream; it does not restart decoder optimization. The branch adds the buffer sizing and its reporting on Mac, iPhone and iPad; counts of frames rejected as not ready or after losing critical data, and of frames decoded with missing parts; a link between those partly decoded frames and confirmed presentation; and upper bounds on the resources one frame may use. After independent review it was accepted for its software scope. There is no change to the shaders, the pinned decoder version or the rule for incomplete frames.</p>
-          <p>One short timing check is unresolved. In a debug build, offscreen, alternating runs of current code and the candidate, the candidate's average time from a frame being accepted to its decode finishing was higher: about 3.95&nbsp;ms against 3.27&nbsp;ms. Each run measured 480 frames, below the 2,400 the measurement plan requires, so the check gives no verdict. Much of the difference fell in decoding stages the candidate does not change, but that does not rule out the candidate, the build, the run order or the machine's state as the cause. It is reported as an open question: not as a slowdown, not as a measurement artifact, and not as an acceptable cost. No timing follow-up or optimization work has been started.</p>
+          <p>One short timing check is unresolved. In a debug build, offscreen, alternating runs of current code and the candidate, the candidate's average time from a frame being accepted to its decode finishing was higher: about 3.95&nbsp;ms against 3.27&nbsp;ms. Each run measured 480 frames, below the 2,400 the measurement plan requires, so the check gives no verdict. Much of the difference fell in decoding stages the candidate does not change, but that does not rule out the candidate, the build, the run order or the machine's state as the cause. It is reported as an open question: not as a slowdown, not as a measurement artifact, and not as an acceptable cost. Preparation for a controlled offscreen re-measurement of this question has now started. The runs will use matched tools and enough frames during a coordinated quiet window; timing has not started, and no result will be published here before it has been reviewed. No optimization work has been started, and existing defaults are unchanged.</p>
           <p>To make measurements like that repeatable on other Macs, a portable benchmark kit is now in draft pull request <a href="https://github.com/NickMagic25/swiftlight/pull/26">#26</a>, built on #21 and not merged. It is one directory of terminal tools, prepared once from the source and then copied to an Apple silicon Mac, where it runs with only Python&nbsp;3.9 or newer: no source checkout or Xcode is needed while measuring. It runs the offscreen PyroWave decode probe on test clips you supply with a note of where they came from, keeps every attempt (including failed ones) with the declared test conditions, and builds a report and a shareable result export. It can also include the frame-pacing analyzer from <a href="#vrr">thread 02</a>. QA and independent review have cleared it in software checks. How to use it is on the Wiki's <a href="https://github.com/NickMagic25/swiftlight/wiki/Benchmark-kit">Benchmark kit</a> page.</p>
         </dd></div>
         <div><dt>Why</dt><dd>
@@ -366,12 +406,13 @@
       <ul class="chips" aria-label="Status">
         <li><span class="chip progress">Compile foundation merged into #24's branch</span></li>
         <li><span class="chip scope">Compiles only &middot; no streaming on Apple TV</span></li>
+        <li><span class="chip progress">Phase&nbsp;2 interface design started</span></li>
         <li><span class="chip pending">Physical Apple TV and older-OS tests pending</span></li>
       </ul>
 
       <dl class="notes">
         <div><dt>What</dt><dd>
-          <p>Apple TV support in two phases. Phase&nbsp;1, now done in software, makes everything compile for Apple TV: the existing single Swiftlight app target gains Apple TV, and the real shared libraries build for it. Phase&nbsp;2 is a controller-first Apple TV interface, and it has not started.</p>
+          <p>Apple TV support in two phases. Phase&nbsp;1, now done in software, makes everything compile for Apple TV: the existing single Swiftlight app target gains Apple TV, and the real shared libraries build for it. Phase&nbsp;2 is a controller-first Apple TV interface. Its design has now started, separately from any code; building it and testing on a physical Apple TV come later.</p>
           <p>The Phase&nbsp;1 work was <a href="https://github.com/NickMagic25/swiftlight/pull/28">#28</a>. At the owner's request it has been merged into the branch of draft <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a>, which it builds on, and the merged result matches the version that was independently reviewed. It has not been merged into <code>main</code>, and #24 remains a draft.</p>
           <p>Checked so far: unsigned debug app builds for the Apple TV simulator and for Apple TV devices link the real shared libraries; all seven public library products build for both; the production Metal shaders compile and link offline for Apple TV, Mac, iPhone and iPad, independently confirmed; and the Mac, iPhone and iPad debug builds still pass. The Apple TV app shows a screen saying that streaming is not available.</p>
         </dd></div>
@@ -380,7 +421,7 @@
         </dd></div>
         <div><dt>Next</dt><dd>
           <ul>
-            <li>Phase&nbsp;2: discovery, pairing, streaming, focus navigation and a remote and controller interface for Apple TV, plus the TV app icon and Top Shelf images. It must also decide deliberately where saved hosts are kept on Apple TV.</li>
+            <li>Phase&nbsp;2: discovery, pairing, streaming, focus navigation and a remote and controller interface for Apple TV, plus the TV app icon and Top Shelf images. It must also decide deliberately where saved hosts are kept on Apple TV. The design comes first, as a written plan with no app code; implementation follows only after that.</li>
             <li>Tests on older OS versions and on a physical Apple TV.</li>
             <li>The separate test-and-notes follow-up <a href="https://github.com/NickMagic25/swiftlight/pull/30">#30</a> has now merged into #24's branch at the owner's request, after #28. Its six controller-test and documentation files were cleared by QA and independent review, and the merged tree matches the reviewed version. The unresolved iPhone number-field helper change was excluded; its failed checks remain recorded in <a href="https://github.com/NickMagic25/swiftlight/issues/29">issue #29</a>. No production behavior changes in #30.</li>
           </ul>
@@ -487,6 +528,16 @@
       <h2 id="updates-heading">Update log</h2>
       <p>Dated notes, newest first. Each note describes the state when it was written; the threads above show the current state.</p>
       <ol class="updates" reversed>
+        <li class="update">
+          <time datetime="2026-12-16">16 Dec 2026</time>
+          <div>
+            <h3>Network preference, host test fixtures and a testing checklist</h3>
+            <p>Draft <a href="https://github.com/NickMagic25/swiftlight/pull/24">#24</a> now includes a Network preference setting (Automatic, Prefer Ethernet, Prefer IPv4), cleared in software checks. A planned live comparison stopped before the app was opened, so the earlier low-bitrate warnings are not shown to be fixed. A new draft, <a href="https://github.com/NickMagic25/swiftlight/pull/31">#31</a>, adds made-up host replies and controller data as package tests; it has known gaps, including three artwork test failures that also occur on #24.</p>
+            <p>The controller library in <a href="https://github.com/NickMagic25/swiftlight/pull/22">#22</a> now plays the Stiff trigger effect and holds back the Xbox fallback while a Steam Controller is being recognized. Both are cleared in software and untested on a controller. Native Switch&nbsp;2 work was left out at the owner's request.</p>
+            <p>Five follow-ups have started, none with a result yet: the artwork failures, the iPhone number-field test, native checks that did not finish, a re-measurement of the PyroWave timing question, and the Apple TV interface design. A new <a href="#testing">What needs testing</a> table shows which kinds of test have been run.</p>
+            <p class="tags">Threads: 01 03 04 05 07</p>
+          </div>
+        </li>
         <li class="update">
           <time datetime="2026-12-15">15 Dec 2026</time>
           <div>
