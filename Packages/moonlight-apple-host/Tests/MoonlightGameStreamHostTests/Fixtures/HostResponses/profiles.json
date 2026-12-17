@@ -1,0 +1,111 @@
+[
+  {
+    "family": "sunshine",
+    "hostID": "f0000000-0000-4000-8000-000000000001",
+    "publicCurrentApp": 101,
+    "codecSupport": 65793,
+    "permissions": null,
+    "pyrowaveHostLinkMbps": null,
+    "extendedApps": false,
+    "sessionURL": "rtsp://192.0.2.10:48010",
+    "failures": [
+      {
+        "resource": "resume-unavailable",
+        "operation": "resume",
+        "status": 503
+      },
+      {
+        "resource": "launch-busy",
+        "operation": "launch",
+        "status": 400
+      },
+      {
+        "resource": "launch-unavailable",
+        "operation": "launch",
+        "status": 503
+      },
+      {
+        "resource": "launch-encryption-required",
+        "operation": "launch",
+        "status": 403
+      }
+    ],
+    "source": {
+      "repository": "SunshineStream/Sunshine",
+      "revision": "62e42f6f6ba3c4c25d4f5e0f6f402f6bec11f67c",
+      "license": "GPL-3.0-only"
+    },
+    "synthesis": "New synthetic values from pinned emitter field shapes; no captured host, identity, certificate/key, serial, credential or media data."
+  },
+  {
+    "family": "vibepollo",
+    "hostID": "f0000000-0000-4000-8000-000000000002",
+    "publicCurrentApp": 0,
+    "codecSupport": 125894913,
+    "permissions": 119480064,
+    "pyrowaveHostLinkMbps": 2500,
+    "extendedApps": true,
+    "sessionURL": "rtspenc://192.0.2.20:48010",
+    "failures": [
+      {
+        "resource": "resume-unavailable",
+        "operation": "resume",
+        "status": 503
+      },
+      {
+        "resource": "launch-forbidden",
+        "operation": "launch",
+        "status": 403
+      },
+      {
+        "resource": "launch-conflict",
+        "operation": "launch",
+        "status": 409
+      },
+      {
+        "resource": "launch-confirm",
+        "operation": "launch",
+        "status": 410
+      }
+    ],
+    "source": {
+      "repository": "Nonary/Vibepollo",
+      "revision": "227cd5ef792e80fdbaf23a281bd705a392ad67be",
+      "license": "GPL-3.0-only"
+    },
+    "synthesis": "New synthetic values from pinned emitter field shapes; no captured host, identity, certificate/key, serial, credential or media data."
+  },
+  {
+    "family": "rubylight",
+    "hostID": "f0000000-0000-4000-8000-000000000003",
+    "publicCurrentApp": 0,
+    "codecSupport": 65793,
+    "permissions": 119480064,
+    "pyrowaveHostLinkMbps": null,
+    "extendedApps": true,
+    "sessionURL": "rtsp://192.0.2.30:48010",
+    "failures": [
+      {
+        "resource": "resume-unavailable",
+        "operation": "resume",
+        "status": 503
+      },
+      {
+        "resource": "launch-auth",
+        "operation": "launch",
+        "status": 401
+      },
+      {
+        "resource": "launch-missing",
+        "operation": "launch",
+        "status": 404
+      }
+    ],
+    "source": {
+      "repository": "RamazanKara/Rubylight",
+      "revision": "b138e533a82fa772e659e86f9a46cf746ed54089",
+      "license": "GPL-3.0-only"
+    },
+    "synthesis": "New synthetic values from pinned emitter field shapes; no captured host, identity, certificate/key, serial, credential or media data."
+  }
+]

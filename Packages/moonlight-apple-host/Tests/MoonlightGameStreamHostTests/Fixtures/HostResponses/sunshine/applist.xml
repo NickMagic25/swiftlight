@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root status_code="200">
+  <App>
+    <IsHdrSupported>0</IsHdrSupported>
+    <AppTitle>Synthetic Desktop</AppTitle>
+    <ID>101</ID>
+  </App>
+  <App>
+    <IsHdrSupported>1</IsHdrSupported>
+    <AppTitle>Synthetic &amp; HDR &lt;Demo&gt;</AppTitle>
+    <ID>202</ID>
+  </App>
+</root>

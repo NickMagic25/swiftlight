@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root status_code="200">
+  <App>
+    <IsHdrSupported>0</IsHdrSupported>
+    <AppTitle>Synthetic Desktop</AppTitle>
+    <ID>101</ID>
+    <UUID>e0000000-0000-4000-8000-000000000101</UUID>
+    <IDX>0</IDX>
+    <ArtVersion>fixture-v1</ArtVersion>
+  </App>
+  <App>
+    <IsHdrSupported>1</IsHdrSupported>
+    <AppTitle>Synthetic &amp; HDR &lt;Demo&gt;</AppTitle>
+    <ID>202</ID>
+    <UUID>e0000000-0000-4000-8000-000000000202</UUID>
+    <IDX>1</IDX>
+    <ArtVersion>fixture-v1</ArtVersion>
+  </App>
+</root>

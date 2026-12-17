@@ -315,7 +315,7 @@ import Testing
     #expect(try await store.load().isEmpty)
 }
 
-private actor TestIdentityVault: HostIdentityProviding {
+actor TestIdentityVault: HostIdentityProviding {
     let envelope: HostIdentityEnvelope
     var pins: [String: Data] = [:]
     init() throws { envelope = try HostIdentityEnvelope.generate() }
@@ -326,14 +326,19 @@ private actor TestIdentityVault: HostIdentityProviding {
 }
 
 /// A deterministic in-process protocol peer. This does not contact a host or Keychain.
-private actor FixtureServer: HostHTTPTransport {
+actor FixtureServer: HostHTTPTransport {
     let envelope: HostIdentityEnvelope
     let certificateDER: Data
     let passphrase: String?
     let tamperSignature: Bool
     let waitForPIN: Bool
     let httpsPorts: [String: Int]
+    /// Optional strict, resource-backed replies. Missing/exhausted entries fail instead of
+    /// silently substituting the legacy inline peer's success response.
+    private var scriptedReplies: [String: [Data]]?
+    private let networkHTTPS: Bool
     var operations: [String] = []
+    var requests: [HostHTTPRequest] = []
     var endpoints: [String] = []
     var deviceNames: [String] = []
     var launchMode: String?, launchKeyID: String?, launchAudioInfo: String?, launchHostAudio: String?
@@ -342,11 +347,16 @@ private actor FixtureServer: HostHTTPTransport {
     var paired = false, running = false
     private var pairingWaiters: [CheckedContinuation<Void, Never>] = []
     init(passphrase: String? = nil, tamperSignature: Bool = false, waitForPIN: Bool = false, reportsPaired: Bool = false,
-         httpsPorts: [String: Int] = [:]) throws {
+         httpsPorts: [String: Int] = [:], scriptedReplies: [String: [Data]]? = nil,
+         networkHTTPS: Bool = false) throws {
         envelope = try HostIdentityEnvelope.generate(); certificateDER = try PairingCrypto.der(envelope.certificate)
         self.passphrase = passphrase; self.tamperSignature = tamperSignature; self.waitForPIN = waitForPIN; paired = reportsPaired
         self.httpsPorts = httpsPorts
+        self.scriptedReplies = scriptedReplies
+        self.networkHTTPS = networkHTTPS
     }
+    var remainingScriptedReplies: Int { scriptedReplies?.values.reduce(0) { $0 + $1.count } ?? 0 }
+    func setScriptedReplies(_ replies: [String: [Data]]) { scriptedReplies = replies }
     func waitUntilPairingStarts() async {
         if operations.contains("http:getservercert") { return }
         await withCheckedContinuation { pairingWaiters.append($0) }
@@ -357,10 +367,23 @@ private actor FixtureServer: HostHTTPTransport {
         let path = String(parts.path.dropFirst())
         let phase = query["phrase"] ?? ["clientchallenge", "serverchallengeresp", "clientpairingsecret"].first(where: { query[$0] != nil }) ?? path
         operations.append("\(parts.scheme!):\(phase)")
+        requests.append(request)
         endpoints.append("\(parts.scheme!):\(parts.host!):\(parts.port!)")
         #expect(query["uniqueid"] == identity.uniqueID)
         if phase == "getservercert", let name = query["devicename"] { deviceNames.append(name) }
         if parts.scheme == "https", pin != certificateDER { throw HostError.certificateChanged }
+        // The loopback tests fake only HTTP discovery; pinned HTTPS uses the actual
+        // URLSession transport and the existing in-memory mutual-TLS listener.
+        if parts.scheme == "https", networkHTTPS {
+            return try await URLSessionHostTransport().fetch(request, identity: identity, pin: pin)
+        }
+        if var replies = scriptedReplies {
+            let operation = "\(parts.scheme!):\(phase)"
+            guard var pending = replies[operation], !pending.isEmpty else { throw HostError.invalidResponse }
+            let response = pending.removeFirst()
+            replies[operation] = pending; scriptedReplies = replies
+            return response
+        }
         switch phase {
         case "serverinfo":
             return xml("<hostname>Fixture</hostname><uniqueid>fixture-host</uniqueid><appversion>7.1.0.0</appversion><HttpsPort>\(httpsPorts[parts.host!] ?? 47984)</HttpsPort><PairStatus>\(paired ? 1 : 0)</PairStatus><currentgame>\(running ? 17 : 0)</currentgame><ServerCodecModeSupport>65793</ServerCodecModeSupport>" + (passphrase == nil ? "" : "<Permission>119480064</Permission>"))

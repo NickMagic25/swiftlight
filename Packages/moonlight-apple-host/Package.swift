@@ -41,7 +41,8 @@ let package = Package(
         .target(name: "MoonlightGameStreamDiscovery", dependencies: ["MoonlightGameStreamHost"]),
         // Loopback-only: an in-process cryptographic peer, memory credential storage and a
         // localhost TLS listener. No external host, stored owner credential or real Keychain.
-        .testTarget(name: "MoonlightGameStreamHostTests", dependencies: ["MoonlightGameStreamHost"])
+        .testTarget(name: "MoonlightGameStreamHostTests", dependencies: ["MoonlightGameStreamHost"],
+                    resources: [.copy("Fixtures")])
         // Tests/NativeHostCrypto is the iOS-simulator probe run by Swiftlight's
         // scripts/validate-mobile-crypto.sh; it is not a SwiftPM target.
     ],

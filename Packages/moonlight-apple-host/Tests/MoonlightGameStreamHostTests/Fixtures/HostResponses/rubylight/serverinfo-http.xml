@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root status_code="200">
+  <hostname>Synthetic Rubylight Host</hostname>
+  <uniqueid>f0000000-0000-4000-8000-000000000003</uniqueid>
+  <appversion>7.1.431.-1</appversion>
+  <GfeVersion>3.23.0.74</GfeVersion>
+  <HttpsPort>48184</HttpsPort>
+  <ExternalPort>48089</ExternalPort>
+  <LocalIP>192.0.2.30</LocalIP>
+  <mac>00:00:00:00:00:00</mac>
+  <ServerCodecModeSupport>65793</ServerCodecModeSupport>
+  <Permission>0</Permission>
+  <currentgameuuid></currentgameuuid>
+  <VirtualDisplayDriverReady>0</VirtualDisplayDriverReady>
+  <RustHostVersion>7.9.4</RustHostVersion>
+  <HostPlatform>windows</HostPlatform>
+  <RustHostLastFailure></RustHostLastFailure>
+  <RustHostActiveSessionCount></RustHostActiveSessionCount>
+  <RustHostPendingSessionCount></RustHostPendingSessionCount>
+  <PairStatus>0</PairStatus>
+  <currentgame>0</currentgame>
+  <state>SUNSHINE_SERVER_FREE</state>
+</root>

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "hosts": [
+    {"family": "Sunshine", "revision": "62e42f6f6ba3c4c25d4f5e0f6f402f6bec11f67c"},
+    {"family": "Vibepollo", "revision": "227cd5ef792e80fdbaf23a281bd705a392ad67be"},
+    {"family": "Rubylight", "revision": "b138e533a82fa772e659e86f9a46cf746ed54089"}
+  ],
+  "effects": [
+    {
+      "id": "stiff01", "type": 1,
+      "payload": [0, 255, 0, 0, 0, 0, 0, 0, 0, 0],
+      "result": "feedback", "strengths": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    },
+    {
+      "id": "constant01", "type": 1,
+      "payload": [0, 110, 0, 0, 0, 0, 0, 0, 0, 0],
+      "result": "feedback",
+      "strengths": [0.43137254901960786, 0.43137254901960786, 0.43137254901960786, 0.43137254901960786, 0.43137254901960786, 0.43137254901960786, 0.43137254901960786, 0.43137254901960786, 0.43137254901960786, 0.43137254901960786]
+    },
+    {
+      "id": "partial01", "type": 1,
+      "payload": [85, 100, 0, 0, 0, 0, 0, 0, 0, 0],
+      "result": "feedback",
+      "strengths": [0, 0, 0, 0.39215686274509803, 0.39215686274509803, 0.39215686274509803, 0.39215686274509803, 0.39215686274509803, 0.39215686274509803, 0.39215686274509803]
+    },
+    {
+      "id": "zeroForce01", "type": 1,
+      "payload": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "result": "feedback", "strengths": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "id": "off05", "type": 5,
+      "payload": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "result": "off"
+    },
+    {
+      "id": "empty00", "type": 0,
+      "payload": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "result": "off"
+    },
+    {
+      "id": "splitFeedback21", "type": 33,
+      "payload": [1, 2, 0, 0, 0, 24, 0, 0, 0, 0],
+      "result": "feedback", "strengths": [0.125, 0, 0, 0, 0, 0, 0, 0, 0, 0.5]
+    },
+    {
+      "id": "click02", "type": 2,
+      "payload": [80, 160, 0, 0, 0, 0, 0, 0, 0, 0], "result": "unsupported"
+    },
+    {
+      "id": "short01", "type": 1, "payload": [0, 255], "result": "malformed"
+    },
+    {
+      "id": "long01", "type": 1,
+      "payload": [0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0], "result": "malformed"
+    },
+    {
+      "id": "invalidMask21", "type": 33,
+      "payload": [0, 4, 0, 0, 0, 0, 0, 0, 0, 0], "result": "malformed"
+    },
+    {
+      "id": "unknown30", "type": 48,
+      "payload": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "result": "malformed"
+    }
+  ],
+  "rumble": [
+    {"id": "asymmetric", "low": 16384, "high": 49151},
+    {"id": "zero", "low": 0, "high": 0}
+  ],
+  "triggerRumble": [
+    {"id": "asymmetric", "left": 32768, "right": 8192},
+    {"id": "zero", "left": 0, "right": 0}
+  ]
+}
