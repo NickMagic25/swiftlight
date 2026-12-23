@@ -20,6 +20,10 @@ case "${CI_PRODUCT_PLATFORM:-}" in
   *) echo "error: Unsupported or missing Cloud action platform: ${CI_PRODUCT_PLATFORM:-unset}" >&2; exit 1 ;;
 esac
 
+# Cloud has already discovered the checked-in project. Regenerate in isolation
+# and reject drift before building or resolving packages against that snapshot.
+scripts/setup-project.sh --check
+
 # CMake is required to build Opus and is not preinstalled in Xcode Cloud.
 if ! command -v cmake >/dev/null 2>&1; then
   brew install cmake

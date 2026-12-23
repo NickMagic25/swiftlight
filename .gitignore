@@ -4,6 +4,8 @@
 
 ## User settings
 xcuserdata/
+/Local.xcconfig
+/Swiftlight.xcodeproj/project.xcworkspace/contents.xcworkspacedata
 
 ## Obj-C/Swift specific
 *.hmap

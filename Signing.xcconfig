@@ -1,0 +1,3 @@
+// Xcode Cloud supplies CI_TEAM_ID. Local builds can use Sign to Run Locally.
+DEVELOPMENT_TEAM = $(CI_TEAM_ID)
+#include? "Local.xcconfig"

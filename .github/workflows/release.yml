@@ -40,6 +40,9 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Regenerate and check the shared Xcode project
+        run: scripts/setup-project.sh --check
+
       - name: Resolve local Swift packages
         run: |
           mkdir -p .build/ModuleCache

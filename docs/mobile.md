@@ -73,17 +73,17 @@ Statistics start hidden by default. In **Settings → Stream Statistics**, choos
 
 ## Build and run
 
-Open `Swiftlight.xcodeproj` and select **Swiftlight**. Prepare native dependencies for the intended destination before building:
+Prepare native dependencies and generate the Xcode project for your destination.
 
 ```sh
 # iPhone and iPad simulators
-scripts/bootstrap-dependencies.sh --platform ios-simulator
+scripts/setup-project.sh --platform ios-simulator
 
 # Physical iPhone and iPad devices and archives
-scripts/bootstrap-dependencies.sh --platform ios
+scripts/setup-project.sh --platform ios
 ```
 
-Choose an installed iPhone simulator, then an installed iPad simulator, and use **Product → Run** for each. For a physical device, choose your development team in Signing & Capabilities and select the connected device. Keep the same **Swiftlight** scheme when switching to **My Mac**. The app product is `Swiftlight.app` with bundle identifier `net.edrisil.swiftlight` on every destination. iPhone/iPad use `App/Mobile-Info.plist`; Mac uses `App/Info.plist`. Credentials and saved computers remain in each platform's app storage and Keychain; sharing an identifier does not sync them between devices.
+Open `Swiftlight.xcodeproj` and select **Swiftlight**. Choose an installed iPhone simulator, then an installed iPad simulator, and use **Product → Run** for each. For a physical device, copy `Local.xcconfig.example` to `Local.xcconfig`, set your development team there and select the connected device. Keep the same **Swiftlight** scheme when switching to **My Mac**. The app product is `Swiftlight.app` with bundle identifier `net.edrisil.swiftlight` on every destination. iPhone/iPad use `App/Mobile-Info.plist`; Mac uses `App/Info.plist`. Credentials and saved computers remain in each platform's app storage and Keychain; sharing an identifier does not sync them between devices.
 
 Earlier iOS builds used `net.edrisil.swiftlight.ios`. Changing to the shared identifier creates a different iOS app identity, so those installs' saved computers, settings and Keychain pairing credentials do not migrate automatically. Preserve the earlier installation and pairing records while validating the new app; do not clear them to repair signing or Keychain access. The new identity may require adding and pairing hosts again. Dated validation reports retain the identifier used by the recorded run.
 

@@ -26,28 +26,28 @@ remain package-owned. See [architecture](architecture.md) for the source boundar
 From the repository root:
 
 ```sh
-scripts/bootstrap-dependencies.sh
+scripts/setup-project.sh
 open Swiftlight.xcodeproj
 ```
 
-Select the **Swiftlight** scheme, **My Mac** destination and your development team under the target's **Signing & Capabilities**, retaining automatic signing. Use **Product → Build** or **Product → Run**. Configure the intended team locally. Bootstrap is required before the first local Xcode build and after native dependency inputs change. The local project has no bootstrap build phase; the [Xcode Cloud hooks](xcode-cloud.md) perform that preparation only in Cloud.
+Select **Swiftlight** and **My Mac**. Use **Product → Build** or **Product → Run**. The shared scheme uses Release for Run and Debug for Test. You can build locally without a team. For signed development, copy `Local.xcconfig.example` to `Local.xcconfig` and set `DEVELOPMENT_TEAM` there. Keep automatic signing enabled. Run setup again when dependency inputs change. Xcode does not run setup on your Mac.
 
 For a terminal build of the same project:
 
 ```sh
-scripts/bootstrap-dependencies.sh
+scripts/setup-project.sh
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'platform=macOS' \
-  -derivedDataPath .build/xcode DEVELOPMENT_TEAM=YOUR_TEAM_ID build
+  -derivedDataPath .build/xcode build
 open .build/xcode/Build/Products/Debug/Swiftlight.app
 ```
 
-Replace `YOUR_TEAM_ID` with your development team ID, or omit that setting if the intended team is already configured in the project. This command fixes the build output location; Xcode's GUI uses its configured Derived Data location. Quit an existing Swiftlight instance before launching the new build so the running process matches the artifact being tested. See [signing](signing.md) for Keychain identity and distribution boundaries.
+This command fixes the build output location. Xcode's GUI uses its configured Derived Data location. Quit an existing Swiftlight instance before launching the new build so the running process matches the artifact being tested. See [signing](signing.md) for Keychain identity and distribution boundaries.
 
 For iPhone or iPad from the terminal, use the same scheme and an installed simulator's actual identifier:
 
 ```sh
-scripts/bootstrap-dependencies.sh --platform ios-simulator
+scripts/setup-project.sh --platform ios-simulator
 xcrun simctl list devices available
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'platform=iOS Simulator,id=SIMULATOR_UDID' \
@@ -55,6 +55,14 @@ xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
 ```
 
 Replace `SIMULATOR_UDID` with an iPhone identifier, then repeat with an iPad identifier. For a physical device, bootstrap `--platform ios`, select `platform=iOS,id=DEVICE_UDID` with the actual connected device identifier, and configure the development team. The iOS product is `.build/xcode-ios/Build/Products/Debug-iphoneos/Swiftlight.app` for device builds, or `Debug-iphonesimulator/Swiftlight.app` for simulator builds. Use Xcode's Run action to install and launch on the selected destination.
+
+### Generating the project
+
+[project.yml](../../project.yml) defines the shared scheme, targets, resources, local packages and build settings. Edit the spec, run `scripts/setup-project.sh --generate-only`, and commit the spec and regenerated project files together. To resolve project conflicts, merge the spec first and regenerate. Use `scripts/setup-project.sh --check` to compare both files without replacing them. Adding files in the four synchronized folders requires no regeneration.
+
+[Apple's Xcode Cloud setup guide](https://developer.apple.com/documentation/xcode/setting-up-your-project-to-use-xcode-cloud) requires a continuously available project or workspace and shared scheme. We keep the generated project and scheme in Git for discovery before the post-clone hook runs. That hook and release CI regenerate them in isolation and fail on drift. The app packager runs setup before its SwiftPM build, so the same check covers the release path into notarization. Standalone decoder benchmarks have no app project dependency.
+
+[Setup](../../scripts/setup-project.sh) verifies the pinned XcodeGen archive against its SHA-256 and caches it under `.build/`. No global install is needed. Generation uses a fixed checkout name for the root Swift package and excludes local signing overrides. It preserves Xcode user data and the Cloud manifest. When updating the pin, check the release digest, regenerate and review both files, including the launch diagnostics the script preserves.
 
 ### Apple TV compile foundation
 
@@ -66,11 +74,11 @@ Bootstrap each tvOS SDK's static libraries, which go to `.build/dependencies/tvo
 `.build/dependencies/tvos-simulator`, and build unsigned:
 
 ```sh
-scripts/bootstrap-dependencies.sh --platform tvos-simulator
+scripts/setup-project.sh --platform tvos-simulator
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'generic/platform=tvOS Simulator' \
   -derivedDataPath .build/xcode-tvos build
-scripts/bootstrap-dependencies.sh --platform tvos
+scripts/setup-project.sh --platform tvos
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'generic/platform=tvOS' \
   -derivedDataPath .build/xcode-tvos CODE_SIGNING_ALLOWED=NO build

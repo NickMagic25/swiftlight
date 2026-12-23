@@ -86,9 +86,9 @@ def run_case(root, source, case):
     (root / "scripts").mkdir(parents=True)
     (root / "scripts/build-app.sh").write_bytes(source)
     (root / "scripts/release-version.py").write_bytes(VERSION_SCRIPT.read_bytes())
-    bootstrap = root / "scripts/bootstrap-dependencies.sh"
-    bootstrap.write_text("#!/bin/bash\nexit 0\n")
-    bootstrap.chmod(0o755)
+    setup = root / "scripts/setup-project.sh"
+    setup.write_text("#!/bin/bash\necho '[\"setup\", []]' >> calls.jsonl\n")
+    setup.chmod(0o755)
     for relative in ["App/Info.plist", "App/AppIcon.icns", "LICENSE", ".build/dependencies/licenses/native.txt",
                      "Sources/shared/CStreamBridge/vendor/common-c/LICENSE.txt",
                      "Packages/moonlight-apple-decoder/LICENSE",
@@ -146,6 +146,8 @@ def run_case(root, source, case):
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()] if calls_file.exists() else []
         binary = app / "Contents/MacOS/Swiftlight"
         if success:
+            commands = [cmd for cmd, args in calls]
+            require(commands.index("setup") < commands.index("swift"), "Project setup must precede SwiftPM")
             require(binary.read_text() == "new-fake-binary", "New bundle was not installed")
             require((app / "Contents/Resources/AppIcon.icns").read_bytes() ==
                     (root / "App/AppIcon.icns").read_bytes(), "Mac icon was not packaged")

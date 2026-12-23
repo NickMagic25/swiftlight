@@ -16,17 +16,18 @@ workflows, and a local simulator run does not verify Cloud signing or delivery.
 | Destination | Scheme | Bundle identifier | Minimum OS |
 | --- | --- | --- | --- |
 | Mac | `Swiftlight` | `net.edrisil.swiftlight` | macOS 14 |
-| iPhone and iPad | `Swiftlight` | `net.edrisil.swiftlight` | iOS/iPadOS 26 |
+| iPhone and iPad | `Swiftlight` | `net.edrisil.swiftlight` | iOS/iPadOS 17 |
 
 The shared package supplies Core, Host, Transport and Video. The mobile app
 uses UIKit and SwiftUI with the production `MoonlightAppleVideo` decoder and
-Metal renderer. tvOS remains future work.
+Metal renderer. The mobile UI test target requires iOS 26. The tvOS compile foundation has no Cloud action.
 
 Each Cloud action starts in a separate environment. The scripts in
 [`ci_scripts/`](../../ci_scripts/) provide these steps:
 
-- `ci_post_clone.sh` prepares native dependencies for the action's platform and
-  resolves the committed package pins. Mobile archives prepare iOS device
+- `ci_post_clone.sh` runs `scripts/setup-project.sh --check` to verify the
+  generated project and shared scheme Cloud discovered at checkout. It then
+  prepares the native dependencies and resolves the committed package pins. Mobile archives prepare iOS device
   libraries. Other mobile actions prepare device and simulator libraries,
   because Cloud build actions can select either destination type. macOS
   actions prepare macOS libraries. iPhone and iPad use the same iOS SDK.
@@ -48,7 +49,7 @@ or version changes, so a scheme name cannot accidentally select the wrong
 native libraries or plist. See Apple's [Cloud environment variable reference](https://developer.apple.com/documentation/xcode/environment-variable-reference).
 
 Follow the [local build guide](README.md#build-and-run-the-app-with-xcode) to
-prepare a checkout. Mobile commands use `scripts/bootstrap-dependencies.sh
+prepare a checkout. Mobile commands use `scripts/setup-project.sh
 --platform ios-simulator` for Simulator and `--platform ios` for a device or
 archive. `--platform all` prepares every supported native SDK variant.
 
@@ -56,8 +57,9 @@ archive. `--platform all` prepares every supported native SDK variant.
 
 1. Open `Swiftlight.xcodeproj` using an Xcode toolchain that supports the
    repository's Swift 6.3 requirement and the desired iOS SDK. Select the
-   `Swiftlight` target, the intended destination, Apple Developer team and automatic
-   signing. Keep personal team values out of committed project settings.
+   `Swiftlight` target and the intended destination. Keep automatic signing.
+   Set your local team in the ignored `Local.xcconfig` as described in the
+   [signing guide](signing.md). Cloud uses `CI_TEAM_ID` from the build environment.
 2. In Xcode's Cloud report navigator, configure the `Swiftlight` scheme's iOS
    and macOS actions for `NickMagic25/swiftlight`. Retain the existing macOS
    distribution settings. Grant Apple's

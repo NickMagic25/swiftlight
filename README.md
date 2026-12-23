@@ -22,22 +22,22 @@ The same `Swiftlight` Xcode app target supports iPhone and iPad destinations (de
 
 ## Build and launch
 
-Use the **Xcode project** to build, run and debug the macOS app:
+Run the setup script once after cloning to prepare native libraries and generate the Xcode project for Mac.
 
 ```sh
 git clone --recurse-submodules https://github.com/NickMagic25/swiftlight.git
 cd swiftlight
-scripts/bootstrap-dependencies.sh
+scripts/setup-project.sh
 open Swiftlight.xcodeproj
 ```
 
-In Xcode, select the **Swiftlight** scheme and **My Mac** destination, choose your development team under the app target's **Signing & Capabilities**, then use **Product → Run**. The current project builds for Apple silicon.
+Select **Swiftlight** and **My Mac**, then **Product → Run**. Local Mac builds on Apple silicon work without a development team. For device builds or a stable signing identity, copy `Local.xcconfig.example` to `Local.xcconfig` and set your team there. Git ignores this file.
 
-Bootstrap downloads and builds pinned native dependencies on its first run, so internet access is required. Run it again when native dependency inputs change; local Xcode builds do not run it automatically. See [development documentation](docs/dev/README.md) for the terminal `xcodebuild` recipe, signing and verification. `Package.swift` supplies the shared modules and test/replay tooling used by the app.
+Setup downloads the pinned XcodeGen release and native dependencies on first use. Run it again when those inputs change. Edit [project.yml](project.yml) for project changes, then run `scripts/setup-project.sh --generate-only`. See the [development guide](docs/dev/README.md#generating-the-project) for verification and how the generated files work with Xcode Cloud.
 
-For iPhone or iPad, prepare dependencies with `scripts/bootstrap-dependencies.sh --platform ios-simulator` for Simulator or `--platform ios` for devices, then keep the **Swiftlight** scheme and select the intended iPhone or iPad destination. See the [mobile guide](docs/mobile.md) for build, input, and platform details.
+For iPhone or iPad, prepare dependencies with `scripts/setup-project.sh --platform ios-simulator` for Simulator or `--platform ios` for devices, then keep the **Swiftlight** scheme and select the intended iPhone or iPad destination. See the [mobile guide](docs/mobile.md) for build, input, and platform details.
 
-There is one app target, one scheme and one SwiftUI app entry point. `Sources/` has four folders: `shared` for common features and engine modules, `desktop` for Mac adapters, `mobile` for iPhone/iPad adapters, and `tv` reserved for future TV integration. The target automatically includes the shared app folder and both implemented platform folders; native code uses conditional compilation. Every destination produces `Swiftlight.app`. See the [architecture guide](docs/dev/architecture.md).
+There is one app target, one scheme and one SwiftUI app entry point. `Sources/` has four folders: `shared` for common features and engine modules, `desktop` for Mac adapters, `mobile` for iPhone/iPad adapters, and `tv` for the compile-only Apple TV scene. The target automatically includes the shared app folder and all three platform folders; native code uses conditional compilation. Every destination produces `Swiftlight.app`. See the [architecture guide](docs/dev/architecture.md).
 
 The reusable **MoonlightAppleVideo** decoder is maintained in [`Packages/moonlight-apple-decoder/`](Packages/moonlight-apple-decoder/README.md) in this repository. SwiftPM and Xcode use that local package. Its standalone CMake builds, tests, fixture tools and documentation remain alongside the decoder source. Controller input lives in the reusable [`Packages/moonlight-apple-controllers/`](Packages/moonlight-apple-controllers/README.md) package.
 

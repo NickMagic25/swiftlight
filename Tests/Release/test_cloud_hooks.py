@@ -23,7 +23,8 @@ class CloudHookTests(unittest.TestCase):
         for name in ("Info.plist", "Mobile-Info.plist"):
             (self.root / "App" / name).write_bytes(plistlib.dumps({
                 "CFBundleShortVersionString": "0.2.1", "CFBundleVersion": "1"}))
-        for path, label in (("scripts/bootstrap-dependencies.sh", "bootstrap"),
+        for path, label in (("scripts/setup-project.sh", "project"),
+                            ("scripts/bootstrap-dependencies.sh", "bootstrap"),
                             ("scripts/validate-ci.sh", "validation"),
                             ("bin/swift", "swift"), ("bin/cmake", "cmake")):
             stub = self.root / path
@@ -99,9 +100,9 @@ class CloudHookTests(unittest.TestCase):
         result = self.run_hook("ci_post_clone.sh", CI_PRODUCT_PLATFORM="iOS", CI_XCODEBUILD_ACTION="archive")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual(calls[0], "bootstrap --platform ios")
-        self.assertEqual(len(calls), 2)
-        self.assertIn("--force-resolved-versions resolve", calls[1])
+        self.assertEqual(calls[:2], ["project --check", "bootstrap --platform ios"])
+        self.assertEqual(len(calls), 3)
+        self.assertIn("--force-resolved-versions resolve", calls[2])
 
     def test_mobile_build_prepares_both_sdk_variants(self):
         for action in ("analyze", "build", "build-for-testing", "test-without-building"):
@@ -109,13 +110,14 @@ class CloudHookTests(unittest.TestCase):
                 (self.root / "calls").unlink(missing_ok=True)
                 result = self.run_hook("ci_post_clone.sh", CI_PRODUCT_PLATFORM="iOS", CI_XCODEBUILD_ACTION=action)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual((self.root / "calls").read_text().splitlines()[:2],
-                                 ["bootstrap --platform ios", "bootstrap --platform ios-simulator"])
+                self.assertEqual((self.root / "calls").read_text().splitlines()[:3],
+                                 ["project --check", "bootstrap --platform ios", "bootstrap --platform ios-simulator"])
 
     def test_macos_and_shared_validation_are_retained(self):
         result = self.run_hook("ci_post_clone.sh", CI_PRODUCT_PLATFORM="macOS", CI_XCODEBUILD_ACTION="build")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "calls").read_text().splitlines()[0], "bootstrap --platform macos")
+        self.assertEqual((self.root / "calls").read_text().splitlines()[:2],
+                         ["project --check", "bootstrap --platform macos"])
         result = self.run_hook("ci_pre_xcodebuild.sh", CI_PRODUCT_PLATFORM="iOS", SWIFTLIGHT_RUN_VALIDATION="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("validation", (self.root / "calls").read_text())
