@@ -32,6 +32,9 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: "2026.12.7"
 
       - name: Validate release tag and toolchain
         run: |
@@ -40,8 +43,8 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Regenerate and check the shared Xcode project
-        run: scripts/setup-project.sh --check
+      - name: Generate the Xcode project and shared scheme
+        run: mise run xcodegen --generate-only
 
       - name: Resolve local Swift packages
         run: |

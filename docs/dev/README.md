@@ -26,7 +26,7 @@ remain package-owned. See [architecture](architecture.md) for the source boundar
 From the repository root:
 
 ```sh
-scripts/setup-project.sh
+mise run xcodegen
 open Swiftlight.xcodeproj
 ```
 
@@ -35,7 +35,7 @@ Select **Swiftlight** and **My Mac**. Use **Product → Build** or **Product →
 For a terminal build of the same project:
 
 ```sh
-scripts/setup-project.sh
+mise run xcodegen
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'platform=macOS' \
   -derivedDataPath .build/xcode build
@@ -47,7 +47,7 @@ This command fixes the build output location. Xcode's GUI uses its configured De
 For iPhone or iPad from the terminal, use the same scheme and an installed simulator's actual identifier:
 
 ```sh
-scripts/setup-project.sh --platform ios-simulator
+mise run xcodegen --platform ios-simulator
 xcrun simctl list devices available
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'platform=iOS Simulator,id=SIMULATOR_UDID' \
@@ -58,11 +58,11 @@ Replace `SIMULATOR_UDID` with an iPhone identifier, then repeat with an iPad ide
 
 ### Generating the project
 
-[project.yml](../../project.yml) defines the shared scheme, targets, resources, local packages and build settings. Edit the spec, run `scripts/setup-project.sh --generate-only`, and commit the spec and regenerated project files together. To resolve project conflicts, merge the spec first and regenerate. Use `scripts/setup-project.sh --check` to compare both files without replacing them. Adding files in the four synchronized folders requires no regeneration.
+[project.yml](../../project.yml) defines the shared scheme, targets, resources, local packages and build settings. Commit changes to the spec. Git ignores the entire `Swiftlight.xcodeproj/` bundle, including the shared scheme. After editing or pulling spec changes, run `mise run xcodegen --generate-only`. Run `mise run xcodegen --check` to compare the local project and scheme against a fresh generation without replacing either file. Adding files in the four synchronized folders requires no regeneration.
 
-[Apple's Xcode Cloud setup guide](https://developer.apple.com/documentation/xcode/setting-up-your-project-to-use-xcode-cloud) requires a continuously available project or workspace and shared scheme. We keep the generated project and scheme in Git for discovery before the post-clone hook runs. That hook, release CI and the SwiftPM app packager run `--check` before building. Drift stops packaging before signing or notarization and leaves local edits intact. Standalone decoder benchmarks have no app project dependency.
+GitHub Actions generates the project from scratch on pull requests and releases. The app packager and `scripts/validate-ci.sh` run `mise run xcodegen --ensure` to generate missing files and stop on stale files without overwriting local edits. Standalone decoder benchmarks have no app project dependency. [Manual Xcode Cloud builds](xcode-cloud.md#workflows) depend on Apple discovering the scheme before the post-clone hook.
 
-[Setup](../../scripts/setup-project.sh) verifies the pinned XcodeGen archive against its SHA-256 and caches it under `.build/`. No global install is needed. Generation uses a fixed checkout name for the root Swift package and excludes local signing overrides. It preserves Xcode user data and the Cloud manifest. When updating the pin, check the release digest, regenerate and review both files, including the launch diagnostics the script preserves.
+The [executable file task](../../mise-tasks/xcodegen) uses XcodeGen, CMake and Python from [mise.toml](../../mise.toml). [mise.lock](../../mise.lock) pins the macOS downloads and checksums. Run `mise run xcodegen --help` for SDK choices. When changing versions, refresh the lock with `mise lock --platform macos-arm64 --platform macos-x64` and review the checksums. The task stages generation under a fixed folder name for the root Swift package, excludes local signing overrides and preserves the scheme's launch diagnostics.
 
 ### Apple TV compile foundation
 
@@ -74,11 +74,11 @@ Bootstrap each tvOS SDK's static libraries, which go to `.build/dependencies/tvo
 `.build/dependencies/tvos-simulator`, and build unsigned:
 
 ```sh
-scripts/setup-project.sh --platform tvos-simulator
+mise run xcodegen --platform tvos-simulator
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'generic/platform=tvOS Simulator' \
   -derivedDataPath .build/xcode-tvos build
-scripts/setup-project.sh --platform tvos
+mise run xcodegen --platform tvos
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'generic/platform=tvOS' \
   -derivedDataPath .build/xcode-tvos CODE_SIGNING_ALLOWED=NO build

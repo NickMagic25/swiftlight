@@ -14,7 +14,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Check generated project and shared scheme
-        run: scripts/setup-project.sh --check
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: "2026.12.7"
+      - name: Generate the local project and verify reproducibility
+        run: |
+          test -z "$(git ls-files -- Swiftlight.xcodeproj/)"
+          mise run xcodegen --generate-only
+          git check-ignore -q Swiftlight.xcodeproj/project.pbxproj
+          mise run xcodegen --check
       - name: Verify targets, packages, signing and resources
         run: python3 -m unittest discover -s Tests/Release -p test_generated_project.py -v

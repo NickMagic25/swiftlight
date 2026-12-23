@@ -1,5 +1,5 @@
-# Edit this file and run scripts/setup-project.sh --generate-only.
-# The generated project and shared scheme stay in Git for Xcode Cloud discovery.
+# Edit this file and run mise run xcodegen --generate-only.
+# Commit the spec. The generated project and shared scheme are local outputs.
 name: Swiftlight
 options:
   projectFormat: xcode16_0

@@ -2,7 +2,7 @@
 
 ## Xcode app builds
 
-Selecting a team in Xcode's **Signing & Capabilities** writes it into the tracked project. Use the ignored `Local.xcconfig` for team selection.
+Selecting a team in Xcode's **Signing & Capabilities** only changes the generated project. Use `Local.xcconfig` so your selection survives regeneration.
 
 Build and run the app through `Swiftlight.xcodeproj` and the shared `Swiftlight` scheme, following the [development build guide](README.md#build-and-run-the-app-with-xcode). One app target supports Mac, iPhone and iPad destinations with automatic signing and the shared bundle identifier `net.edrisil.swiftlight`. For a local Mac build, leave the team unset to use ad-hoc signing. To use your team, copy `Local.xcconfig.example` to `Local.xcconfig` at the repository root and uncomment and fill in `DEVELOPMENT_TEAM`, or pass it directly to `xcodebuild`. The ignored override is read at build time through [Signing.xcconfig](../../Signing.xcconfig). Regeneration leaves it alone. Keep personal values out of the spec and generated files. Xcode Cloud supplies `CI_TEAM_ID`. Selecting a destination retains this identifier and selects the platform's provisioning and entitlements. See [Cloud and iOS distribution](xcode-cloud.md) for TestFlight and registered-device exports, and the [mobile guide](../mobile.md#build-and-run) for migration limits of earlier iOS installs.
 

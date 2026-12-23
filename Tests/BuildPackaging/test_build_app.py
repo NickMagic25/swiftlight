@@ -62,7 +62,7 @@ CASES = [
     ("missing_git_metadata", {"SIGNING_IDENTITY": "-", "STUB_GIT_EXIT": "1"}, True, "-"),
     ("invalid_commit", {"SIGNING_IDENTITY": "-", "STUB_COMMIT_SHA": "invalid"}, False, None),
     ("lookup_failure", {"STUB_SECURITY_EXIT": "7"}, False, None),
-    ("stale_project", {"STUB_FAIL_AT": "setup-project.sh", "SIGNING_IDENTITY": "-"}, False, None),
+    ("stale_project", {"STUB_FAIL_AT": "mise", "SIGNING_IDENTITY": "-"}, False, None),
     ("sign_failure", {"STUB_FAIL_AT": "sign", "SIGNING_IDENTITY": "-"}, False, None),
     ("verify_failure", {"STUB_FAIL_AT": "verify", "SIGNING_IDENTITY": "-"}, False, None),
     ("plist_failure", {"STUB_FAIL_AT": "plutil", "SIGNING_IDENTITY": "-"}, False, None),
@@ -116,9 +116,7 @@ def run_case(root, source, case):
     tools.mkdir()
     (tools / "tool").write_text(STUB)
     (tools / "tool").chmod(0o755)
-    for command in ["setup-project.sh", "bootstrap-dependencies.sh"]:
-        (root / "scripts" / command).symlink_to(tools / "tool")
-    for command in ["security", "swift", "git", "codesign", "plutil", "otool"]:
+    for command in ["mise", "security", "swift", "git", "codesign", "plutil", "otool"]:
         (tools / command).symlink_to("tool")
     app = root / ".build/Swiftlight.app"
     with ExitStack() as cleanup:
@@ -147,11 +145,10 @@ def run_case(root, source, case):
         binary = app / "Contents/MacOS/Swiftlight"
         commands = [cmd for cmd, args in calls]
         if name == "stale_project":
-            require(commands == ["setup-project.sh"], "Stale project reached bootstrap, build or signing")
+            require(commands == ["mise"], "Stale project reached build or signing")
         if success:
-            check = calls.index(["setup-project.sh", ["--check"]])
-            require(check < commands.index("bootstrap-dependencies.sh") < commands.index("swift"),
-                    "Project check and bootstrap must precede SwiftPM")
+            setup = calls.index(["mise", ["run", "xcodegen", "--ensure"]])
+            require(setup < commands.index("swift"), "Project setup must precede SwiftPM")
             require(binary.read_text() == "new-fake-binary", "New bundle was not installed")
             require((app / "Contents/Resources/AppIcon.icns").read_bytes() ==
                     (root / "App/AppIcon.icns").read_bytes(), "Mac icon was not packaged")

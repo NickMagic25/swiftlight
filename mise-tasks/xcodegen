@@ -1,0 +1,60 @@
+#!/bin/bash
+#MISE description="Generate Swiftlight.xcodeproj and prepare the native SDK libraries"
+#USAGE flag "--platform <platform>" help="Native libraries to prepare" default="macos" {
+#USAGE   choices "macos" "ios" "ios-simulator" "tvos" "tvos-simulator" "all"
+#USAGE }
+#USAGE flag "--generate-only" help="Regenerate the project without building native libraries"
+#USAGE flag "--check" help="Compare with a fresh generation without changing the project"
+#USAGE flag "--ensure" help="Prepare a build, failing on local project edits"
+set -euo pipefail
+cd "$MISE_PROJECT_ROOT"
+
+check="${usage_check:-false}"
+ensure="${usage_ensure:-false}"
+generate_only="${usage_generate_only:-false}"
+if [[ "$check" == true && "$ensure" == true ]]; then
+  echo "Choose either --check or --ensure" >&2
+  exit 2
+fi
+
+mkdir -p .build
+tmp=$(mktemp -d "$PWD/.build/project.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+# XcodeGen names the root package after the checkout and reads xcconfig
+# includes. Use a stable name and expose only shared inputs, never Local.xcconfig.
+stage="$tmp/Swiftlight"
+mkdir "$stage"
+cp project.yml Signing.xcconfig "$stage/"
+for input in App Sources Tests Packages Package.swift; do
+  ln -s "$PWD/$input" "$stage/$input"
+done
+xcodegen generate --no-env --spec "$stage/project.yml"
+
+# Preserve Xcode's launch diagnostics that XcodeGen 2.49.1 doesn't model.
+project=Swiftlight.xcodeproj
+scheme="$project/xcshareddata/xcschemes/Swiftlight.xcscheme"
+sed -i '' '
+  /<LaunchAction$/a\
+      checkedAllocationsOption = "1"\
+      showGraphicsOverview = "Yes"
+  /<\/LaunchAction>/i\
+      <MetalAPIValidationSettings isEnabled = "No"/>
+' "$stage/$scheme"
+
+# --ensure lets builds start from a fresh checkout while protecting existing
+# local edits. Only explicit setup/regeneration replaces stale output.
+for path in "$project/project.pbxproj" "$scheme"; do
+  if ! cmp -s "$stage/$path" "$path"; then
+    if [[ "$check" == true || ( "$ensure" == true && -e "$path" ) ]]; then
+      echo "Missing or stale $path. Keep shared edits in project.yml and run mise run xcodegen --generate-only." >&2
+      exit 1
+    fi
+    mkdir -p "$(dirname "$path")"
+    cp "$stage/$path" "$path"
+  fi
+done
+
+if [[ "$check" != true && "$generate_only" != true ]]; then
+  scripts/bootstrap-dependencies.sh --platform "$usage_platform"
+fi

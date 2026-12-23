@@ -18,24 +18,24 @@ The same `Swiftlight` Xcode app target supports iPhone and iPad destinations (de
 - macOS 14 or later (validated on arm64 macOS 26.6.2).
 - A Sunshine or Apollo host on the same network or an accessible network path.
 - A Mac with hardware support for the codec and HDR mode you select.
-- Xcode 26.6 / Swift 6.3.3, CMake, Perl, Python 3, curl, and a C/C++ toolchain to build from source.
+- Xcode 26.6 / Swift 6.3.3, [mise](https://mise.jdx.dev/getting-started.html), Perl and curl to build from source. Mise supplies the pinned XcodeGen, CMake and Python tools.
 
 ## Build and launch
 
-Run the setup script once after cloning to prepare native libraries and generate the Xcode project for Mac.
+Install mise (`brew install mise` on a Mac with Homebrew). After cloning, run the `xcodegen` task to prepare the Mac libraries and generate the project.
 
 ```sh
 git clone --recurse-submodules https://github.com/NickMagic25/swiftlight.git
 cd swiftlight
-scripts/setup-project.sh
+mise run xcodegen
 open Swiftlight.xcodeproj
 ```
 
 Select **Swiftlight** and **My Mac**, then **Product → Run**. Local Mac builds on Apple silicon work without a development team. For device builds or a stable signing identity, copy `Local.xcconfig.example` to `Local.xcconfig` and set your team there. Git ignores this file.
 
-Setup downloads the pinned XcodeGen release and native dependencies on first use. Run it again when those inputs change. Edit [project.yml](project.yml) for project changes, then run `scripts/setup-project.sh --generate-only`. See the [development guide](docs/dev/README.md#generating-the-project) for verification and how the generated files work with Xcode Cloud.
+The first run downloads the tools and native dependencies. Run it again when those inputs change. Git ignores `Swiftlight.xcodeproj/`. Commit shared project changes in [project.yml](project.yml) and run `mise run xcodegen --generate-only` after editing or pulling them. See the [development guide](docs/dev/README.md#generating-the-project) for verification.
 
-For iPhone or iPad, prepare dependencies with `scripts/setup-project.sh --platform ios-simulator` for Simulator or `--platform ios` for devices, then keep the **Swiftlight** scheme and select the intended iPhone or iPad destination. See the [mobile guide](docs/mobile.md) for build, input, and platform details.
+For iPhone or iPad, prepare dependencies with `mise run xcodegen --platform ios-simulator` for Simulator or `--platform ios` for devices, then keep the **Swiftlight** scheme and select the intended iPhone or iPad destination. See the [mobile guide](docs/mobile.md) for build, input, and platform details.
 
 There is one app target, one scheme and one SwiftUI app entry point. `Sources/` has four folders: `shared` for common features and engine modules, `desktop` for Mac adapters, `mobile` for iPhone/iPad adapters, and `tv` for the compile-only Apple TV scene. The target automatically includes the shared app folder and all three platform folders; native code uses conditional compilation. Every destination produces `Swiftlight.app`. See the [architecture guide](docs/dev/architecture.md).
 

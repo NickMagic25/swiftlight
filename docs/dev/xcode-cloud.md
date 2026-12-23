@@ -1,10 +1,9 @@
 # Xcode Cloud and App Store Connect
 
-`Swiftlight.xcodeproj` is the app build entrypoint for macOS, iOS and iPadOS.
-The single `Swiftlight` app target and shared `Swiftlight` scheme build for
-Mac, iPhone and iPad destinations. Each destination produces `Swiftlight.app`.
-Xcode Cloud uses that same scheme, pinned
-package dependencies and source membership as local Xcode builds.
+Xcode Cloud is optional and manual for now. Local builds and GitHub Actions
+generate `Swiftlight.xcodeproj` from `project.yml` with `mise run xcodegen`.
+The generated bundle, including the shared scheme, is ignored by Git.
+See [manual workflows](#workflows) for Apple's discovery requirements.
 
 The repository contains the build hooks and export configuration. Workflows,
 Apple account access, tester groups and registered devices are managed in Xcode
@@ -25,9 +24,9 @@ Metal renderer. The mobile UI test target requires iOS 26. The tvOS compile foun
 Each Cloud action starts in a separate environment. The scripts in
 [`ci_scripts/`](../../ci_scripts/) provide these steps:
 
-- `ci_post_clone.sh` runs `scripts/setup-project.sh --check` to verify the
-  generated project and shared scheme Cloud discovered at checkout. It then
-  prepares the native dependencies and resolves the committed package pins. Mobile archives prepare iOS device
+- If Cloud reaches `ci_post_clone.sh`, it installs mise when needed, runs the
+  `xcodegen` file task for the action's SDK and resolves Swift packages.
+  Mobile archives prepare iOS device
   libraries. Other mobile actions prepare device and simulator libraries,
   because Cloud build actions can select either destination type. macOS
   actions prepare macOS libraries. iPhone and iPad use the same iOS SDK.
@@ -49,13 +48,13 @@ or version changes, so a scheme name cannot accidentally select the wrong
 native libraries or plist. See Apple's [Cloud environment variable reference](https://developer.apple.com/documentation/xcode/environment-variable-reference).
 
 Follow the [local build guide](README.md#build-and-run-the-app-with-xcode) to
-prepare a checkout. Mobile commands use `scripts/setup-project.sh
+prepare a checkout. Mobile commands use `mise run xcodegen
 --platform ios-simulator` for Simulator and `--platform ios` for a device or
 archive. `--platform all` prepares every supported native SDK variant.
 
 ## Account and product setup
 
-1. Open `Swiftlight.xcodeproj` using an Xcode toolchain that supports the
+1. Run `mise run xcodegen` and open `Swiftlight.xcodeproj` using a toolchain that supports the
    repository's Swift 6.3 requirement and the desired iOS SDK. Select the
    `Swiftlight` target and the intended destination. Keep automatic signing.
    Set your local team in the ignored `Local.xcconfig` as described in the
@@ -93,33 +92,32 @@ pairing state during validation; see the [mobile migration note](../mobile.md#bu
 
 ## Workflows
 
-Configure the following in Xcode Cloud. The names are suggested names, not
-proof that a workflow with that name exists in the account.
+Use [Manual Start](https://developer.apple.com/documentation/xcode/configuring-start-conditions)
+for any Swiftlight workflow you keep in Xcode Cloud. Remove automatic branch,
+pull request, tag and scheduled start conditions in the workflow settings.
+These settings live in Apple's service. A repository change cannot disable
+an existing automatic trigger.
 
-For existing iOS workflows, change each action's scheme from the removed
-`SwiftlightMobile` scheme to `Swiftlight`, retaining its iOS platform,
-destinations, start conditions and signing/distribution settings. The Mac
-actions also use `Swiftlight`. Do not create another app target for these
-workflows. Workflow definitions live in Xcode Cloud, not in a checked-in
-workflow file; the repository hooks and this table describe their required
-configuration. Verify the saved remote actions and resulting artifacts after
-the updated project is available on the remote branch.
+Apple's [project setup requirements](https://developer.apple.com/documentation/xcode/setting-up-your-project-to-use-xcode-cloud)
+expect a project or workspace and shared scheme in source control. A manual
+start still requires project discovery. The post-clone hook can regenerate the
+project for an existing workflow only if Cloud reaches that step. If discovery
+fails, build or archive locally with the [generated project](README.md#generating-the-project).
+Keep generated files out of the development branch.
 
-| Workflow | Start condition | Actions and destinations | Distribution |
-| --- | --- | --- | --- |
-| `Swiftlight PR` | Pull requests targeting `main` | Build `Swiftlight` for macOS; set `SWIFTLIGHT_RUN_VALIDATION=1` | None; preserve the existing Mac gate. |
-| `Swiftlight iOS PR` | Pull requests targeting `main` | Build `Swiftlight` for Any iOS Simulator; run `SwiftlightUITests` on an iPhone and an iPad; set `SWIFTLIGHT_RUN_VALIDATION=1` | None. |
-| `Swiftlight iOS beta` | Changes to `main`, plus manual runs | Test `Swiftlight` on both device families; archive `Swiftlight` for iOS with Release configuration; set `SWIFTLIGHT_RUN_VALIDATION=1` | Deployment Preparation: **TestFlight (Internal Testing Only)**. Add an internal TestFlight post-action for the tester group; retain the ad-hoc IPA artifact. |
-| `Swiftlight iOS release` | Protected `v*` tags | Test both families; archive `Swiftlight` for iOS with Release configuration; clean environment and restricted workflow editing; set `SWIFTLIGHT_RUN_VALIDATION=1` | Deployment Preparation: **TestFlight and App Store**. Add the intended TestFlight group; retain the ad-hoc artifact. App Store submission remains a separate action. |
-| `Swiftlight macOS direct` | Protected `v*` tags | Archive `Swiftlight` for macOS | Preserve the Developer ID/direct-distribution migration described below. |
+For a manual build, select the shared `Swiftlight` scheme. Use the macOS or
+iOS action as appropriate and set `SWIFTLIGHT_RUN_VALIDATION=1` for the full
+host validation gate. For a beta, use TestFlight internal testing. A release
+archive intended for external testing requires TestFlight and App Store
+distribution. Keep the existing GitHub macOS release workflow in place.
 
 Select one iPhone and one iPad on the latest available iOS/iPadOS 26 runtime.
 Also run the pair on iOS/iPadOS 27 using an Xcode Cloud environment that actually
 provides that SDK and runtime. If the versions cannot coexist in one environment,
-clone the mobile PR workflow and select the second Xcode/runtime pair there.
+use a second manual workflow with the other Xcode/runtime pair.
 Do not relabel a 26 run as 27 coverage when the 27 environment is unavailable.
 Pin the selected Xcode and macOS versions in the workflow so toolchain changes
-are reviewable. The app continues to target iOS 26 when built with a newer SDK.
+are reviewable. The app targets iOS 17 and the UI test target requires iOS 26.
 
 The UI test action exercises launch, host/settings navigation, forms and
 rotation and retains screenshots in its result bundle. Test both device
@@ -145,10 +143,9 @@ review, as described in [distribution workflow configuration](https://developer.
 
 ### Shared release versions
 
-iOS and macOS Cloud releases use the same `vX.Y.Z` tags. Align both remote
-Cloud release workflows' start conditions with protected `v*` tags; the
-repository hooks do not configure those start conditions. These tags also
-trigger the existing GitHub macOS direct-download workflow. The pre-build
+When manually running a Cloud release, select the same `vX.Y.Z` tag for iOS
+and macOS if the workflow supports it. Pushing a `v*` tag still triggers the
+GitHub macOS direct-download workflow. The Cloud pre-build
 hook rejects prerelease, malformed or ambiguous versions before changing
 the plist selected by the action's platform.
 
@@ -171,7 +168,8 @@ version helper removes any stale hash when no commit is supplied.
 Run the version and dispatch regression tests locally with:
 
 ```sh
-python3 -m unittest discover -s Tests/Release -v
+mise run xcodegen --generate-only
+mise exec -- python3 -m unittest discover -s Tests/Release -v
 ```
 
 ## Registered-device ad-hoc delivery
