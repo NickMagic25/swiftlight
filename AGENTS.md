@@ -40,8 +40,8 @@ Run commands from the repository root. Bootstrap before local Xcode builds, dire
 | Launch the terminal Xcode build | `open .build/xcode/Build/Products/Debug/Swiftlight.app` | Quit any earlier instance first. GUI builds use Xcode's configured Derived Data location. |
 | Resolve pins for SwiftPM tooling/CI | `swift package --disable-sandbox --disable-dependency-cache --manifest-cache none --force-resolved-versions resolve` | Same resolution command as release CI and `ci_scripts/ci_post_clone.sh`. |
 | Focused Swift test example | `CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache" swift test --disable-sandbox --manifest-cache none --filter StreamStatisticsTests` | Replace the filter with the relevant test class or module declared in `Package.swift`. Hardware tests require their separate opt-in. |
-| Full automated gate without a streaming host | `scripts/validate-ci.sh` | Swift/Python/native checks, packaging and app harnesses, decoder audit. Forces hardware tests and audible audio smoke off. |
-| Hardware video/fixture gate | `scripts/validate-offline.sh` | Enables hardware tests and replays HEVC/AV1 fixtures through VideoToolbox/Metal. Requires a capable Mac; no live streaming host. |
+| Full automated gate without a streaming host | `mise exec -- scripts/validate-ci.sh` | Swift/Python/native checks, packaging and app harnesses, decoder audit. Forces hardware tests and audible audio smoke off. |
+| Hardware video/fixture gate | `mise exec -- scripts/validate-offline.sh` | Enables hardware tests and replays HEVC/AV1 fixtures through VideoToolbox/Metal. Requires a capable Mac; no live streaming host. |
 | Native ownership/audio checks | `scripts/validate-transport-native.sh` | ASan + UBSan by default, using the actual generated common-c sources. |
 | Native race checks | `SWIFTLIGHT_SANITIZERS=thread scripts/validate-transport-native.sh` | Separate TSan run; use for native concurrency/lifetime changes. |
 | Decoder source audit | `python3 scripts/audit-decoder.py` | Fast check for forbidden alternate video implementations. |
@@ -54,7 +54,7 @@ Run commands from the repository root. Bootstrap before local Xcode builds, dire
 
 ## Choosing verification
 
-- For a narrow change, run the focused checks that exercise its behavior. For broad changes, shared-module integration, native ownership or dependency updates, run `scripts/validate-ci.sh` and the applicable hardware/native gates. Documentation-only changes need link/path/command review and whitespace checks, not an app build.
+- For a narrow change, run the focused checks that exercise its behavior. For broad changes, shared-module integration, native ownership or dependency updates, run `mise exec -- scripts/validate-ci.sh` and the applicable hardware/native gates. Documentation-only changes need link/path/command review and whitespace checks, not an app build.
 - Keep behavioral tests in the corresponding `Tests/Swiftlight*Tests/` target. Both XCTest and Swift Testing are present; match the nearby suite. Cover rejected inputs, stale generations, cancellation and resource lifetime when those contracts change.
 - The `Swiftlight` scheme includes the iOS-only `SwiftlightUITests` target; it has no Mac or shared-module test suite. Continue using SwiftPM/native test gates; `xcodebuild test` or Product → Test on an iPhone/iPad destination runs the mobile UI suite, not the repository suite. Use these additional checks for the affected area; app harnesses require SwiftPM debug modules/objects under `.build/debug`, which an Xcode app build does not provide:
 
@@ -70,7 +70,7 @@ Run commands from the repository root. Bootstrap before local Xcode builds, dire
 | Stream window lifecycle | `python3 scripts/validate-stream-window-lifecycle.py` |
 | Visible replay lifecycle | `python3 scripts/validate-preview-lifecycle.py` after a SwiftPM debug build; requires hardware HEVC decoding |
 
-- Video/renderer changes need `scripts/validate-offline.sh` on a capable Mac. Follow [video validation](docs/dev/video-validation.md) for GPU validation, sanitizer and readback cases. Do not regenerate fixtures merely to make a failing expectation pass.
+- Video/renderer changes need `mise exec -- scripts/validate-offline.sh` on a capable Mac. Follow [video validation](docs/dev/video-validation.md) for GPU validation, sanitizer and readback cases. Do not regenerate fixtures merely to make a failing expectation pass.
 - Decoder implementation, ABI or build changes also need the package's CMake/CTest checks and SwiftPM ownership smoke, followed by the affected Swiftlight tests and app build. Use the commands in [decoder maintenance](docs/dev/dependencies.md#first-party-decoder-package); portable tests and ownership smoke do not establish hardware decode or live presentation acceptance.
 - Native transport/audio or common-c patch changes need the native harness and a separate TSan run. `SWIFTLIGHT_AUDIO_SMOKE=1 scripts/validate-transport-native.sh` adds real local audio playback when audio output is part of the task; it is not included in the default gate.
 - Verify app changes with the `Swiftlight.xcodeproj` / `Swiftlight` build. SwiftPM compilation alone is not app build verification. Run focused SwiftPM tests for affected shared modules; also check the secondary packager when changing its inputs, shared plist or packaging behavior. Follow the [local build guide](docs/dev/README.md#build-and-run-the-app-with-xcode) and [Xcode Cloud setup](docs/dev/xcode-cloud.md) for their respective environments.

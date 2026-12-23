@@ -32,5 +32,5 @@ fi
 if [ "${SWIFTLIGHT_RUN_VALIDATION:-0}" = "1" ]; then
   # This gate builds and tests shared/native modules on the Cloud Mac. Its own
   # bootstrap prepares macOS dependencies in addition to the action's iOS ones.
-  scripts/validate-ci.sh
+  mise exec -- scripts/validate-ci.sh
 fi

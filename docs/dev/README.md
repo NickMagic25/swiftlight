@@ -58,9 +58,9 @@ Replace `SIMULATOR_UDID` with an iPhone identifier, then repeat with an iPad ide
 
 ### Generating the project
 
-[project.yml](../../project.yml) defines the shared scheme, targets, resources, local packages and build settings. Commit changes to the spec. Git ignores the entire `Swiftlight.xcodeproj/` bundle, including the shared scheme. After editing or pulling spec changes, run `mise run xcodegen --generate-only`. Run `mise run xcodegen --check` to compare the local project and scheme against a fresh generation without replacing either file. Adding files in the four synchronized folders requires no regeneration.
+[project.yml](../../project.yml) defines the shared scheme, targets, resources, local packages and build settings. Commit changes to the spec. Git ignores the entire `Swiftlight.xcodeproj/` bundle, including the shared scheme. The default task stops if existing files differ. Move shared edits into the spec and personal signing values into `Local.xcconfig` first. Then run `mise run xcodegen --generate-only` to replace both generated files. Run `mise run xcodegen --check` to compare the local project and scheme against a fresh generation without replacing either file. Adding files in the four synchronized folders requires no regeneration.
 
-GitHub Actions generates the project from scratch on pull requests and releases. The app packager and `scripts/validate-ci.sh` run `mise run xcodegen --ensure` to generate missing files and stop on stale files without overwriting local edits. Standalone decoder benchmarks have no app project dependency. [Manual Xcode Cloud builds](xcode-cloud.md#workflows) depend on Apple discovering the scheme before the post-clone hook.
+GitHub Actions generates the project from scratch on pull requests and releases. The app packager and `scripts/validate-ci.sh` run `mise run xcodegen` to generate missing files and stop on stale files without overwriting local edits. Standalone decoder benchmarks have no app project dependency. [Manual Xcode Cloud builds](xcode-cloud.md#workflows) depend on Apple discovering the scheme before the post-clone hook.
 
 The [executable file task](../../mise-tasks/xcodegen) uses XcodeGen, CMake and Python from [mise.toml](../../mise.toml). [mise.lock](../../mise.lock) pins the macOS downloads and checksums. Run `mise run xcodegen --help` for SDK choices. When changing versions, refresh the lock with `mise lock --platform macos-arm64 --platform macos-x64` and review the checksums. The task stages generation under a fixed folder name for the root Swift package, excludes local signing overrides and preserves the scheme's launch diagnostics.
 
@@ -96,11 +96,11 @@ For an archive, use **Product → Archive** with the shared scheme and intended 
 The **Swiftlight** scheme includes `SwiftlightUITests` for iPhone/iPad UI checks. Run it with an iPhone or iPad destination. Continue using the repository's SwiftPM and native validation commands for shared modules and Mac app harnesses; **Product → Test** or `xcodebuild test` does not replace them:
 
 ```sh
-scripts/validate-ci.sh
-scripts/validate-offline.sh
+mise exec -- scripts/validate-ci.sh
+mise exec -- scripts/validate-offline.sh
 ```
 
-`validate-ci.sh` bootstraps and runs the host-independent automated checks with hardware tests disabled. `validate-offline.sh` adds hardware VideoToolbox/Metal tests and fixture replay on a capable Mac, but omits some of CI's packaging and app harness checks. Run the gates appropriate to the change; neither proves live host/display acceptance. See [manual validation](manual-validation.md) and [video validation](video-validation.md).
+`mise exec` makes the pinned CMake and Python available to every child script without shell activation. `validate-ci.sh` bootstraps and runs the host-independent automated checks with hardware tests disabled. `validate-offline.sh` adds hardware VideoToolbox/Metal tests and fixture replay on a capable Mac, but omits some of CI's packaging and app harness checks. Run the gates appropriate to the change; neither proves live host/display acceptance. See [manual validation](manual-validation.md) and [video validation](video-validation.md).
 
 Direct `swift test`, replay builds and app-source harnesses remain supported tooling. Harnesses that read `.build/debug` require SwiftPM build artifacts; an Xcode build under `.build/xcode` does not provide that layout. `scripts/validate-ci.sh` prepares the artifacts its harnesses need.
 

@@ -147,7 +147,7 @@ def run_case(root, source, case):
         if name == "stale_project":
             require(commands == ["mise"], "Stale project reached build or signing")
         if success:
-            setup = calls.index(["mise", ["run", "xcodegen", "--ensure"]])
+            setup = calls.index(["mise", ["run", "xcodegen"]])
             require(setup < commands.index("swift"), "Project setup must precede SwiftPM")
             require(binary.read_text() == "new-fake-binary", "New bundle was not installed")
             require((app / "Contents/Resources/AppIcon.icns").read_bytes() ==

@@ -119,7 +119,7 @@ class CloudHookTests(unittest.TestCase):
         self.assertEqual((self.root / "calls").read_text().splitlines()[0], "mise run xcodegen --platform macos")
         result = self.run_hook("ci_pre_xcodebuild.sh", CI_PRODUCT_PLATFORM="iOS", SWIFTLIGHT_RUN_VALIDATION="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("validation", (self.root / "calls").read_text())
+        self.assertIn("mise exec -- scripts/validate-ci.sh", (self.root / "calls").read_text().splitlines())
 
     def test_unknown_or_missing_platform_stops_before_work_or_version_changes(self):
         for platform in ("", "tvOS", "iPadOS", "watchOS"):

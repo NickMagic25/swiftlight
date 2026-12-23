@@ -33,7 +33,7 @@ open Swiftlight.xcodeproj
 
 Select **Swiftlight** and **My Mac**, then **Product → Run**. Local Mac builds on Apple silicon work without a development team. For device builds or a stable signing identity, copy `Local.xcconfig.example` to `Local.xcconfig` and set your team there. Git ignores this file.
 
-The first run downloads the tools and native dependencies. Run it again when those inputs change. Git ignores `Swiftlight.xcodeproj/`. Commit shared project changes in [project.yml](project.yml) and run `mise run xcodegen --generate-only` after editing or pulling them. See the [development guide](docs/dev/README.md#generating-the-project) for verification.
+The first run downloads the tools and native dependencies. Run it again when those inputs change. Git ignores `Swiftlight.xcodeproj/`. Commit shared project changes in [project.yml](project.yml) and run `mise run xcodegen --generate-only` after editing or pulling them. This replaces both generated files, so save any local changes first. See the [development guide](docs/dev/README.md#generating-the-project) for verification.
 
 For iPhone or iPad, prepare dependencies with `mise run xcodegen --platform ios-simulator` for Simulator or `--platform ios` for devices, then keep the **Swiftlight** scheme and select the intended iPhone or iPad destination. See the [mobile guide](docs/mobile.md) for build, input, and platform details.
 
