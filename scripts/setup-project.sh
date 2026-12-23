@@ -21,15 +21,19 @@ archive=".build/xcodegen-$version.zip"
 mkdir -p .build
 tmp=$(mktemp -d "$PWD/.build/project.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-if [[ ! -f "$archive" ]]; then
+if [[ -f "$archive" ]]; then
+  cp "$archive" "$tmp/download.zip"
+else
   curl -fsSL --retry 3 "https://github.com/yonaskolb/XcodeGen/releases/download/$version/xcodegen.zip" -o "$tmp/download.zip"
-  mv "$tmp/download.zip" "$archive"
 fi
-if ! echo "$sha256  $archive" | shasum -a 256 -c -; then
-  echo "XcodeGen checksum mismatch. Remove $archive and retry." >&2
+if ! (cd "$tmp" && echo "$sha256  download.zip" | shasum -a 256 -c -); then
+  echo "XcodeGen $version checksum mismatch. Check the download and remove $archive if cached." >&2
   exit 1
 fi
-unzip -q "$archive" -d "$tmp"
+unzip -q "$tmp/download.zip" -d "$tmp"
+if [[ ! -f "$archive" ]]; then
+  mv "$tmp/download.zip" "$archive"
+fi
 
 # XcodeGen names the root package after the checkout and reads xcconfig
 # includes. Use a stable name and expose only shared inputs, never Local.xcconfig.
