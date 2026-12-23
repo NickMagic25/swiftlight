@@ -20,9 +20,9 @@ case "${CI_PRODUCT_PLATFORM:-}" in
   *) echo "error: Unsupported or missing Cloud action platform: ${CI_PRODUCT_PLATFORM:-unset}" >&2; exit 1 ;;
 esac
 
-# CMake is required to build Opus and is not preinstalled in Xcode Cloud.
-if ! command -v cmake >/dev/null 2>&1; then
-  brew install cmake
+# Manual workflows that reach this hook need the same tools as local builds.
+if ! command -v mise >/dev/null 2>&1; then
+  brew install mise
 fi
 
 # Build actions may target either Any iOS Device or Any iOS Simulator; Cloud
@@ -30,11 +30,11 @@ fi
 # Archives only need the device slice. iPhone and iPad share the iOS SDK.
 case "$CI_PRODUCT_PLATFORM" in
   iOS)
-    scripts/bootstrap-dependencies.sh --platform ios
+    mise run xcodegen --platform ios
     if [ "${CI_XCODEBUILD_ACTION:-build}" != "archive" ]; then
-      scripts/bootstrap-dependencies.sh --platform ios-simulator
+      mise exec -- scripts/bootstrap-dependencies.sh --platform ios-simulator
     fi
     ;;
-  macOS) scripts/bootstrap-dependencies.sh --platform macos ;;
+  macOS) mise run xcodegen --platform macos ;;
 esac
 swift package --disable-sandbox --disable-dependency-cache --manifest-cache none --force-resolved-versions resolve

@@ -1,0 +1,186 @@
+# Edit this file and run mise run xcodegen --generate-only.
+# Commit the spec. The generated project and shared scheme are local outputs.
+name: Swiftlight
+options:
+  projectFormat: xcode16_0
+  xcodeVersion: "26.6"
+  settingPresets: none
+  defaultConfig: Release
+
+configs:
+  Debug: debug
+  Release: release
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+fileGroups:
+  - project.yml
+  - Signing.xcconfig
+  - App/Info.plist
+  - App/Mobile-Info.plist
+  - App/TV-Info.plist
+  - App/Swiftlight-macOS.entitlements
+
+packages:
+  Swiftlight:
+    path: .
+  Controllers:
+    path: Packages/moonlight-apple-controllers
+  Host:
+    path: Packages/moonlight-apple-host
+
+settings:
+  base:
+    ALWAYS_SEARCH_USER_PATHS: NO
+    CLANG_ENABLE_MODULES: YES
+    CLANG_ENABLE_OBJC_ARC: YES
+    CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER: YES
+    COPY_PHASE_STRIP: NO
+    ENABLE_HARDENED_RUNTIME: NO
+    GCC_C_LANGUAGE_STANDARD: gnu17
+    INFOPLIST_KEY_GCSupportsControllerUserInteraction: YES
+    INFOPLIST_KEY_GCSupportsGameMode: YES
+    INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    SDKROOT: macosx
+    SWIFT_VERSION: "6.0"
+  configs:
+    Debug:
+      DEBUG_INFORMATION_FORMAT: dwarf
+      GCC_OPTIMIZATION_LEVEL: "0"
+      MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
+      ONLY_ACTIVE_ARCH: YES
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG $(inherited)
+      SWIFT_OPTIMIZATION_LEVEL: -Onone
+    Release:
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+      MTL_ENABLE_DEBUG_INFO: NO
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_OPTIMIZATION_LEVEL: -O
+
+targets:
+  Swiftlight:
+    type: application
+    supportedDestinations: [macOS, iOS, tvOS]
+    sources:
+      - path: Sources/shared/SwiftlightApp
+        type: syncedFolder
+      - path: Sources/desktop
+        type: syncedFolder
+      - path: Sources/mobile
+        type: syncedFolder
+      - path: Sources/tv
+        type: syncedFolder
+        excludes: [README.md]
+      - path: App/MobileAssets.xcassets
+        destinationFilters: [iOS]
+      - path: App/AppIcon.icns
+        buildPhase: resources
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: Swiftlight
+        products: [SwiftlightCore, SwiftlightTransport, SwiftlightVideo]
+      - package: Controllers
+        products: [MoonlightControllerCore, MoonlightAppleControllers]
+      - package: Host
+        products: [MoonlightGameStreamHost, MoonlightGameStreamDiscovery]
+    settings:
+      base:
+        ARCHS: $(ARCHS_STANDARD)
+        "ARCHS[sdk=macosx*]": arm64
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        "ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphone*]": AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: NO
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": App/Swiftlight-macOS.entitlements
+        CODE_SIGN_STYLE: Automatic
+        CURRENT_PROJECT_VERSION: "1"
+        "ENABLE_APP_SANDBOX[sdk=macosx*]": YES
+        ENABLE_HARDENED_RUNTIME: NO
+        "ENABLE_HARDENED_RUNTIME[sdk=macosx*]": YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: App/Info.plist
+        "INFOPLIST_FILE[sdk=appletv*]": App/TV-Info.plist
+        "INFOPLIST_FILE[sdk=iphone*]": App/Mobile-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Swiftlight
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.games
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
+        "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": ["$(inherited)", "@executable_path/../Frameworks"]
+        "LIBRARY_SEARCH_PATHS[sdk=appletvos*]": ["$(inherited)", "$(SRCROOT)/.build/dependencies/tvos/lib"]
+        "LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]": ["$(inherited)", "$(SRCROOT)/.build/dependencies/tvos-simulator/lib"]
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": ["$(inherited)", "$(SRCROOT)/.build/dependencies/ios/lib"]
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": ["$(inherited)", "$(SRCROOT)/.build/dependencies/ios-simulator/lib"]
+        MACOSX_DEPLOYMENT_TARGET: $(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)
+        MARKETING_VERSION: 0.0.1
+        PRODUCT_BUNDLE_IDENTIFIER: net.edrisil.swiftlight
+        PRODUCT_NAME: Swiftlight
+        SDKROOT: auto
+        SUPPORTED_PLATFORMS: appletvos appletvsimulator iphoneos iphonesimulator macosx
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SWIFT_EMIT_LOC_STRINGS: YES
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        "TARGETED_DEVICE_FAMILY[sdk=appletv*]": "3"
+        TVOS_DEPLOYMENT_TARGET: "17.0"
+    postBuildScripts:
+      - name: Copy licenses
+        script: '"$SRCROOT/scripts/copy-app-licenses.sh" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses"'
+        inputFiles:
+          - $(SRCROOT)/scripts/copy-app-licenses.sh
+          - $(SRCROOT)/LICENSE
+          - $(SRCROOT)/Packages/moonlight-apple-decoder/LICENSE
+          - $(SRCROOT)/Dependencies/pyrowave/LICENSE
+          - $(SRCROOT)/.build/dependencies/licenses/OpenSSL.txt
+          - $(SRCROOT)/.build/dependencies/licenses/Opus.txt
+          - $(SRCROOT)/Sources/shared/CStreamBridge/vendor/common-c/LICENSE.txt
+          - $(SRCROOT)/Sources/shared/CStreamBridge/vendor/common-c/enet/LICENSE
+          - $(SRCROOT)/Sources/shared/CStreamBridge/vendor/common-c/nanors/LICENSE
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/Swiftlight.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/MoonlightAppleVideo.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/PyroWave.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/moonlight-common-c.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/enet.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/nanors.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/OpenSSL.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/Opus.txt
+
+  SwiftlightUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/SwiftlightMobileUITests]
+    dependencies:
+      - target: Swiftlight
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        PRODUCT_BUNDLE_IDENTIFIER: net.edrisil.swiftlight.ios.uitests
+        PRODUCT_NAME: $(TARGET_NAME)
+        SDKROOT: iphoneos
+        SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        TEST_TARGET_NAME: Swiftlight
+
+schemes:
+  Swiftlight:
+    build:
+      targets:
+        Swiftlight: all
+    test:
+      config: Debug
+      targets: [SwiftlightUITests]
+    run:
+      config: Release
+      enableGPUValidationMode: false
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

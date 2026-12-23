@@ -1,0 +1,4 @@
+[tools]
+xcodegen = "2.49.1"
+cmake = "3.31.12"
+python = "3.12.13"

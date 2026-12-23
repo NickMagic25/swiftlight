@@ -26,28 +26,28 @@ remain package-owned. See [architecture](architecture.md) for the source boundar
 From the repository root:
 
 ```sh
-scripts/bootstrap-dependencies.sh
+mise run xcodegen
 open Swiftlight.xcodeproj
 ```
 
-Select the **Swiftlight** scheme, **My Mac** destination and your development team under the target's **Signing & Capabilities**, retaining automatic signing. Use **Product → Build** or **Product → Run**. Configure the intended team locally. Bootstrap is required before the first local Xcode build and after native dependency inputs change. The local project has no bootstrap build phase; the [Xcode Cloud hooks](xcode-cloud.md) perform that preparation only in Cloud.
+Select **Swiftlight** and **My Mac**. Use **Product → Build** or **Product → Run**. The shared scheme uses Release for Run and Debug for Test. You can build locally without a team. For signed development, copy `Local.xcconfig.example` to `Local.xcconfig` and set `DEVELOPMENT_TEAM` there. Keep automatic signing enabled. Run setup again when dependency inputs change. Xcode does not run setup on your Mac.
 
 For a terminal build of the same project:
 
 ```sh
-scripts/bootstrap-dependencies.sh
+mise run xcodegen
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'platform=macOS' \
-  -derivedDataPath .build/xcode DEVELOPMENT_TEAM=YOUR_TEAM_ID build
+  -derivedDataPath .build/xcode build
 open .build/xcode/Build/Products/Debug/Swiftlight.app
 ```
 
-Replace `YOUR_TEAM_ID` with your development team ID, or omit that setting if the intended team is already configured in the project. This command fixes the build output location; Xcode's GUI uses its configured Derived Data location. Quit an existing Swiftlight instance before launching the new build so the running process matches the artifact being tested. See [signing](signing.md) for Keychain identity and distribution boundaries.
+This command fixes the build output location. Xcode's GUI uses its configured Derived Data location. Quit an existing Swiftlight instance before launching the new build so the running process matches the artifact being tested. See [signing](signing.md) for Keychain identity and distribution boundaries.
 
 For iPhone or iPad from the terminal, use the same scheme and an installed simulator's actual identifier:
 
 ```sh
-scripts/bootstrap-dependencies.sh --platform ios-simulator
+mise run xcodegen --platform ios-simulator
 xcrun simctl list devices available
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'platform=iOS Simulator,id=SIMULATOR_UDID' \
@@ -55,6 +55,14 @@ xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
 ```
 
 Replace `SIMULATOR_UDID` with an iPhone identifier, then repeat with an iPad identifier. For a physical device, bootstrap `--platform ios`, select `platform=iOS,id=DEVICE_UDID` with the actual connected device identifier, and configure the development team. The iOS product is `.build/xcode-ios/Build/Products/Debug-iphoneos/Swiftlight.app` for device builds, or `Debug-iphonesimulator/Swiftlight.app` for simulator builds. Use Xcode's Run action to install and launch on the selected destination.
+
+### Generating the project
+
+[project.yml](../../project.yml) defines the shared scheme, targets, resources, local packages and build settings. Commit changes to the spec. Git ignores the entire `Swiftlight.xcodeproj/` bundle, including the shared scheme. The default task stops if existing files differ. Move shared edits into the spec and personal signing values into `Local.xcconfig` first. Then run `mise run xcodegen --generate-only` to replace both generated files. Run `mise run xcodegen --check` to compare the local project and scheme against a fresh generation without replacing either file. Adding files in the four synchronized folders requires no regeneration.
+
+GitHub Actions generates the project from scratch on pull requests and releases. The app packager and `scripts/validate-ci.sh` run `mise run xcodegen` to generate missing files and stop on stale files without overwriting local edits. Standalone decoder benchmarks have no app project dependency. [Manual Xcode Cloud builds](xcode-cloud.md#workflows) depend on Apple discovering the scheme before the post-clone hook.
+
+The [executable file task](../../mise-tasks/xcodegen) uses XcodeGen, CMake and Python from [mise.toml](../../mise.toml). [mise.lock](../../mise.lock) pins the macOS downloads and checksums. Run `mise run xcodegen --help` for SDK choices. When changing versions, refresh the lock with `mise lock --platform macos-arm64 --platform macos-x64` and review the checksums. The task stages generation under a fixed folder name for the root Swift package, excludes local signing overrides and preserves the scheme's launch diagnostics.
 
 ### Apple TV compile foundation
 
@@ -66,11 +74,11 @@ Bootstrap each tvOS SDK's static libraries, which go to `.build/dependencies/tvo
 `.build/dependencies/tvos-simulator`, and build unsigned:
 
 ```sh
-scripts/bootstrap-dependencies.sh --platform tvos-simulator
+mise run xcodegen --platform tvos-simulator
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'generic/platform=tvOS Simulator' \
   -derivedDataPath .build/xcode-tvos build
-scripts/bootstrap-dependencies.sh --platform tvos
+mise run xcodegen --platform tvos
 xcodebuild -project Swiftlight.xcodeproj -scheme Swiftlight \
   -configuration Debug -destination 'generic/platform=tvOS' \
   -derivedDataPath .build/xcode-tvos CODE_SIGNING_ALLOWED=NO build
@@ -88,11 +96,11 @@ For an archive, use **Product → Archive** with the shared scheme and intended 
 The **Swiftlight** scheme includes `SwiftlightUITests` for iPhone/iPad UI checks. Run it with an iPhone or iPad destination. Continue using the repository's SwiftPM and native validation commands for shared modules and Mac app harnesses; **Product → Test** or `xcodebuild test` does not replace them:
 
 ```sh
-scripts/validate-ci.sh
-scripts/validate-offline.sh
+mise exec -- scripts/validate-ci.sh
+mise exec -- scripts/validate-offline.sh
 ```
 
-`validate-ci.sh` bootstraps and runs the host-independent automated checks with hardware tests disabled. `validate-offline.sh` adds hardware VideoToolbox/Metal tests and fixture replay on a capable Mac, but omits some of CI's packaging and app harness checks. Run the gates appropriate to the change; neither proves live host/display acceptance. See [manual validation](manual-validation.md) and [video validation](video-validation.md).
+`mise exec` makes the pinned CMake and Python available to every child script without shell activation. `validate-ci.sh` bootstraps and runs the host-independent automated checks with hardware tests disabled. `validate-offline.sh` adds hardware VideoToolbox/Metal tests and fixture replay on a capable Mac, but omits some of CI's packaging and app harness checks. Run the gates appropriate to the change; neither proves live host/display acceptance. See [manual validation](manual-validation.md) and [video validation](video-validation.md).
 
 Direct `swift test`, replay builds and app-source harnesses remain supported tooling. Harnesses that read `.build/debug` require SwiftPM build artifacts; an Xcode build under `.build/xcode` does not provide that layout. `scripts/validate-ci.sh` prepares the artifacts its harnesses need.
 

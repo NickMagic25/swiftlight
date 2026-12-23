@@ -18,26 +18,26 @@ The same `Swiftlight` Xcode app target supports iPhone and iPad destinations (de
 - macOS 14 or later (validated on arm64 macOS 26.6.2).
 - A Sunshine or Apollo host on the same network or an accessible network path.
 - A Mac with hardware support for the codec and HDR mode you select.
-- Xcode 26.6 / Swift 6.3.3, CMake, Perl, Python 3, curl, and a C/C++ toolchain to build from source.
+- Xcode 26.6 / Swift 6.3.3, [mise](https://mise.jdx.dev/getting-started.html), Perl and curl to build from source. Mise supplies the pinned XcodeGen, CMake and Python tools.
 
 ## Build and launch
 
-Use the **Xcode project** to build, run and debug the macOS app:
+Install mise (`brew install mise` on a Mac with Homebrew). After cloning, run the `xcodegen` task to prepare the Mac libraries and generate the project.
 
 ```sh
 git clone --recurse-submodules https://github.com/NickMagic25/swiftlight.git
 cd swiftlight
-scripts/bootstrap-dependencies.sh
+mise run xcodegen
 open Swiftlight.xcodeproj
 ```
 
-In Xcode, select the **Swiftlight** scheme and **My Mac** destination, choose your development team under the app target's **Signing & Capabilities**, then use **Product → Run**. The current project builds for Apple silicon.
+Select **Swiftlight** and **My Mac**, then **Product → Run**. Local Mac builds on Apple silicon work without a development team. For device builds or a stable signing identity, copy `Local.xcconfig.example` to `Local.xcconfig` and set your team there. Git ignores this file.
 
-Bootstrap downloads and builds pinned native dependencies on its first run, so internet access is required. Run it again when native dependency inputs change; local Xcode builds do not run it automatically. See [development documentation](docs/dev/README.md) for the terminal `xcodebuild` recipe, signing and verification. `Package.swift` supplies the shared modules and test/replay tooling used by the app.
+The first run downloads the tools and native dependencies. Run it again when those inputs change. Git ignores `Swiftlight.xcodeproj/`. Commit shared project changes in [project.yml](project.yml) and run `mise run xcodegen --generate-only` after editing or pulling them. This replaces both generated files, so save any local changes first. See the [development guide](docs/dev/README.md#generating-the-project) for verification.
 
-For iPhone or iPad, prepare dependencies with `scripts/bootstrap-dependencies.sh --platform ios-simulator` for Simulator or `--platform ios` for devices, then keep the **Swiftlight** scheme and select the intended iPhone or iPad destination. See the [mobile guide](docs/mobile.md) for build, input, and platform details.
+For iPhone or iPad, prepare dependencies with `mise run xcodegen --platform ios-simulator` for Simulator or `--platform ios` for devices, then keep the **Swiftlight** scheme and select the intended iPhone or iPad destination. See the [mobile guide](docs/mobile.md) for build, input, and platform details.
 
-There is one app target, one scheme and one SwiftUI app entry point. `Sources/` has four folders: `shared` for common features and engine modules, `desktop` for Mac adapters, `mobile` for iPhone/iPad adapters, and `tv` reserved for future TV integration. The target automatically includes the shared app folder and both implemented platform folders; native code uses conditional compilation. Every destination produces `Swiftlight.app`. See the [architecture guide](docs/dev/architecture.md).
+There is one app target, one scheme and one SwiftUI app entry point. `Sources/` has four folders: `shared` for common features and engine modules, `desktop` for Mac adapters, `mobile` for iPhone/iPad adapters, and `tv` for the compile-only Apple TV scene. The target automatically includes the shared app folder and all three platform folders; native code uses conditional compilation. Every destination produces `Swiftlight.app`. See the [architecture guide](docs/dev/architecture.md).
 
 The reusable **MoonlightAppleVideo** decoder is maintained in [`Packages/moonlight-apple-decoder/`](Packages/moonlight-apple-decoder/README.md) in this repository. SwiftPM and Xcode use that local package. Its standalone CMake builds, tests, fixture tools and documentation remain alongside the decoder source. Controller input lives in the reusable [`Packages/moonlight-apple-controllers/`](Packages/moonlight-apple-controllers/README.md) package.
 

@@ -62,6 +62,7 @@ CASES = [
     ("missing_git_metadata", {"SIGNING_IDENTITY": "-", "STUB_GIT_EXIT": "1"}, True, "-"),
     ("invalid_commit", {"SIGNING_IDENTITY": "-", "STUB_COMMIT_SHA": "invalid"}, False, None),
     ("lookup_failure", {"STUB_SECURITY_EXIT": "7"}, False, None),
+    ("stale_project", {"STUB_FAIL_AT": "mise", "SIGNING_IDENTITY": "-"}, False, None),
     ("sign_failure", {"STUB_FAIL_AT": "sign", "SIGNING_IDENTITY": "-"}, False, None),
     ("verify_failure", {"STUB_FAIL_AT": "verify", "SIGNING_IDENTITY": "-"}, False, None),
     ("plist_failure", {"STUB_FAIL_AT": "plutil", "SIGNING_IDENTITY": "-"}, False, None),
@@ -86,9 +87,6 @@ def run_case(root, source, case):
     (root / "scripts").mkdir(parents=True)
     (root / "scripts/build-app.sh").write_bytes(source)
     (root / "scripts/release-version.py").write_bytes(VERSION_SCRIPT.read_bytes())
-    bootstrap = root / "scripts/bootstrap-dependencies.sh"
-    bootstrap.write_text("#!/bin/bash\nexit 0\n")
-    bootstrap.chmod(0o755)
     for relative in ["App/Info.plist", "App/AppIcon.icns", "LICENSE", ".build/dependencies/licenses/native.txt",
                      "Sources/shared/CStreamBridge/vendor/common-c/LICENSE.txt",
                      "Packages/moonlight-apple-decoder/LICENSE",
@@ -118,7 +116,7 @@ def run_case(root, source, case):
     tools.mkdir()
     (tools / "tool").write_text(STUB)
     (tools / "tool").chmod(0o755)
-    for command in ["security", "swift", "git", "codesign", "plutil", "otool"]:
+    for command in ["mise", "security", "swift", "git", "codesign", "plutil", "otool"]:
         (tools / command).symlink_to("tool")
     app = root / ".build/Swiftlight.app"
     with ExitStack() as cleanup:
@@ -145,7 +143,12 @@ def run_case(root, source, case):
         calls_file = root / "calls.jsonl"
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()] if calls_file.exists() else []
         binary = app / "Contents/MacOS/Swiftlight"
+        commands = [cmd for cmd, args in calls]
+        if name == "stale_project":
+            require(commands == ["mise"], "Stale project reached build or signing")
         if success:
+            setup = calls.index(["mise", ["run", "xcodegen"]])
+            require(setup < commands.index("swift"), "Project setup must precede SwiftPM")
             require(binary.read_text() == "new-fake-binary", "New bundle was not installed")
             require((app / "Contents/Resources/AppIcon.icns").read_bytes() ==
                     (root / "App/AppIcon.icns").read_bytes(), "Mac icon was not packaged")

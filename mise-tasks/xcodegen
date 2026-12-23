@@ -1,0 +1,58 @@
+#!/bin/bash
+#MISE description="Generate Swiftlight.xcodeproj and prepare the native SDK libraries"
+#USAGE flag "--platform <platform>" help="Native libraries to prepare" default="macos" {
+#USAGE   choices "macos" "ios" "ios-simulator" "tvos" "tvos-simulator" "all"
+#USAGE }
+#USAGE flag "--generate-only" help="Replace the generated project and scheme, discarding local edits and skipping native setup"
+#USAGE flag "--check" help="Compare with a fresh generation without changing the project"
+set -euo pipefail
+cd "$MISE_PROJECT_ROOT"
+
+check="${usage_check:-false}"
+generate_only="${usage_generate_only:-false}"
+if [[ "$check" == true && "$generate_only" == true ]]; then
+  echo "Choose either --check or --generate-only" >&2
+  exit 2
+fi
+
+mkdir -p .build
+tmp=$(mktemp -d "$PWD/.build/project.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+# XcodeGen names the root package after the checkout and reads xcconfig
+# includes. Use a stable name and expose only shared inputs, never Local.xcconfig.
+stage="$tmp/Swiftlight"
+mkdir "$stage"
+cp project.yml Signing.xcconfig "$stage/"
+for input in App Sources Tests Packages Package.swift; do
+  ln -s "$PWD/$input" "$stage/$input"
+done
+xcodegen generate --no-env --spec "$stage/project.yml"
+
+# Preserve Xcode's launch diagnostics that XcodeGen 2.49.1 doesn't model.
+project=Swiftlight.xcodeproj
+scheme="$project/xcshareddata/xcschemes/Swiftlight.xcscheme"
+sed -i '' '
+  /<LaunchAction$/a\
+      checkedAllocationsOption = "1"\
+      showGraphicsOverview = "Yes"
+  /<\/LaunchAction>/i\
+      <MetalAPIValidationSettings isEnabled = "No"/>
+' "$stage/$scheme"
+
+# Bootstrap missing files on first use. Only explicit regeneration can
+# replace local edits in an existing project or scheme.
+for path in "$project/project.pbxproj" "$scheme"; do
+  if ! cmp -s "$stage/$path" "$path"; then
+    if [[ "$check" == true || ( "$generate_only" != true && -e "$path" ) ]]; then
+      echo "Missing or stale $path. Save any edits first. 'mise run xcodegen --generate-only' replaces both generated files." >&2
+      exit 1
+    fi
+    mkdir -p "$(dirname "$path")"
+    cp "$stage/$path" "$path"
+  fi
+done
+
+if [[ "$check" != true && "$generate_only" != true ]]; then
+  scripts/bootstrap-dependencies.sh --platform "$usage_platform"
+fi

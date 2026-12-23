@@ -43,7 +43,7 @@ if [[ "$signing_identity" == '-' ]]; then
 fi
 
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache"
-scripts/bootstrap-dependencies.sh
+mise run xcodegen
 # Keep the secondary SwiftPM product distinct from Xcode's Swiftlight app target
 # so UI test host lookup resolves the app bundle rather than a bare executable.
 swift build --disable-sandbox --manifest-cache none -c "$configuration" --product swiftlight-desktop

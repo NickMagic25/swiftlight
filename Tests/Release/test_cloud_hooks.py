@@ -23,9 +23,9 @@ class CloudHookTests(unittest.TestCase):
         for name in ("Info.plist", "Mobile-Info.plist"):
             (self.root / "App" / name).write_bytes(plistlib.dumps({
                 "CFBundleShortVersionString": "0.2.1", "CFBundleVersion": "1"}))
-        for path, label in (("scripts/bootstrap-dependencies.sh", "bootstrap"),
+        for path, label in (("bin/mise", "mise"),
                             ("scripts/validate-ci.sh", "validation"),
-                            ("bin/swift", "swift"), ("bin/cmake", "cmake")):
+                            ("bin/swift", "swift")):
             stub = self.root / path
             stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "{label} $*" >> "$CI_PRIMARY_REPOSITORY_PATH/calls"\n')
             stub.chmod(0o755)
@@ -99,7 +99,7 @@ class CloudHookTests(unittest.TestCase):
         result = self.run_hook("ci_post_clone.sh", CI_PRODUCT_PLATFORM="iOS", CI_XCODEBUILD_ACTION="archive")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual(calls[0], "bootstrap --platform ios")
+        self.assertEqual(calls[0], "mise run xcodegen --platform ios")
         self.assertEqual(len(calls), 2)
         self.assertIn("--force-resolved-versions resolve", calls[1])
 
@@ -110,15 +110,16 @@ class CloudHookTests(unittest.TestCase):
                 result = self.run_hook("ci_post_clone.sh", CI_PRODUCT_PLATFORM="iOS", CI_XCODEBUILD_ACTION=action)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((self.root / "calls").read_text().splitlines()[:2],
-                                 ["bootstrap --platform ios", "bootstrap --platform ios-simulator"])
+                                 ["mise run xcodegen --platform ios",
+                                  "mise exec -- scripts/bootstrap-dependencies.sh --platform ios-simulator"])
 
     def test_macos_and_shared_validation_are_retained(self):
         result = self.run_hook("ci_post_clone.sh", CI_PRODUCT_PLATFORM="macOS", CI_XCODEBUILD_ACTION="build")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "calls").read_text().splitlines()[0], "bootstrap --platform macos")
+        self.assertEqual((self.root / "calls").read_text().splitlines()[0], "mise run xcodegen --platform macos")
         result = self.run_hook("ci_pre_xcodebuild.sh", CI_PRODUCT_PLATFORM="iOS", SWIFTLIGHT_RUN_VALIDATION="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("validation", (self.root / "calls").read_text())
+        self.assertIn("mise exec -- scripts/validate-ci.sh", (self.root / "calls").read_text().splitlines())
 
     def test_unknown_or_missing_platform_stops_before_work_or_version_changes(self):
         for platform in ("", "tvOS", "iPadOS", "watchOS"):
